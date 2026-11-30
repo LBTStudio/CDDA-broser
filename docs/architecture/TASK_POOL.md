@@ -7,7 +7,7 @@ Priority favors high impact/confidence, low effort/risk, and deletion/SSOT gains
 
 | ID | Area | Problem | Evidence | Proposed direction | Impact | Effort | Risk | Status |
 |---|---|---|---|---|---|---:|---|---|
-| T1 | Build artifacts | `dist/` tracked snapshot drifts from `shell/` SSOT | `dist/index.html` differs from `shell/index.html`; same favicon/font; dist stale since older commits | Define SSOT as `shell/`; either generate `dist/` via script or remove tracked `dist/` and add CI/guard. Pick least disruptive contract-preserving option. | H | M | Med | Ready |
+| T1 | Build artifacts | `dist/` tracked snapshot drifts from `shell/` SSOT | `dist/index.html` differs from `shell/index.html`; same favicon/font; dist stale since older commits | Made `shell/` SSOT; synced `dist/`; added `scripts/sync-dist.mjs`, `dist/README.md`, and verify-static drift guard. | H | M | Med | Done (Round 3) |
 | T2 | CI workflow | `manual/build-and-release.yml` drifts from active workflow | Missing `runtime_backend`, JSPI, emsdk version env, prime SDL variants | Synced manual from workflow; added `scripts/sync-manual-workflow.mjs` and verify-static guard. | H | S | Low | Done (Round 2) |
 | T3 | Verification | No repo-level verification entrypoint | No package scripts; checks ad hoc | Add `scripts/verify-static.mjs` (bash -n, py_compile, node --check) as repo-local baseline. | H | S | Low | Done (Round 1) |
 | T4 | CI workflow | Repeated setup steps across jobs | 4x JSPI prime, 3x tune-makefile, 2x ccache/install/free-disk/binaryen patterns | Extract local composite actions under `.github/actions/` or small wrapper scripts; preserve behavior. | M | M | Med | Ready |

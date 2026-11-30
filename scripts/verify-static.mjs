@@ -80,7 +80,7 @@ function checkNode() {
 }
 
 function checkWorkflowManualSync() {
-  const wf = ' .github/workflows/build-and-release.yml'.trim();
+  const wf = '.github/workflows/build-and-release.yml';
   const manual = 'manual/build-and-release.yml';
   const wfPath = path.join(root, wf);
   const manualPath = path.join(root, manual);
@@ -94,10 +94,27 @@ function checkWorkflowManualSync() {
   else ok.push(`workflow/manual in sync (${wf})`);
 }
 
+function checkDistSync() {
+  const files = ['index.html', 'favicon.ico', 'Terminus.ttf'];
+  for (const f of files) {
+    const src = path.join(root, 'shell', f);
+    const dst = path.join(root, 'dist', f);
+    if (!fs.existsSync(src) || !fs.existsSync(dst)) {
+      errors.push(`dist sync: missing shell/${f} or dist/${f}`);
+      continue;
+    }
+    const a = fs.readFileSync(src);
+    const b = fs.readFileSync(dst);
+    if (!a.equals(b)) errors.push(`dist drift: dist/${f} differs from shell/${f}. Run: node scripts/sync-dist.mjs`);
+    else ok.push(`dist/shell in sync (${f})`);
+  }
+}
+
 checkBash();
 checkPython();
 checkNode();
 checkWorkflowManualSync();
+checkDistSync();
 
 if (errors.length) {
   console.error(`verify-static: FAIL (${errors.length} errors, ${ok.length} passed)`);

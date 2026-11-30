@@ -40,5 +40,11 @@
 - Verification: `node scripts/sync-manual-workflow.mjs`, `node scripts/verify-static.mjs` → PASS (28 checks).
 - Guard: `verify-static` fails on workflow/manual drift.
 
+### Round 3 — dist/shell SSOT (T1)
+- Status: done
+- Change: defined `shell/` as SSOT for browser shell assets; synced `dist/index.html` to current shell; added `scripts/sync-dist.mjs`, `dist/README.md`, and verify-static guard for index/favicon/font parity.
+- Verification: `node scripts/sync-dist.mjs`, `node scripts/verify-static.mjs` → PASS (31 checks).
+- Guard: `verify-static` fails when `dist/*` drifts from `shell/*`.
+
 ## Blocked / Needs Confirmation
 - None yet. Product/major architecture/destructive migration decisions will be recorded here and other independent tasks continued.
