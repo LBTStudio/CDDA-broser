@@ -1,0 +1,310 @@
+{
+  "worktree": {
+    "root": "C:/Users/hanap/Documents/GitHub/CDDA-broser-arch",
+    "branch": "arch/entropy-reduction-baseline"
+  },
+  "files": [
+    ".github",
+    ".gitignore",
+    ".nojekyll",
+    "bench",
+    "ci",
+    "dist",
+    "docs",
+    "LICENSE",
+    "manual",
+    "mods",
+    "patches",
+    "README-はじめにお読みください.md",
+    "README.md",
+    "scripts",
+    "shell"
+  ],
+  "patches": [
+    {
+      "name": "cdda-0I-emscripten-activity-and-ime.patch",
+      "bytes": 68812,
+      "files": [
+        "src/cata_web_text_input.cpp",
+        "src/cata_web_text_input.h",
+        "src/cata_web_yield.cpp",
+        "src/cata_web_yield.h",
+        "src/do_turn.cpp",
+        "src/game.cpp",
+        "src/init.cpp",
+        "src/input_context.cpp",
+        "src/input_popup.cpp",
+        "src/input_popup.h",
+        "src/mapgen.cpp",
+        "src/overmap.cpp",
+        "src/sdltiles.cpp",
+        "src/string_editor_window.h",
+        "src/string_input_popup.h",
+        "src/ui_manager.cpp"
+      ],
+      "hunks": 49
+    },
+    {
+      "name": "cdda-0I-emscripten-activity-perf.patch",
+      "bytes": 23453,
+      "files": [],
+      "hunks": 6
+    },
+    {
+      "name": "cdda-0I-emscripten-idbfs-debounce.patch",
+      "bytes": 7476,
+      "files": [
+        "src/main.cpp"
+      ],
+      "hunks": 2
+    },
+    {
+      "name": "cdda-0I-emscripten-input-queue.patch",
+      "bytes": 20592,
+      "files": [],
+      "hunks": 8
+    },
+    {
+      "name": "cdda-0I-emscripten-json-cache.patch",
+      "bytes": 8522,
+      "files": [
+        "src/flexbuffer_cache.cpp",
+        "src/flexbuffer_cache.h",
+        "src/json_loader.cpp"
+      ],
+      "hunks": 8
+    },
+    {
+      "name": "cdda-0I-emscripten-loader-yield.patch",
+      "bytes": 2308,
+      "files": [
+        "src/init.cpp"
+      ],
+      "hunks": 5
+    },
+    {
+      "name": "cdda-0I-emscripten-mo-reader.patch",
+      "bytes": 4971,
+      "files": [
+        "src/mmap_file.cpp",
+        "src/options.cpp",
+        "src/zzip.cpp"
+      ],
+      "hunks": 5
+    },
+    {
+      "name": "cdda-0I-emscripten-mod-finalize-yield.patch",
+      "bytes": 3823,
+      "files": [],
+      "hunks": 5
+    },
+    {
+      "name": "cdda-0I-emscripten-runtime-efficiency.patch",
+      "bytes": 29730,
+      "files": [],
+      "hunks": 31
+    },
+    {
+      "name": "cdda-0I-emscripten-world-yield.patch",
+      "bytes": 17844,
+      "files": [
+        "src/game.cpp",
+        "src/input_context.cpp",
+        "src/input_context.h",
+        "src/mapgen.cpp",
+        "src/overmap.cpp",
+        "src/sdltiles.cpp",
+        "src/ui_manager.cpp"
+      ],
+      "hunks": 17
+    }
+  ],
+  "ci": [
+    {
+      "name": "apply-patches.sh",
+      "lines": 277,
+      "bytes": 15236,
+      "env": [
+        "CDDA_ON_IDBFS_MOUNTED",
+        "CDDA_SET_TEXT_INPUT"
+      ],
+      "src": []
+    },
+    {
+      "name": "build-shard.sh",
+      "lines": 227,
+      "bytes": 11018,
+      "env": [
+        "CDDA_MAKE_ARGS",
+        "CDDA_MAKE_JOBS",
+        "CDDA_OBJ_DIR"
+      ],
+      "src": [
+        "$SCRIPT_DIR/make-args.sh",
+        "$SCRIPT_DIR/progress.sh"
+      ]
+    },
+    {
+      "name": "link-fingerprint.sh",
+      "lines": 182,
+      "bytes": 9207,
+      "env": [
+        "CDDA_BINARYEN_VERSION",
+        "CDDA_LINK_OPT",
+        "CDDA_MAKE_ARGS"
+      ],
+      "src": [
+        "${script_dir}/make-args.sh"
+      ]
+    },
+    {
+      "name": "link.sh",
+      "lines": 558,
+      "bytes": 28727,
+      "env": [
+        "CDDA_LINK_EXPECT_SEC",
+        "CDDA_LINK_OPT",
+        "CDDA_MAKE_ARGS",
+        "CDDA_MAKE_JOBS",
+        "CDDA_OBJ_DIR",
+        "CDDA_TARGET_JS",
+        "CDDA_TARGET_WASM"
+      ],
+      "src": [
+        "$SCRIPT_DIR/make-args.sh",
+        "$SCRIPT_DIR/progress.sh"
+      ]
+    },
+    {
+      "name": "make-args.sh",
+      "lines": 142,
+      "bytes": 7585,
+      "env": [
+        "CDDA_MAKE_ARGS",
+        "CDDA_MAKE_JOBS",
+        "CDDA_OBJ_DIR",
+        "CDDA_TARGET_JS",
+        "CDDA_TARGET_WASM"
+      ],
+      "src": []
+    },
+    {
+      "name": "prepare-bundle.sh",
+      "lines": 149,
+      "bytes": 6711,
+      "env": [
+        "CDDA_TARGET_JS",
+        "CDDA_TARGET_WASM"
+      ],
+      "src": [
+        "$SCRIPT_DIR/make-args.sh",
+        "$SCRIPT_DIR/progress.sh"
+      ]
+    },
+    {
+      "name": "prepare-data.sh",
+      "lines": 217,
+      "bytes": 9117,
+      "env": [],
+      "src": [
+        "$SCRIPT_DIR/progress.sh"
+      ]
+    },
+    {
+      "name": "progress.sh",
+      "lines": 464,
+      "bytes": 21607,
+      "env": [],
+      "src": []
+    },
+    {
+      "name": "setup-binaryen.sh",
+      "lines": 364,
+      "bytes": 19075,
+      "env": [
+        "CDDA_BINARYEN",
+        "CDDA_BINARYEN_SHA256",
+        "CDDA_BINARYEN_VERSION",
+        "CDDA_TMPDIR"
+      ],
+      "src": []
+    },
+    {
+      "name": "shard-plan.sh",
+      "lines": 190,
+      "bytes": 8609,
+      "env": [
+        "CDDA_MAKE_ARGS"
+      ],
+      "src": []
+    },
+    {
+      "name": "tune-makefile.sh",
+      "lines": 371,
+      "bytes": 20544,
+      "env": [
+        "CDDA_INLINE_LIMIT",
+        "CDDA_LINK_OPT",
+        "CDDA_RUNTIME_BACKEND"
+      ],
+      "src": []
+    },
+    {
+      "name": "verify-wasm.sh",
+      "lines": 214,
+      "bytes": 9329,
+      "env": [],
+      "src": []
+    }
+  ],
+  "workflow": {
+    "lines": 649,
+    "jobs": [],
+    "inputs": [],
+    "hasRuntime": true,
+    "hasLinkCache": true
+  },
+  "manualWorkflow": {
+    "exists": true,
+    "lines": 607
+  },
+  "shell": {
+    "indexLines": 896,
+    "lazyExists": false,
+    "distIndexSame": false,
+    "distFaviconSame": true,
+    "distFontSame": true
+  },
+  "readme": {
+    "lines": 433,
+    "beginnerSame": true
+  },
+  "bench": {
+    "files": 38,
+    "hasPackageJson": true,
+    "hasReadme": true
+  },
+  "docs": {
+    "files": [
+      "ARCHITECTURE.md",
+      "BEGINNER_GUIDE.md",
+      "measurements/FACTS.md",
+      "measurements/README.md",
+      "measurements/raw/2026-09-03-activity-paths.log",
+      "measurements/raw/2026-09-03-asyncify-overhead.log",
+      "measurements/raw/2026-09-03-craft-turns.log",
+      "measurements/raw/2026-09-03-paint-starvation.log",
+      "measurements/raw/2026-09-03-primitive-verify.log",
+      "measurements/raw/2026-09-03-save-load-idbfs.log",
+      "measurements/raw/2026-09-03-text-input-scope.log",
+      "measurements/raw/2026-09-03-yield-primitives.log",
+      "measurements/raw/2026-09-04-link-breakdown-real.log",
+      "measurements/raw/2026-09-04-wasm-opt-binaryen-version.log",
+      "measurements/raw/2026-09-04-wasm-opt-scaling.log",
+      "measurements/raw/2026-09-04-yield-input-latency.log",
+      "measurements/raw/2026-09-07-input-queue-drop.log",
+      "measurements/raw/2026-09-08-activity-perf-instrumentation.log",
+      "measurements/raw/2026-09-09-jspi-mechanism.json"
+    ]
+  }
+}

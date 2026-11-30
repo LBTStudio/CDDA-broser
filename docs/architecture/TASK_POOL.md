@@ -1,0 +1,36 @@
+# Optimization Task Pool
+
+Scoring: Impact (H/M/L), Confidence (H/M/L), Effort (S/M/L), Risk (Low/Med/High).  
+Priority favors high impact/confidence, low effort/risk, and deletion/SSOT gains.
+
+## Active Pool
+
+| ID | Area | Problem | Evidence | Proposed direction | Impact | Effort | Risk | Status |
+|---|---|---|---|---|---|---:|---|---|
+| T1 | Build artifacts | `dist/` tracked snapshot drifts from `shell/` SSOT | `dist/index.html` differs from `shell/index.html`; same favicon/font; dist stale since older commits | Define SSOT as `shell/`; either generate `dist/` via script or remove tracked `dist/` and add CI/guard. Pick least disruptive contract-preserving option. | H | M | Med | Ready |
+| T2 | CI workflow | `manual/build-and-release.yml` drifts from active workflow | Missing `runtime_backend`, JSPI, emsdk version env, prime SDL variants | Add sync mechanism: generate manual from workflow or add diff guard test; update manual. | H | S | Low | Ready |
+| T3 | Verification | No repo-level verification entrypoint | No package scripts; checks ad hoc | Add `scripts/verify-static.sh` (bash -n, py_compile, node --check, workflow/manual guard) and document/run in CI? minimal first. | H | S | Low | Ready |
+| T4 | CI workflow | Repeated setup steps across jobs | 4x JSPI prime, 3x tune-makefile, 2x ccache/install/free-disk/binaryen patterns | Extract local composite actions under `.github/actions/` or small wrapper scripts; preserve behavior. | M | M | Med | Ready |
+| T5 | Local build | `scripts/build-local.sh` drifts from CI contract | No patches/tune/make-args/prepare-bundle/profile-aware shell | Refactor to reuse ci scripts and make-args; keep simple UX. | M | M | Med | Ready |
+| T6 | Docs | Beginner guide duplicated | README-はじめにお読みください.md byte-identical to docs/BEGINNER_GUIDE.md | Make one SSOT and replace other with short pointer/generated copy; add guard. | L | S | Low | Ready |
+| T7 | Runtime shell | `shell/index.html` monolith | 896 lines, multiple responsibilities | Extract CSS/JS assets with stable loading order; preserve behavior and offline/cache semantics. | M | L | Med | Later |
+| T8 | Patch layer | Patch files include generated/minified hunks and overlapping concerns | large patches, overlapping files like sdltiles.cpp/input_context.cpp | Map ownership, add patch metadata/tests; risky—needs careful baseline. | M | L | High | Later |
+| T9 | Docs/measurements | Large tracked measurement logs/facts | `docs/measurements/FACTS.md` 3106 lines, many raw logs | Index and archival policy; avoid destructive deletion without product decision. | L | M | Med | Blocked-candidate |
+
+## Deletion Candidates (require evidence before action)
+
+- `dist/` tracked snapshot if unused by deployment/users; confirm GitHub Pages deploys `site/` from build artifact, not `dist/`.
+- `manual/build-and-release.yml` if no human workflow uses it; otherwise keep but make generated/synced.
+- Duplicate beginner guide file body.
+
+## Execution Order (initial)
+
+1. **T3 Verification baseline entrypoint** — enables fast guards for all later rounds.
+2. **T2 Manual workflow sync guard/update** — clear SSOT, low risk.
+3. **T1 Dist/shell SSOT** — removes artifact ambiguity; verify deployment contract.
+4. **T6 Doc duplication** — easy deletion/consolidation.
+5. **T4 Workflow setup dedupe** — medium, needs careful YAML/action validation.
+6. **T5 Local build alignment** — medium, reuse CI scripts.
+7. **T7 Shell modularization** — larger, after guards.
+
+This order may change when evidence shows different total complexity.

@@ -1,0 +1,23 @@
+# Architecture Decision Records
+
+Lightweight ADRs for architecture entropy-reduction work in this worktree.
+
+## Index
+
+| ADR | Status | Date | Title |
+|---|---|---|---|
+| ADR-0001 | Accepted | 2026-12-01 | Use isolated worktree and incremental verified refactor batches |
+
+## Template
+
+```md
+# ADR-XXXX — Title
+- Status: Proposed | Accepted | Superseded | Blocked
+- Date: YYYY-MM-DD
+
+## Context
+## Decision
+## Alternatives considered
+## Consequences / Migration
+## Verification / Guard
+```

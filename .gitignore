@@ -13,3 +13,7 @@ Cataclysm-DDA/
 emsdk/
 .DS_Store
 Thumbs.db
+
+# Python cache
+__pycache__/
+*.pyc
