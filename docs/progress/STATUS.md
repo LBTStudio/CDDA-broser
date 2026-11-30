@@ -24,8 +24,15 @@
 ## Rounds
 
 ### Round 0 — Baseline mapping
-- Status: in progress
-- Deliverables: current-state map, dependency/ownership map, duplication/deviation list, task pool, ADR index.
+- Status: done
+- Deliverables: current-state map, dependency/ownership observations, duplication/deviation inventory, task pool, ADR index.
+- Commit: `7e8133f`
+
+### Round 1 — Repo-local static verification entrypoint (T3)
+- Status: done
+- Change: added `scripts/verify-static.mjs` (bash -n for ci/scripts/bench run-all; python py_compile for bench/*.py; node --check for bench/*.js/*.mjs). Windows-aware Git Bash discovery.
+- Verification: `node scripts/verify-static.mjs` → PASS (27 checks). `run_verification` → PASS.
+- Guard: script itself is the baseline guard; future rounds should run it before commit.
 
 ## Blocked / Needs Confirmation
 - None yet. Product/major architecture/destructive migration decisions will be recorded here and other independent tasks continued.

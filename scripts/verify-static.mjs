@@ -1,0 +1,92 @@
+#!/usr/bin/env node
+/**
+ * Repo-local static verification baseline for CDDA-broser.
+ * Checks: bash syntax (ci/scripts), Python syntax (bench/*.py), Node syntax (bench/*.js).
+ * Designed for fast, dependency-light regression guarding; does not replace browser/CDDA-source integration tests.
+ */
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
+
+const root = process.cwd();
+const errors = [];
+const ok = [];
+
+function run(cmd, args, opts = {}) {
+  const r = spawnSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts });
+  return r;
+}
+
+function collectBashFiles() {
+  const files = [];
+  for (const dir of ['ci', 'scripts']) {
+    if (!fs.existsSync(path.join(root, dir))) continue;
+    for (const e of fs.readdirSync(path.join(root, dir))) {
+      if (e.endsWith('.sh')) files.push(path.join(dir, e).replace(/\\/g, '/'));
+    }
+  }
+  if (fs.existsSync(path.join(root, 'bench/run-all.sh'))) files.push('bench/run-all.sh');
+  return files.sort();
+}
+
+function findBash() {
+  if (process.platform !== 'win32') return 'bash';
+  const candidates = [
+    'C:/Program Files/Git/bin/bash.exe',
+    'C:/Program Files/Git/usr/bin/bash.exe',
+    process.env.PROGRAMFILES ? path.join(process.env.PROGRAMFILES, 'Git/bin/bash.exe') : null,
+  ].filter(Boolean);
+  for (const c of candidates) if (fs.existsSync(c)) return c;
+  return 'bash';
+}
+
+function checkBash() {
+  const bash = findBash();
+  const files = collectBashFiles();
+  const probe = run(bash, ['--version']);
+  if (probe.error || probe.status !== 0) {
+    errors.push(`bash not available (${bash}): ${probe.error?.message || probe.stderr || probe.stdout}`);
+    return;
+  }
+  for (const f of files) {
+    const r = run(bash, ['-n', f]);
+    if (r.status !== 0) errors.push(`bash -n ${f}\n${(r.stderr || r.stdout || '').trim()}`);
+    else ok.push(`bash -n ${f}`);
+  }
+}
+
+function checkPython() {
+  const py = run('python', ['--version']);
+  if (py.error || py.status !== 0) {
+    errors.push(`python not available: ${py.error?.message || py.stderr || py.stdout}`);
+    return;
+  }
+  const files = fs.readdirSync(path.join(root, 'bench')).filter(f => f.endsWith('.py')).sort().map(f => `bench/${f}`);
+  for (const f of files) {
+    const r = run('python', ['-m', 'py_compile', f]);
+    if (r.status !== 0) errors.push(`python -m py_compile ${f}\n${(r.stderr || r.stdout || '').trim()}`);
+    else ok.push(`py_compile ${f}`);
+  }
+}
+
+function checkNode() {
+  const files = fs.readdirSync(path.join(root, 'bench')).filter(f => f.endsWith('.js') || f.endsWith('.mjs')).sort().map(f => `bench/${f}`);
+  for (const f of files) {
+    const r = run(process.execPath, ['--check', f]);
+    if (r.status !== 0) errors.push(`node --check ${f}\n${(r.stderr || r.stdout || '').trim()}`);
+    else ok.push(`node --check ${f}`);
+  }
+}
+
+checkBash();
+checkPython();
+checkNode();
+
+if (errors.length) {
+  console.error(`verify-static: FAIL (${errors.length} errors, ${ok.length} passed)`);
+  for (const e of errors) console.error('\n---\n' + e);
+  process.exit(1);
+}
+console.log(`verify-static: PASS (${ok.length} checks)`);
+for (const o of ok) console.log('  ' + o);
