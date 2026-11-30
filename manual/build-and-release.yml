@@ -128,9 +128,7 @@ jobs:
 
       - name: Prime JSPI SDL dependency variants
         if: ${{ inputs.runtime_backend == 'jspi' }}
-        run: |
-          source "$EMSDK/emsdk_env.sh"
-          embuilder build freetype harfbuzz sdl2_ttf sdl2_image
+        run: bash ./ci/prime-jspi-sdl.sh
 
       # 【重要】Binaryen 差し替えを指紋計算の前に実行する
       # これがないと、116 と 132 のキャッシュが混ざる
@@ -264,9 +262,7 @@ jobs:
 
       - name: Prime JSPI SDL dependency variants
         if: ${{ inputs.runtime_backend == 'jspi' }}
-        run: |
-          source "$EMSDK/emsdk_env.sh"
-          embuilder build freetype harfbuzz sdl2_ttf sdl2_image
+        run: bash ./ci/prime-jspi-sdl.sh
 
       - name: Restore ccache
         uses: actions/cache@v4
@@ -340,9 +336,7 @@ jobs:
 
       - name: Prime JSPI SDL dependency variants
         if: ${{ inputs.runtime_backend == 'jspi' }}
-        run: |
-          source "$EMSDK/emsdk_env.sh"
-          embuilder build freetype harfbuzz sdl2_ttf sdl2_image
+        run: bash ./ci/prime-jspi-sdl.sh
 
       - name: Pack game data with Japanese translation
         working-directory: cdda
@@ -452,9 +446,7 @@ jobs:
 
       - name: Prime JSPI SDL dependency variants
         if: ${{ inputs.runtime_backend == 'jspi' }}
-        run: |
-          source "$EMSDK/emsdk_env.sh"
-          embuilder build freetype harfbuzz sdl2_ttf sdl2_image
+        run: bash ./ci/prime-jspi-sdl.sh
 
       # 【重要】Binaryen 差し替えを実施（指紋計算と同じ場所で）
       - name: Replace wasm-opt with Binaryen 132

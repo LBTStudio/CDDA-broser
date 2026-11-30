@@ -1,17 +1,34 @@
 #!/usr/bin/env bash
 # Bare-metal build (Linux/macOS host, 8+ GB RAM). Produces ./build/ static site.
-set -euxo pipefail
+# Aligns with CI contract where practical: applies patches, tunes Makefile,
+# uses ci/make-args.sh, and installs the profile-aware shell/index.html.
+set -euo pipefail
+
 CDDA_TAG="${CDDA_TAG:-0.I}"
 EMSDK_VERSION="${EMSDK_VERSION:-3.1.51}"
 WORKDIR="${WORKDIR:-$PWD/cdda-web-workdir}"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
 mkdir -p "$WORKDIR" && cd "$WORKDIR"
 [ -d emsdk ] || git clone --depth 1 https://github.com/emscripten-core/emsdk.git
 ./emsdk/emsdk install "$EMSDK_VERSION"
 ./emsdk/emsdk activate "$EMSDK_VERSION"
+# shellcheck source=/dev/null
 source ./emsdk/emsdk_env.sh
+
 [ -d Cataclysm-DDA ] || git clone --depth 1 --branch "$CDDA_TAG" https://github.com/CleverRaven/Cataclysm-DDA.git
 cd Cataclysm-DDA
-make -j"$(nproc)" NATIVE=emscripten BACKTRACE=0 TILES=1 TESTS=0 RUNTESTS=0 RELEASE=1 CCACHE=0 LINTJSON=0 cataclysm-tiles.js
+
+# Apply repo patches and tune Makefile (same scripts as CI).
+bash "$REPO_ROOT/ci/apply-patches.sh" "$REPO_ROOT/patches"
+CDDA_LINK_OPT="${CDDA_LINK_OPT:-O2}" bash "$REPO_ROOT/ci/tune-makefile.sh"
+
+# shellcheck source=/dev/null
+. "$REPO_ROOT/ci/make-args.sh"
+make -j"$(nproc)" "${CDDA_MAKE_ARGS[@]}" "$CDDA_TARGET_JS"
+
 bash build-scripts/prepare-web.sh
+cp "$REPO_ROOT/shell/index.html" build/index.html
+
 echo "Done. Static site in: $(pwd)/build"
-echo "NOTE: replace build/index.html with this repo's shell/index.html for per-player save profiles."

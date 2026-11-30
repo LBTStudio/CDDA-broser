@@ -52,5 +52,12 @@
 - Verification: `node scripts/verify-static.mjs` → PASS (32 checks).
 - Guard: `verify-static` fails if pointer file is missing or no longer points to canonical guide.
 
+### Round 5 — CI/local build alignment (T4 partial, T5)
+- Status: done
+- Change: extracted repeated JSPI SDL priming into `ci/prime-jspi-sdl.sh` and rewired workflow/manual; aligned `scripts/build-local.sh` with CI contract (patch apply, tune-makefile, make-args, profile-aware shell copy).
+- Verification: `bash -n ci/prime-jspi-sdl.sh scripts/build-local.sh`, `node scripts/sync-manual-workflow.mjs`, `node scripts/verify-static.mjs` → PASS (33 checks).
+- Guard: verify-static covers new shell script; workflow/manual parity guard remains.
+- Follow-up: remaining T4 duplication (ccache/install/free-disk/binaryen/tune-makefile blocks) can be extracted via composite actions in a dedicated round after YAML/action smoke strategy is chosen.
+
 ## Blocked / Needs Confirmation
 - None yet. Product/major architecture/destructive migration decisions will be recorded here and other independent tasks continued.
