@@ -79,9 +79,25 @@ function checkNode() {
   }
 }
 
+function checkWorkflowManualSync() {
+  const wf = ' .github/workflows/build-and-release.yml'.trim();
+  const manual = 'manual/build-and-release.yml';
+  const wfPath = path.join(root, wf);
+  const manualPath = path.join(root, manual);
+  if (!fs.existsSync(wfPath) || !fs.existsSync(manualPath)) {
+    errors.push(`workflow/manual sync: missing ${wf} or ${manual}`);
+    return;
+  }
+  const a = fs.readFileSync(wfPath, 'utf8');
+  const b = fs.readFileSync(manualPath, 'utf8');
+  if (a !== b) errors.push(`workflow/manual drift: ${wf} differs from ${manual}. Run: node scripts/sync-manual-workflow.mjs`);
+  else ok.push(`workflow/manual in sync (${wf})`);
+}
+
 checkBash();
 checkPython();
 checkNode();
+checkWorkflowManualSync();
 
 if (errors.length) {
   console.error(`verify-static: FAIL (${errors.length} errors, ${ok.length} passed)`);

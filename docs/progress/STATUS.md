@@ -34,5 +34,11 @@
 - Verification: `node scripts/verify-static.mjs` → PASS (27 checks). `run_verification` → PASS.
 - Guard: script itself is the baseline guard; future rounds should run it before commit.
 
+### Round 2 — Manual workflow SSOT sync (T2)
+- Status: done
+- Change: synced `manual/build-and-release.yml` from `.github/workflows/build-and-release.yml`; added `scripts/sync-manual-workflow.mjs`; extended `scripts/verify-static.mjs` with workflow/manual drift guard.
+- Verification: `node scripts/sync-manual-workflow.mjs`, `node scripts/verify-static.mjs` → PASS (28 checks).
+- Guard: `verify-static` fails on workflow/manual drift.
+
 ## Blocked / Needs Confirmation
 - None yet. Product/major architecture/destructive migration decisions will be recorded here and other independent tasks continued.
