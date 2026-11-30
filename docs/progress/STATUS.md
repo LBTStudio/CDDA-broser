@@ -46,5 +46,11 @@
 - Verification: `node scripts/sync-dist.mjs`, `node scripts/verify-static.mjs` → PASS (31 checks).
 - Guard: `verify-static` fails when `dist/*` drifts from `shell/*`.
 
+### Round 4 — Beginner guide SSOT (T6)
+- Status: done
+- Change: kept `docs/BEGINNER_GUIDE.md` as canonical; replaced root `README-はじめにお読みください.md` duplicate body with pointer; added verify-static guard.
+- Verification: `node scripts/verify-static.mjs` → PASS (32 checks).
+- Guard: `verify-static` fails if pointer file is missing or no longer points to canonical guide.
+
 ## Blocked / Needs Confirmation
 - None yet. Product/major architecture/destructive migration decisions will be recorded here and other independent tasks continued.

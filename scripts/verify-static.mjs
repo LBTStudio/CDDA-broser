@@ -110,11 +110,23 @@ function checkDistSync() {
   }
 }
 
+function checkBeginnerGuidePointer() {
+  const canonical = 'docs/BEGINNER_GUIDE.md';
+  const pointer = 'README-はじめにお読みください.md';
+  const p = path.join(root, pointer);
+  if (!fs.existsSync(path.join(root, canonical))) { errors.push(`missing canonical ${canonical}`); return; }
+  if (!fs.existsSync(p)) { errors.push(`missing pointer ${pointer}`); return; }
+  const s = fs.readFileSync(p, 'utf8');
+  if (!s.includes('docs/BEGINNER_GUIDE.md')) errors.push(`${pointer} must point to ${canonical}`);
+  else ok.push(`beginner guide pointer -> ${canonical}`);
+}
+
 checkBash();
 checkPython();
 checkNode();
 checkWorkflowManualSync();
 checkDistSync();
+checkBeginnerGuidePointer();
 
 if (errors.length) {
   console.error(`verify-static: FAIL (${errors.length} errors, ${ok.length} passed)`);
