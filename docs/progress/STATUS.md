@@ -57,7 +57,13 @@
 - Change: extracted repeated JSPI SDL priming into `ci/prime-jspi-sdl.sh` and rewired workflow/manual; aligned `scripts/build-local.sh` with CI contract (patch apply, tune-makefile, make-args, profile-aware shell copy).
 - Verification: `bash -n ci/prime-jspi-sdl.sh scripts/build-local.sh`, `node scripts/sync-manual-workflow.mjs`, `node scripts/verify-static.mjs` → PASS (33 checks).
 - Guard: verify-static covers new shell script; workflow/manual parity guard remains.
-- Follow-up: remaining T4 duplication (ccache/install/free-disk/binaryen/tune-makefile blocks) can be extracted via composite actions in a dedicated round after YAML/action smoke strategy is chosen.
+- Follow-up: remaining T4 duplication (tune-makefile/install/binaryen/checkout patterns) can be extracted via composite actions in a dedicated round after YAML/action smoke strategy is chosen.
+
+### Round 6 — CI setup script extraction (T4 continued)
+- Status: done (partial)
+- Change: extracted `ci/free-disk.sh` and `ci/configure-ccache.sh`; replaced duplicated workflow blocks; synced manual workflow.
+- Verification: `bash -n ci/free-disk.sh ci/configure-ccache.sh`, `node scripts/sync-manual-workflow.mjs`, `node scripts/verify-static.mjs` → PASS (35 checks).
+- Guard: verify-static covers scripts; workflow/manual parity guard remains.
 
 ## Blocked / Needs Confirmation
 - None yet. Product/major architecture/destructive migration decisions will be recorded here and other independent tasks continued.
