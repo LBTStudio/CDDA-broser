@@ -1,0 +1,32 @@
+name: Setup web toolchain
+description: Install the emsdk version for the selected runtime backend, prime JSPI SDL variants, and swap wasm-opt to Binaryen when not using JSPI.
+inputs:
+  emsdk-version:
+    description: emsdk version passed to setup-emsdk
+    required: true
+  runtime-backend:
+    description: asyncify or jspi
+    required: false
+    default: asyncify
+runs:
+  using: composite
+  steps:
+    - name: Setup emsdk
+      uses: mymindstorm/setup-emsdk@v14
+      with:
+        version: ${{ inputs.emsdk-version }}
+
+    - name: Prime JSPI SDL dependency variants
+      if: ${{ inputs.runtime-backend == 'jspi' }}
+      shell: bash
+      run: bash ./ci/prime-jspi-sdl.sh
+
+    # Binaryen must be swapped before the link fingerprint is computed, or
+    # cached wasm from different wasm-opt versions can be reused.
+    - name: Replace wasm-opt with Binaryen 132
+      if: ${{ inputs.runtime-backend != 'jspi' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        source "$EMSDK/emsdk_env.sh"
+        bash ./ci/setup-binaryen.sh

@@ -1,0 +1,36 @@
+name: Prepare CDDA source
+description: Checkout CDDA 0.I source, apply web runtime patches, and optionally tune Makefile.
+inputs:
+  link-opt:
+    description: CDDA_LINK_OPT for tune-makefile.sh
+    required: false
+    default: O2
+  tune:
+    description: Whether to run tune-makefile.sh
+    required: false
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - name: Checkout CDDA 0.I source
+      uses: actions/checkout@v4
+      with:
+        repository: CleverRaven/Cataclysm-DDA
+        ref: 0.I
+        path: cdda
+        fetch-depth: 1
+
+    - name: Apply Emscripten web runtime patches
+      working-directory: cdda
+      shell: bash
+      run: bash ../ci/apply-patches.sh ../patches
+
+    - name: Tune web memory for 4GB devices
+      if: ${{ inputs.tune == 'true' }}
+      working-directory: cdda
+      shell: bash
+      env:
+        CDDA_LINK_OPT: ${{ inputs.link-opt }}
+      run: |
+        set -euo pipefail
+        bash ../ci/tune-makefile.sh

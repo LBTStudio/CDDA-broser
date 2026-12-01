@@ -103,41 +103,16 @@ jobs:
       - name: Checkout wrapper repository
         uses: actions/checkout@v4
 
-      - name: Checkout CDDA 0.I source
-        uses: actions/checkout@v4
+      - name: Prepare CDDA 0.I source
+        uses: ./.github/actions/prepare-cdda-source
         with:
-          repository: CleverRaven/Cataclysm-DDA
-          ref: 0.I
-          path: cdda
-          fetch-depth: 1
+          link-opt: ${{ inputs.link_opt }}
 
-      - name: Apply Emscripten web runtime patches
-        working-directory: cdda
-        run: bash ../ci/apply-patches.sh ../patches
-
-      - name: Tune web memory for 4GB devices
-        working-directory: cdda
-        run: |
-          set -euo pipefail
-          CDDA_LINK_OPT="${{ inputs.link_opt }}" bash ../ci/tune-makefile.sh
-
-      - name: Setup emsdk (for wasm-opt --version)
-        uses: mymindstorm/setup-emsdk@v14
+      - name: Setup web toolchain
+        uses: ./.github/actions/setup-toolchain
         with:
-          version: ${{ env.CDDA_EMSDK_VERSION }}
-
-      - name: Prime JSPI SDL dependency variants
-        if: ${{ inputs.runtime_backend == 'jspi' }}
-        run: bash ./ci/prime-jspi-sdl.sh
-
-      # 【重要】Binaryen 差し替えを指紋計算の前に実行する
-      # これがないと、116 と 132 のキャッシュが混ざる
-      - name: Replace wasm-opt with Binaryen 132
-        if: ${{ inputs.runtime_backend != 'jspi' }}
-        run: |
-          set -euo pipefail
-          source "$EMSDK/emsdk_env.sh"
-          bash ./ci/setup-binaryen.sh
+          emsdk-version: ${{ env.CDDA_EMSDK_VERSION }}
+          runtime-backend: ${{ env.CDDA_RUNTIME_BACKEND }}
 
       - name: Build shard plan
         id: plan
@@ -212,23 +187,10 @@ jobs:
       - name: Checkout wrapper repository
         uses: actions/checkout@v4
 
-      - name: Checkout CDDA 0.I source
-        uses: actions/checkout@v4
+      - name: Prepare CDDA 0.I source
+        uses: ./.github/actions/prepare-cdda-source
         with:
-          repository: CleverRaven/Cataclysm-DDA
-          ref: 0.I
-          path: cdda
-          fetch-depth: 1
-
-      - name: Apply Emscripten web runtime patches
-        working-directory: cdda
-        run: bash ../ci/apply-patches.sh ../patches
-
-      - name: Tune web memory for 4GB devices
-        working-directory: cdda
-        run: |
-          set -euo pipefail
-          CDDA_LINK_OPT="${{ inputs.link_opt }}" bash ../ci/tune-makefile.sh
+          link-opt: ${{ inputs.link_opt }}
 
       - name: Download shard plan
         uses: actions/download-artifact@v4
@@ -245,14 +207,11 @@ jobs:
       - name: Free disk space
         run: bash ./ci/free-disk.sh
 
-      - name: Setup emsdk
-        uses: mymindstorm/setup-emsdk@v14
+      - name: Setup web toolchain
+        uses: ./.github/actions/setup-toolchain
         with:
-          version: ${{ env.CDDA_EMSDK_VERSION }}
-
-      - name: Prime JSPI SDL dependency variants
-        if: ${{ inputs.runtime_backend == 'jspi' }}
-        run: bash ./ci/prime-jspi-sdl.sh
+          emsdk-version: ${{ env.CDDA_EMSDK_VERSION }}
+          runtime-backend: ${{ env.CDDA_RUNTIME_BACKEND }}
 
       - name: Restore ccache
         uses: actions/cache@v4
@@ -298,17 +257,10 @@ jobs:
       - name: Checkout wrapper repository
         uses: actions/checkout@v4
 
-      - name: Checkout CDDA 0.I source
-        uses: actions/checkout@v4
+      - name: Prepare CDDA 0.I source
+        uses: ./.github/actions/prepare-cdda-source
         with:
-          repository: CleverRaven/Cataclysm-DDA
-          ref: 0.I
-          path: cdda
-          fetch-depth: 1
-
-      - name: Apply Emscripten web runtime patches
-        working-directory: cdda
-        run: bash ../ci/apply-patches.sh ../patches
+          tune: 'false'
 
       - name: Install dependencies
         run: |
@@ -316,14 +268,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gettext jq
 
-      - name: Setup emsdk
-        uses: mymindstorm/setup-emsdk@v14
+      - name: Setup web toolchain
+        uses: ./.github/actions/setup-toolchain
         with:
-          version: ${{ env.CDDA_EMSDK_VERSION }}
-
-      - name: Prime JSPI SDL dependency variants
-        if: ${{ inputs.runtime_backend == 'jspi' }}
-        run: bash ./ci/prime-jspi-sdl.sh
+          emsdk-version: ${{ env.CDDA_EMSDK_VERSION }}
+          runtime-backend: ${{ env.CDDA_RUNTIME_BACKEND }}
 
       - name: Pack game data with Japanese translation
         working-directory: cdda
@@ -357,23 +306,10 @@ jobs:
       - name: Checkout wrapper repository
         uses: actions/checkout@v4
 
-      - name: Checkout CDDA 0.I source
-        uses: actions/checkout@v4
+      - name: Prepare CDDA 0.I source
+        uses: ./.github/actions/prepare-cdda-source
         with:
-          repository: CleverRaven/Cataclysm-DDA
-          ref: 0.I
-          path: cdda
-          fetch-depth: 1
-
-      - name: Apply Emscripten web runtime patches
-        working-directory: cdda
-        run: bash ../ci/apply-patches.sh ../patches
-
-      - name: Tune web memory for 4GB devices
-        working-directory: cdda
-        run: |
-          set -euo pipefail
-          CDDA_LINK_OPT="${{ inputs.link_opt }}" bash ../ci/tune-makefile.sh
+          link-opt: ${{ inputs.link_opt }}
 
       - name: Download shard plan
         uses: actions/download-artifact@v4
@@ -416,22 +352,11 @@ jobs:
       - name: Free disk space
         run: bash ./ci/free-disk.sh
 
-      - name: Setup emsdk
-        uses: mymindstorm/setup-emsdk@v14
+      - name: Setup web toolchain
+        uses: ./.github/actions/setup-toolchain
         with:
-          version: ${{ env.CDDA_EMSDK_VERSION }}
-
-      - name: Prime JSPI SDL dependency variants
-        if: ${{ inputs.runtime_backend == 'jspi' }}
-        run: bash ./ci/prime-jspi-sdl.sh
-
-      # 【重要】Binaryen 差し替えを実施（指紋計算と同じ場所で）
-      - name: Replace wasm-opt with Binaryen 132
-        if: ${{ inputs.runtime_backend != 'jspi' }}
-        run: |
-          set -euo pipefail
-          source "$EMSDK/emsdk_env.sh"
-          bash ./ci/setup-binaryen.sh
+          emsdk-version: ${{ env.CDDA_EMSDK_VERSION }}
+          runtime-backend: ${{ env.CDDA_RUNTIME_BACKEND }}
 
       - name: Restore ccache
         uses: actions/cache@v4

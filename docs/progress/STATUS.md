@@ -65,5 +65,11 @@
 - Verification: `bash -n ci/free-disk.sh ci/configure-ccache.sh`, `node scripts/sync-manual-workflow.mjs`, `node scripts/verify-static.mjs` → PASS (35 checks).
 - Guard: verify-static covers scripts; workflow/manual parity guard remains.
 
+### Round 7 — Workflow composite-action extraction (T4 continued)
+- Status: done (partial)
+- Change: added `.github/actions/prepare-cdda-source` (checkout/apply patches/optional tune-makefile) and `.github/actions/setup-toolchain` (setup-emsdk + JSPI prime + conditional Binaryen swap); migrated plan/compile/data/link in workflow and synced manual.
+- Verification: `node scripts/sync-manual-workflow.mjs`, `node scripts/verify-static.mjs` → PASS (35 checks), js-yaml parse → OK for workflow/manual/action YAML (jobs/steps/composite steps validated).
+- Guard: workflow/manual parity guard; action YAML parse check recorded. Remaining T4: install/ccache/cache/install-deps patterns still duplicated.
+
 ## Blocked / Needs Confirmation
 - None yet. Product/major architecture/destructive migration decisions will be recorded here and other independent tasks continued.
