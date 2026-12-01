@@ -121,12 +121,40 @@ function checkBeginnerGuidePointer() {
   else ok.push(`beginner guide pointer -> ${canonical}`);
 }
 
+function checkShellContract() {
+  const idx = path.join(root, 'shell/index.html');
+  const css = path.join(root, 'shell/shell.css');
+  const js = path.join(root, 'shell/shell.js');
+  for (const f of [idx, css, js]) if (!fs.existsSync(f)) { errors.push(`missing shell asset: ${path.relative(root, f)}`); return; }
+  const html = fs.readFileSync(idx, 'utf8');
+  for (const ref of ['href="shell.css"', 'src="shell.js"']) {
+    if (!html.includes(ref)) errors.push(`shell/index.html missing ${ref}`);
+    else ok.push(`shell index references ${ref}`);
+  }
+}
+
+function checkCompositeActions() {
+  const dir = path.join(root, '.github/actions');
+  if (!fs.existsSync(dir)) return;
+  for (const name of fs.readdirSync(dir)) {
+    const p = path.join(dir, name, 'action.yml');
+    if (!fs.existsSync(p)) { errors.push(`missing composite action: .github/actions/${name}/action.yml`); continue; }
+    const s = fs.readFileSync(p, 'utf8');
+    for (const key of ['name:', 'description:', 'runs:', 'using: composite']) {
+      if (!s.includes(key)) errors.push(`action ${name} missing '${key}'`);
+    }
+    ok.push(`composite action present: ${name}`);
+  }
+}
+
 checkBash();
 checkPython();
 checkNode();
 checkWorkflowManualSync();
 checkDistSync();
 checkBeginnerGuidePointer();
+checkShellContract();
+checkCompositeActions();
 
 if (errors.length) {
   console.error(`verify-static: FAIL (${errors.length} errors, ${ok.length} passed)`);
