@@ -19,7 +19,7 @@
 | JS syntax/check | `node --check bench/*.js` | PASS | 9 files; no `.mjs` in bench |
 | Bench unit tests (native) | `python bench/input_utf8_test.py <patched-src>` etc. | NOT RUN | require patched CDDA source checkout / browser; baseline recorded as unavailable locally |
 | Workflow/manual diff | static diff | RECORDED | `manual/build-and-release.yml` missing JSPI/runtime_backend additions present in workflow |
-| `run_verification` | tool | PASS | Harness gate (`npm --prefix Documents/GitHub/opencode-control-plane test`, 49/49 suites). Not a CDDA-broser product test; repo-specific static checks above are the direct baseline. |
+| `run_verification` | tool | **FAIL (external)** | Since 2026-12-02 the harness gate fails in an unrelated project: `resonance-profit-ui`'s `resonance-profit-single.html` now exposes `computeSellOnlyCandidates`, while `opencode-control-plane/ocp/scripts/tests-resonance-regression.mjs` still asserts the old bare name `sellOnlyCandidates` (3 failures). Nothing in CDDA-broser touches that repo. Repo-local `verify-static` + bench tests remain the direct baseline; the gate must be fixed in OCP/resonance to restore a green harness signal. |
 
 ## Rounds
 
@@ -94,7 +94,8 @@
 - Change: added `docs/architecture/CONFIG_OWNERSHIP.md` (one owner per config key, including the shell↔C++ bridge names) and `docs/architecture/PATCH_OWNERSHIP.md` (apply order, per-patch responsibility, shared-file overlap, order invariants, Deletion Test verdicts). Both are machine-enforced rather than prose-only.
 - Guard: `verify-static` gained `checkConfigOwnership` (every `CDDA_*` in `ci/`, `scripts/`, `shell/`, `.github/` must be declared; declared owner path must exist and still mention the key), plus `checkPatchManifest` extensions (manifest↔disk parity in both directions, no duplicates) and order-invariant enforcement parsed from `PATCH_OWNERSHIP.md`.
 - Negative tests (fixtures injected then reverted; all failed closed): undeclared config key → FAIL; stale owner path → FAIL; owner no longer mentions key → FAIL; patch dropped from manifest → FAIL; orphan patch on disk → FAIL; `input-queue` moved before `activity-and-ime` → FAIL; undeclared `env.`/`inputs.` expression → FAIL.
-- Verification: `node scripts/verify-static.mjs` → PASS (51 checks), `node bench/asset_loader_test.js` → PASS, `node bench/ime_bridge_test.js` → PASS, `run_verification` → PASS.
+- Verification: `node scripts/verify-static.mjs` → PASS (51 checks), `node bench/asset_loader_test.js` → PASS, `node bench/ime_bridge_test.js` → PASS.
+- Gate note: `run_verification` returned FAIL on 2026-12-02 from an **unrelated repository** — `resonance-profit-ui` renamed its helper to `computeSellOnlyCandidates` while `opencode-control-plane/ocp/scripts/tests-resonance-regression.mjs` still asserts `sellOnlyCandidates` (3 failures). CDDA-broser changes cannot affect that suite; recorded rather than worked around.
 
 ## Current Deviation Status
 - See `docs/architecture/DEVIATIONS.md` for evidence-backed register.
