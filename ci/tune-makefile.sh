@@ -16,10 +16,8 @@ case "$CDDA_RUNTIME_BACKEND" in
     *) echo "ERROR: CDDA_RUNTIME_BACKEND must be asyncify or jspi" >&2; exit 1 ;;
 esac
 
-if [ ! -f Makefile ]; then
-    echo "ERROR: CDDA のソースツリー内で実行してください" >&2
-    exit 1
-fi
+. "$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )/require-cdda-source.sh"
+cdda_require_source Makefile src
 
 # ------------------------------------------------------------------
 # リンク最適化レベルの切り替え（Action 短縮の【最大の要】）

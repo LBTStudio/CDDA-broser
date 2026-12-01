@@ -212,10 +212,8 @@ if [ ! -f "$OBJS_ALL" ]; then
     exit 1
 fi
 
-if [ ! -f Makefile ]; then
-    echo "ERROR: CDDA のソースツリー内で実行してください" >&2
-    exit 1
-fi
+. "$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )/require-cdda-source.sh"
+cdda_require_source Makefile
 
 SCRIPT_DIR="$( cd "$( dirname "$0" )" && pwd )"
 # shellcheck source=./make-args.sh

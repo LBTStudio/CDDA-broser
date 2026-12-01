@@ -45,10 +45,8 @@ set -euo pipefail
 # ラッパーリポジトリのルート（mods/ がある場所）。
 WRAPPER_ROOT="${1:-..}"
 
-if [ ! -f Makefile ] || [ ! -d data ]; then
-    echo "ERROR: CDDA のソースツリー内で実行してください" >&2
-    exit 1
-fi
+. "$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )/require-cdda-source.sh"
+cdda_require_source Makefile data
 
 if [ -z "${EMSDK:-}" ]; then
     echo "ERROR: EMSDK が設定されていません。emsdk_env.sh を source してください。" >&2

@@ -21,10 +21,8 @@ set -euo pipefail
 
 PATCH_DIR="${1:-../patches}"
 
-if [ ! -f Makefile ] || [ ! -d src ]; then
-    echo "ERROR: CDDA のソースツリー内で実行してください（Makefile と src/ が必要）" >&2
-    exit 1
-fi
+. "$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )/require-cdda-source.sh"
+cdda_require_source Makefile src
 
 # ------------------------------------------------------------------
 # パッチ適用（順序に意味がある）

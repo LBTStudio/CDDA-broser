@@ -75,6 +75,9 @@ on:
 env:
   CDDA_RUNTIME_BACKEND: ${{ inputs.runtime_backend || 'asyncify' }}
   CDDA_EMSDK_VERSION: ${{ inputs.runtime_backend == 'jspi' && '4.0.15' || '3.1.51' }}
+  # Single source for the upstream Cataclysm-DDA revision. Bump here only.
+  CDDA_UPSTREAM_REPO: CleverRaven/Cataclysm-DDA
+  CDDA_UPSTREAM_REF: 0.I
 
 permissions:
   contents: read
@@ -106,6 +109,8 @@ jobs:
       - name: Prepare CDDA 0.I source
         uses: ./.github/actions/prepare-cdda-source
         with:
+          upstream-repo: ${{ env.CDDA_UPSTREAM_REPO }}
+          upstream-ref: ${{ env.CDDA_UPSTREAM_REF }}
           link-opt: ${{ inputs.link_opt }}
 
       - name: Setup web toolchain
@@ -190,6 +195,8 @@ jobs:
       - name: Prepare CDDA 0.I source
         uses: ./.github/actions/prepare-cdda-source
         with:
+          upstream-repo: ${{ env.CDDA_UPSTREAM_REPO }}
+          upstream-ref: ${{ env.CDDA_UPSTREAM_REF }}
           link-opt: ${{ inputs.link_opt }}
 
       - name: Download shard plan
@@ -249,6 +256,8 @@ jobs:
       - name: Prepare CDDA 0.I source
         uses: ./.github/actions/prepare-cdda-source
         with:
+          upstream-repo: ${{ env.CDDA_UPSTREAM_REPO }}
+          upstream-ref: ${{ env.CDDA_UPSTREAM_REF }}
           tune: 'false'
 
       - name: Install dependencies
@@ -298,6 +307,8 @@ jobs:
       - name: Prepare CDDA 0.I source
         uses: ./.github/actions/prepare-cdda-source
         with:
+          upstream-repo: ${{ env.CDDA_UPSTREAM_REPO }}
+          upstream-ref: ${{ env.CDDA_UPSTREAM_REF }}
           link-opt: ${{ inputs.link_opt }}
 
       - name: Download shard plan
@@ -429,8 +440,8 @@ jobs:
       - name: Checkout CDDA 0.I source
         uses: actions/checkout@v4
         with:
-          repository: CleverRaven/Cataclysm-DDA
-          ref: 0.I
+          repository: ${{ env.CDDA_UPSTREAM_REPO }}
+          ref: ${{ env.CDDA_UPSTREAM_REF }}
           path: cdda
           fetch-depth: 1
 

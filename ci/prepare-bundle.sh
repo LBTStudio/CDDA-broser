@@ -29,10 +29,8 @@
 # したがってここでは【1 個ずつ、サイズまで】検証する。
 set -euo pipefail
 
-if [ ! -f Makefile ] || [ ! -d data ]; then
-    echo "ERROR: CDDA のソースツリー内で実行してください" >&2
-    exit 1
-fi
+. "$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )/require-cdda-source.sh"
+cdda_require_source Makefile data
 
 SCRIPT_DIR="$( cd "$( dirname "$0" )" && pwd )"
 # shellcheck source=./make-args.sh

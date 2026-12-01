@@ -263,6 +263,77 @@ function checkConfigOwnership() {
   if (!errors.length) ok.push(`config ownership declared (${declared.size} keys, ${found.size} in source)`);
 }
 
+function checkUpstreamRevisionSSOT() {
+  const wf = '.github/workflows/build-and-release.yml';
+  const wfPath = path.join(root, wf);
+  if (!fs.existsSync(wfPath)) return;
+  const wfText = fs.readFileSync(wfPath, 'utf8');
+  if (!/^\s*CDDA_UPSTREAM_REF:"?\s*$/m.test(wfText) && !/CDDA_UPSTREAM_REF:/.test(wfText)) {
+    errors.push(`${wf}: CDDA_UPSTREAM_REF is not declared (upstream revision SSOT missing)`);
+  }
+  if (!/CDDA_UPSTREAM_REPO:/.test(wfText)) {
+    errors.push(`${wf}: CDDA_UPSTREAM_REPO is not declared (upstream repository SSOT missing)`);
+  }
+
+  // A standalone entrypoint cannot read workflow YAML, so build-local.sh keeps a
+  // fallback default. Requiring it to equal the workflow env makes the two a single
+  // fact in practice: a bump in one place fails until the other matches.
+  const localPath = path.join(root, 'scripts/build-local.sh');
+  if (fs.existsSync(localPath)) {
+    const local = fs.readFileSync(localPath, 'utf8');
+    const m = local.match(/CDDA_TAG="\$\{CDDA_TAG:-([^}]+)\}"/);
+    const wfRef = wfText.match(/^\s*CDDA_UPSTREAM_REF:\s*(\S+)\s*$/m);
+    if (m && wfRef && m[1].replace(/["']/g, '') !== wfRef[1].replace(/["']/g, '')) {
+      errors.push(`upstream ref drifted: workflow CDDA_UPSTREAM_REF=${wfRef[1]} vs scripts/build-local.sh CDDA_TAG default=${m[1]}`);
+    }
+  }
+
+  // No file may hardcode the upstream owner/repo or a literal CDDA ref again.
+  // A default-value assignment (`CDDA_UPSTREAM_REPO=...`) is the sanctioned way for a
+  // standalone entrypoint to fall back where workflow env is unavailable.
+  const scan = listSourceFiles(['.github', 'ci', 'scripts'], ['.yml', '.sh', '.mjs']);
+  for (const f of scan) {
+    const s = fs.readFileSync(path.join(root, f), 'utf8');
+    for (const line of s.split(/\r?\n/)) {
+      const t = line.trim();
+      if (t.startsWith('#')) continue;
+      if (/^CDDA_UPSTREAM_REPO=/.test(t)) continue;
+      if (/CleverRaven\/Cataclysm-DDA/.test(line) && !f.endsWith(wf)) {
+        errors.push(`upstream repo hardcoded in ${f} — use CDDA_UPSTREAM_REPO: ${t}`);
+      }
+      if (/^\s*(ref|--branch)\s*:?\s*["']?0\.I["']?\s*$/.test(line) || /--branch\s+["']?0\.I["']?/.test(line)) {
+        errors.push(`upstream ref hardcoded in ${f} — use CDDA_UPSTREAM_REF: ${t}`);
+      }
+    }
+  }
+  if (!errors.length) ok.push('upstream revision declared once (CDDA_UPSTREAM_REPO/REF)');
+}
+
+function checkCddaSourcePrecondition() {
+  const helper = path.join(root, 'ci/require-cdda-source.sh');
+  if (!fs.existsSync(helper)) {
+    errors.push('missing ci/require-cdda-source.sh (shared CDDA source-tree precondition)');
+    return;
+  }
+  const helperText = fs.readFileSync(helper, 'utf8');
+  if (!/cdda_require_source\s*\(\)/.test(helperText)) {
+    errors.push('ci/require-cdda-source.sh: cdda_require_source() not defined');
+    return;
+  }
+
+  const scripts = listSourceFiles(['ci'], ['.sh']).filter(f => !f.endsWith('require-cdda-source.sh'));
+  let users = 0;
+  for (const f of scripts) {
+    const s = fs.readFileSync(path.join(root, f), 'utf8');
+    if (/if \[ ! -f Makefile \]/.test(s)) {
+      errors.push(`${f}: re-inlined the CDDA source-tree check — use ci/require-cdda-source.sh`);
+    }
+    if (s.includes('cdda_require_source')) users++;
+  }
+  if (users < 7) errors.push(`only ${users} ci scripts use require-cdda-source.sh (expected >= 7)`);
+  if (!errors.length) ok.push(`CDDA source precondition shared (${users} scripts, no copies)`);
+}
+
 function checkPatchManifest() {
   const apply = path.join(root, 'ci/apply-patches.sh');
   const patchDir = path.join(root, 'patches');
@@ -322,6 +393,8 @@ checkCompositeActions();
 checkLocalActionRefs();
 checkWorkflowReferences();
 checkConfigOwnership();
+checkUpstreamRevisionSSOT();
+checkCddaSourcePrecondition();
 checkPatchManifest();
 
 if (errors.length) {

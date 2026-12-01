@@ -5,6 +5,7 @@
 set -euo pipefail
 
 CDDA_TAG="${CDDA_TAG:-0.I}"
+CDDA_UPSTREAM_REPO="${CDDA_UPSTREAM_REPO:-CleverRaven/Cataclysm-DDA}"
 EMSDK_VERSION="${EMSDK_VERSION:-3.1.51}"
 WORKDIR="${WORKDIR:-$PWD/cdda-web-workdir}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -17,7 +18,7 @@ mkdir -p "$WORKDIR" && cd "$WORKDIR"
 # shellcheck source=/dev/null
 source ./emsdk/emsdk_env.sh
 
-[ -d Cataclysm-DDA ] || git clone --depth 1 --branch "$CDDA_TAG" https://github.com/CleverRaven/Cataclysm-DDA.git
+[ -d Cataclysm-DDA ] || git clone --depth 1 --branch "$CDDA_TAG" "https://github.com/$CDDA_UPSTREAM_REPO.git"
 cd Cataclysm-DDA
 
 # Apply repo patches and tune Makefile (same scripts as CI).

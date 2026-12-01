@@ -1,6 +1,12 @@
 name: Prepare CDDA source
 description: Checkout CDDA 0.I source, apply web runtime patches, and optionally tune Makefile.
 inputs:
+  upstream-repo:
+    description: Upstream CDDA repository (owner/name)
+    required: true
+  upstream-ref:
+    description: Upstream CDDA git ref
+    required: true
   link-opt:
     description: CDDA_LINK_OPT for tune-makefile.sh
     required: false
@@ -15,8 +21,8 @@ runs:
     - name: Checkout CDDA 0.I source
       uses: actions/checkout@v4
       with:
-        repository: CleverRaven/Cataclysm-DDA
-        ref: 0.I
+        repository: ${{ inputs.upstream-repo }}
+        ref: ${{ inputs.upstream-ref }}
         path: cdda
         fetch-depth: 1
 
