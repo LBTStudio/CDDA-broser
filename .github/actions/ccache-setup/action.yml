@@ -1,0 +1,40 @@
+name: Setup ccache
+description: Install ccache, restore its cache for the given key, and configure size/statistics.
+inputs:
+  cache-key:
+    description: Exact cache key for this job's ccache entry
+    required: true
+  restore-key:
+    description: Primary restore-key prefix (most specific)
+    required: true
+  fallback-key:
+    description: Secondary restore-key prefix (broadest)
+    required: true
+  max-size:
+    description: ccache max size passed to configure-ccache.sh
+    required: false
+    default: 2G
+runs:
+  using: composite
+  steps:
+    - name: Install ccache
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update
+        sudo apt-get install -y ccache
+
+    - name: Restore ccache
+      uses: actions/cache@v4
+      with:
+        path: ~/.ccache
+        key: ${{ inputs.cache-key }}
+        restore-keys: |
+          ${{ inputs.restore-key }}
+          ${{ inputs.fallback-key }}
+
+    - name: Configure ccache
+      shell: bash
+      env:
+        CCACHE_MAX_SIZE: ${{ inputs.max-size }}
+      run: bash ./ci/configure-ccache.sh

@@ -198,12 +198,6 @@ jobs:
           name: shard-plan
           path: shard-plan
 
-      - name: Install dependencies
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y ccache
-
       - name: Free disk space
         run: bash ./ci/free-disk.sh
 
@@ -213,17 +207,12 @@ jobs:
           emsdk-version: ${{ env.CDDA_EMSDK_VERSION }}
           runtime-backend: ${{ env.CDDA_RUNTIME_BACKEND }}
 
-      - name: Restore ccache
-        uses: actions/cache@v4
+      - name: Setup ccache
+        uses: ./.github/actions/ccache-setup
         with:
-          path: ~/.ccache
-          key: ccache-${{ needs.plan.outputs.cache_key }}-s${{ matrix.shard }}-${{ github.run_id }}
-          restore-keys: |
-            ccache-${{ needs.plan.outputs.cache_key }}-s${{ matrix.shard }}-
-            ccache-${{ needs.plan.outputs.cache_key }}-
-
-      - name: Configure ccache
-        run: bash ./ci/configure-ccache.sh
+          cache-key: ccache-${{ needs.plan.outputs.cache_key }}-s${{ matrix.shard }}-${{ github.run_id }}
+          restore-key: ccache-${{ needs.plan.outputs.cache_key }}-s${{ matrix.shard }}-
+          fallback-key: ccache-${{ needs.plan.outputs.cache_key }}-
 
       - name: Compile shard
         working-directory: cdda
@@ -343,12 +332,6 @@ jobs:
           echo "オブジェクトの配置を確認しました"
           du -sh obj
 
-      - name: Install dependencies
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y ccache
-
       - name: Free disk space
         run: bash ./ci/free-disk.sh
 
@@ -358,17 +341,12 @@ jobs:
           emsdk-version: ${{ env.CDDA_EMSDK_VERSION }}
           runtime-backend: ${{ env.CDDA_RUNTIME_BACKEND }}
 
-      - name: Restore ccache
-        uses: actions/cache@v4
+      - name: Setup ccache
+        uses: ./.github/actions/ccache-setup
         with:
-          path: ~/.ccache
-          key: ccache-${{ needs.plan.outputs.cache_key }}-link-${{ github.run_id }}
-          restore-keys: |
-            ccache-${{ needs.plan.outputs.cache_key }}-link-
-            ccache-${{ needs.plan.outputs.cache_key }}-
-
-      - name: Configure ccache
-        run: bash ./ci/configure-ccache.sh
+          cache-key: ccache-${{ needs.plan.outputs.cache_key }}-link-${{ github.run_id }}
+          restore-key: ccache-${{ needs.plan.outputs.cache_key }}-link-
+          fallback-key: ccache-${{ needs.plan.outputs.cache_key }}-
 
       # 【キャッシュキー】リンク結果を保存
       # 【リンク入力が同じなら】前回のキャッシュを使い、4 時間を秒で済ませる
