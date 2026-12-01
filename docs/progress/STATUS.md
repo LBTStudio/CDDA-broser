@@ -71,5 +71,11 @@
 - Verification: `node scripts/sync-manual-workflow.mjs`, `node scripts/verify-static.mjs` → PASS (35 checks), js-yaml parse → OK for workflow/manual/action YAML (jobs/steps/composite steps validated).
 - Guard: workflow/manual parity guard; action YAML parse check recorded. Remaining T4: install/ccache/cache/install-deps patterns still duplicated.
 
+### Round 8 — Bundle/site staging extraction (T4 continued)
+- Status: done (partial)
+- Change: extracted `ci/stage-site.sh` to own shell index replacement, required-file validation, and site staging; replaced inline workflow bundle steps; synced manual workflow.
+- Verification: `bash -n ci/stage-site.sh`, `node scripts/sync-manual-workflow.mjs`, `node scripts/verify-static.mjs` → PASS (36 checks), js-yaml parse OK.
+- Guard: verify-static covers script syntax; workflow/manual parity guard remains.
+
 ## Blocked / Needs Confirmation
 - None yet. Product/major architecture/destructive migration decisions will be recorded here and other independent tasks continued.

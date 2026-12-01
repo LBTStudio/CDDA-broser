@@ -472,39 +472,8 @@ jobs:
         working-directory: cdda
         run: bash ../ci/prepare-bundle.sh
 
-      - name: Copy custom index
-        run: |
-          set -euo pipefail
-
-          test -f shell/index.html
-
-          cp shell/index.html cdda/build/index.html
-
-          grep -q "showLoadProgress" cdda/build/index.html
-          grep -q "compositionstart" cdda/build/index.html
-          grep -q "compositionupdate" cdda/build/index.html
-
-          echo "独自 index.html への差し替えを確認しました"
-
       - name: Stage GitHub Pages site
-        run: |
-          set -euo pipefail
-
-          rm -rf site
-          mkdir -p site
-
-          cp -a cdda/build/. site/
-
-          test -s site/index.html
-          test -s site/cataclysm-tiles.js
-          test -s site/cataclysm-tiles.wasm
-          test -s site/cataclysm-tiles.data
-          test -s site/cataclysm-tiles.data.js
-          test -s site/Terminus.ttf
-          test -s site/favicon.ico
-
-          echo "公開物一覧:"
-          ls -lh site/
+        run: bash ./ci/stage-site.sh cdda/build site ./shell/index.html
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
