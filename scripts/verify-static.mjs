@@ -351,6 +351,28 @@ function checkBenchRunnerSingle() {
   ok.push('bench runner is single (run-bench.js, --all for full log)');
 }
 
+function checkArchitectureMapPaths() {
+  const doc = path.join(root, 'docs/architecture/CURRENT_STATE.md');
+  if (!fs.existsSync(doc)) {
+    errors.push('missing docs/architecture/CURRENT_STATE.md (live ownership map)');
+    return;
+  }
+  const text = fs.readFileSync(doc, 'utf8');
+  // Ownership table and dependency diagram both name repo paths; a rename must update them.
+  const checked = new Set();
+  for (const m of text.matchAll(/`((?:\.github|ci|scripts|shell|bench|patches|docs|dist|manual|mods)\/[^`\s]+)`/g)) {
+    const ref = m[1].replace(/[.,;:)]+$/, '');
+    if (checked.has(ref)) continue;
+    checked.add(ref);
+    if (ref.includes('<') || ref.includes('{') || ref.includes('*') || ref.endsWith('/')) continue;
+    if (!fs.existsSync(path.join(root, ref))) {
+      errors.push(`CURRENT_STATE.md names a path that does not exist: ${ref}`);
+    }
+  }
+  if (!checked.size) errors.push('CURRENT_STATE.md: no repo paths parsed (map guard would be vacuous)');
+  if (!errors.length) ok.push(`architecture map paths all resolve (${checked.size} referenced)`);
+}
+
 function checkPatchManifest() {
   const apply = path.join(root, 'ci/apply-patches.sh');
   const patchDir = path.join(root, 'patches');
@@ -413,6 +435,7 @@ checkConfigOwnership();
 checkUpstreamRevisionSSOT();
 checkCddaSourcePrecondition();
 checkBenchRunnerSingle();
+checkArchitectureMapPaths();
 checkPatchManifest();
 
 if (errors.length) {

@@ -1,5 +1,10 @@
 # Architecture
 
+> This file explains **how** each mechanism works and **why** it is built that way (build pipeline, patches,
+> memory policy, IME bridge, asset cache). For **who owns what** and which check enforces it, read
+> [`architecture/CURRENT_STATE.md`](architecture/CURRENT_STATE.md); for the raw register of deviations and
+> optimization tasks, `architecture/DEVIATIONS.md` and `architecture/TASK_POOL.md`.
+
 CDDA 0.I (2026-06-06) still carries the SDL2-based Emscripten target in its Makefile
 (-sUSE_SDL=2 / SDL2_image / SDL2_ttf, ASYNCIFY, IDBFS, ALLOW_MEMORY_GROWTH to 4GB).
 Upstream marked the wasm target unsupported on 2026-08-12 (commit 080986b0, master only)
