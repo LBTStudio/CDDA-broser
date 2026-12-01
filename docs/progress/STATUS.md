@@ -83,12 +83,26 @@
 - Verification: `node scripts/sync-dist.mjs`, `bash -n ci/stage-site.sh`, `node scripts/verify-static.mjs` → PASS (37 checks). `run_verification` → PASS.
 - Guard: `verify-static` enforces dist/shell parity for css/js; `stage-site.sh` validates staged shell assets and required hooks.
 
+### Round 10 — ccache setup composite action (T4 completion)
+- Status: done
+- Change: added `.github/actions/ccache-setup` (install ccache → restore cache → configure) and migrated the `compile` and `link` jobs, which each had a byte-identical install + restore + configure triad that differed only in cache keys. Deleted both inlined triads; `data` keeps its own `gettext jq` install (different dependency set, not duplication).
+- Verification: `node scripts/sync-manual-workflow.mjs`, `node scripts/verify-static.mjs` → PASS (49 checks); js-yaml parse OK for workflow/manual/actions (`compile` steps 10→8, `link` steps 14→12).
+- Guard: `verify-static` `checkLocalActionRefs` fails when a `uses: ./…` target has no `action.yml`.
+
+### Round 11 — Config and patch ownership SSOT with enforcement
+- Status: done
+- Change: added `docs/architecture/CONFIG_OWNERSHIP.md` (one owner per config key, including the shell↔C++ bridge names) and `docs/architecture/PATCH_OWNERSHIP.md` (apply order, per-patch responsibility, shared-file overlap, order invariants, Deletion Test verdicts). Both are machine-enforced rather than prose-only.
+- Guard: `verify-static` gained `checkConfigOwnership` (every `CDDA_*` in `ci/`, `scripts/`, `shell/`, `.github/` must be declared; declared owner path must exist and still mention the key), plus `checkPatchManifest` extensions (manifest↔disk parity in both directions, no duplicates) and order-invariant enforcement parsed from `PATCH_OWNERSHIP.md`.
+- Negative tests (fixtures injected then reverted; all failed closed): undeclared config key → FAIL; stale owner path → FAIL; owner no longer mentions key → FAIL; patch dropped from manifest → FAIL; orphan patch on disk → FAIL; `input-queue` moved before `activity-and-ime` → FAIL; undeclared `env.`/`inputs.` expression → FAIL.
+- Verification: `node scripts/verify-static.mjs` → PASS (51 checks), `node bench/asset_loader_test.js` → PASS, `node bench/ime_bridge_test.js` → PASS, `run_verification` → PASS.
+
 ## Current Deviation Status
 - See `docs/architecture/DEVIATIONS.md` for evidence-backed register.
 - Resolved/guarded: D-002, D-003 (first slice), D-004, D-005, D-006, D-008 baseline.
-- Partially resolved: D-001 (workflow setup duplication reduced; job-specific install/cache patterns remain).
-- Open/high-risk: D-007 patch-layer ownership/overlap; D-009 enforceable architecture constraints; D-010 config ownership map.
+- Resolved (Round 10/11): D-001 (all job-agnostic setup now in composite actions), D-007 (ownership map + order invariants enforced), D-009 (local-action refs, declared env/input refs, patch manifest/order, config ownership), D-010 (config ownership map enforced).
+- Remaining open: patch *merging* (needs emsdk + CDDA build), `data` job's gettext/jq install (different dependency set, intentional).
 
 ## Blocked / Needs Confirmation
-- **D-007 (patch layer refactor)**: Consolidating/reordering patch files risks build/runtime regressions and requires upstream CDDA source + emsdk build to fully validate. I can continue with low-risk ownership mapping and invariant guards, but not safely delete/merge patch implementations without a full build artifact verification environment.
-- **D-010 destructive cleanup candidates**: removing `dist/` or `manual/` would be a product/contract decision because external users/tools may rely on them; currently kept with SSOT/sync guards.
+- **Patch consolidation/merge**: Merging patch files or changing their order requires cloning upstream Cataclysm-DDA 0.I, `git apply`, and an emsdk 3.1.51/4.0.15 compile to validate. Ownership map, apply-order invariants, and the manifest↔disk guard are now in place, so the safe static work is complete. A full build loop (CI run or local emsdk install) is needed before any merge.
+- **Destructive cleanup of `dist/` or `manual/`**: product/contract decision; both are kept under SSOT + sync guards.
+- **`docs/measurements/` archival**: 153 KB `FACTS.md` plus 16 raw logs. Indexing is safe; deletion is a product/archival decision.
