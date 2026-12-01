@@ -98,6 +98,12 @@
 - Verification: `node scripts/verify-static.mjs` → PASS (51 checks), `node bench/asset_loader_test.js` → PASS, `node bench/ime_bridge_test.js` → PASS.
 - Gate note: `run_verification` returned FAIL on 2026-12-02 from an **unrelated repository** — `resonance-profit-ui` renamed its helper to `computeSellOnlyCandidates` while `opencode-control-plane/ocp/scripts/tests-resonance-regression.mjs` still asserts `sellOnlyCandidates` (3 failures). CDDA-broser changes cannot affect this suite; recorded rather than worked around.
 
+### Round 13 — One bench console runner
+- Status: done
+- Change (T12): `bench/run-bench.js` and `bench/run-bench-all.js` were the same 21-line Playwright runner whose only difference was the console handler; `bench/run-all.sh` — the only production caller — used the second one, so the runner the README documented was the one nothing executed. Added `--all` to `run-bench.js`, migrated both `run-all.sh` call sites, deleted `run-bench-all.js`, and updated `bench/README.md`.
+- Verification: exercised the real code paths against a stubbed `playwright-core` (the dependency is not installed locally, before or after this change) — filtered output, `--all` output, timeout with the last-lines dump, timeout under `--all`, and the missing-argument usage path all match the previous behaviour. `node --check` and `bash -n bench/run-all.sh` pass.
+- Guard: `verify-static` `checkBenchRunnerSingle` fails when more than one `bench/run-bench*.js` exists or when `run-all.sh` references a deleted runner. Negative tests: resurrecting the duplicate → FAIL; pointing `run-all.sh` at `run-bench-all.js` → FAIL (2/2).
+
 ### Round 12 — Upstream-revision SSOT and shared source-tree precondition
 - Status: done
 - Change 1 (T10): the upstream repo+ref was declared **three times** — workflow `bundle` checkout, `prepare-cdda-source` composite action, and `scripts/build-local.sh`. Declared `CDDA_UPSTREAM_REPO`/`CDDA_UPSTREAM_REF` once in workflow `env:`; the composite action now takes `upstream-repo`/`upstream-ref` (required inputs); all four call sites plus the `bundle` checkout pass them. `build-local.sh` derives its clone URL from `CDDA_UPSTREAM_REPO` instead of owning a second copy.
