@@ -83,5 +83,12 @@
 - Verification: `node scripts/sync-dist.mjs`, `bash -n ci/stage-site.sh`, `node scripts/verify-static.mjs` → PASS (37 checks). `run_verification` → PASS.
 - Guard: `verify-static` enforces dist/shell parity for css/js; `stage-site.sh` validates staged shell assets and required hooks.
 
+## Current Deviation Status
+- See `docs/architecture/DEVIATIONS.md` for evidence-backed register.
+- Resolved/guarded: D-002, D-003 (first slice), D-004, D-005, D-006, D-008 baseline.
+- Partially resolved: D-001 (workflow setup duplication reduced; job-specific install/cache patterns remain).
+- Open/high-risk: D-007 patch-layer ownership/overlap; D-009 enforceable architecture constraints; D-010 config ownership map.
+
 ## Blocked / Needs Confirmation
-- None yet. Product/major architecture/destructive migration decisions will be recorded here and other independent tasks continued.
+- **D-007 (patch layer refactor)**: Consolidating/reordering patch files risks build/runtime regressions and requires upstream CDDA source + emsdk build to fully validate. I can continue with low-risk ownership mapping and invariant guards, but not safely delete/merge patch implementations without a full build artifact verification environment.
+- **D-010 destructive cleanup candidates**: removing `dist/` or `manual/` would be a product/contract decision because external users/tools may rely on them; currently kept with SSOT/sync guards.
