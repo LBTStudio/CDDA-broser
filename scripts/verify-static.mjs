@@ -147,6 +147,170 @@ function checkCompositeActions() {
   }
 }
 
+function checkLocalActionRefs() {
+  const wfPath = path.join(root, '.github/workflows/build-and-release.yml');
+  if (!fs.existsSync(wfPath)) return;
+  const s = fs.readFileSync(wfPath, 'utf8');
+  const refs = new Set([...s.matchAll(/uses:\s*\.\/(\S+)/g)].map(m => m[1]));
+  for (const ref of refs) {
+    const p = path.join(root, ref, 'action.yml');
+    if (!fs.existsSync(p)) errors.push(`local action ref not found: ./${ref}`);
+    else ok.push(`local action ref resolves: ${ref}`);
+  }
+}
+
+function declaredList(text, key) {
+  // Collect keys directly under a top-level block (env:/ or on.workflow_dispatch.inputs:/).
+  const lines = text.split(/\r?\n/);
+  const out = new Set();
+  let start = -1;
+  let indent = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(new RegExp(`^(\\s*)${key}:\\s*$`));
+    if (m) { start = i; indent = m[1].length; break; }
+  }
+  if (start < 0) return out;
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.trim()) continue;
+    const ind = line.match(/^(\s*)/)[1].length;
+    if (ind <= indent) break;
+    const km = line.match(/^(\s*)([A-Za-z0-9_-]+):/);
+    if (km && km[1].length === indent + 2) out.add(km[2]);
+  }
+  return out;
+}
+
+function checkWorkflowReferences() {
+  const wf = '.github/workflows/build-and-release.yml';
+  const wfPath = path.join(root, wf);
+  if (!fs.existsSync(wfPath)) return;
+  const s = fs.readFileSync(wfPath, 'utf8');
+
+  const envKeys = declaredList(s, 'env');
+  const inputsKeys = declaredList(s, 'inputs');
+
+  const used = { env: new Set(), inputs: new Set() };
+  for (const m of s.matchAll(/\$\{\{\s*(env|inputs)\.([A-Za-z0-9_]+)/g)) used[m[1]].add(m[2]);
+
+  for (const k of used.env) {
+    if (!envKeys.has(k)) errors.push(`${wf}: env.${k} is referenced but not declared under env:`);
+  }
+  for (const k of used.inputs) {
+    if (!inputsKeys.has(k)) errors.push(`${wf}: inputs.${k} is referenced but not declared under workflow_dispatch.inputs:`);
+  }
+  ok.push(`workflow env refs declared (${used.env.size})`);
+  ok.push(`workflow input refs declared (${used.inputs.size})`);
+}
+
+function listSourceFiles(relDirs, exts) {
+  const out = [];
+  const walk = (rel) => {
+    const p = path.join(root, rel);
+    if (!fs.existsSync(p)) return;
+    if (fs.statSync(p).isDirectory()) {
+      for (const e of fs.readdirSync(p)) walk(rel + '/' + e);
+      return;
+    }
+    if (exts.some(x => rel.endsWith(x))) out.push(rel);
+  };
+  relDirs.forEach(walk);
+  return out.sort();
+}
+
+function checkConfigOwnership() {
+  const docPath = path.join(root, 'docs/architecture/CONFIG_OWNERSHIP.md');
+  if (!fs.existsSync(docPath)) {
+    errors.push('missing docs/architecture/CONFIG_OWNERSHIP.md (declares config owners)');
+    return;
+  }
+  const doc = fs.readFileSync(docPath, 'utf8');
+  const declared = new Map();
+  for (const line of doc.split(/\r?\n/)) {
+    if (!line.startsWith('| `')) continue;
+    const cells = line.split('|').map(c => c.trim());
+    const key = (cells[1] || '').replace(/`/g, '').trim();
+    const owner = (cells[2] || '').replace(/`/g, '').trim();
+    if (!/^[A-Z][A-Z0-9_]*$/.test(key)) continue;
+    if (!owner || owner.includes(' ') || owner.includes('(')) continue;
+    if (!declared.has(key)) declared.set(key, new Set());
+    declared.get(key).add(owner);
+  }
+  if (!declared.size) { errors.push('CONFIG_OWNERSHIP.md: no config rows parsed (guard would be vacuous)'); return; }
+
+  const scanFiles = listSourceFiles(['ci', 'scripts', 'shell', '.github'], ['.sh', '.mjs', '.js', '.yml', '.html']);
+  const found = new Map();
+  for (const f of scanFiles) {
+    const s = fs.readFileSync(path.join(root, f), 'utf8');
+    for (const m of s.matchAll(/\bCDDA_[A-Z0-9_]+\b/g)) {
+      if (!found.has(m[0])) found.set(m[0], new Set());
+      found.get(m[0]).add(f);
+    }
+  }
+
+  for (const [key, owners] of declared) {
+    for (const owner of owners) {
+      const p = path.join(root, owner);
+      if (!fs.existsSync(p)) { errors.push(`CONFIG_OWNERSHIP.md: owner path missing: ${owner} (${key})`); continue; }
+      if (fs.statSync(p).isFile() && !fs.readFileSync(p, 'utf8').includes(key)) {
+        errors.push(`CONFIG_OWNERSHIP.md: ${owner} no longer declares ${key}`);
+      }
+    }
+  }
+  for (const key of found.keys()) {
+    if (!declared.has(key)) errors.push(`config key not declared in CONFIG_OWNERSHIP.md: ${key}`);
+  }
+  if (!errors.length) ok.push(`config ownership declared (${declared.size} keys, ${found.size} in source)`);
+}
+
+function checkPatchManifest() {
+  const apply = path.join(root, 'ci/apply-patches.sh');
+  const patchDir = path.join(root, 'patches');
+  if (!fs.existsSync(apply) || !fs.existsSync(patchDir)) return;
+  const s = fs.readFileSync(apply, 'utf8');
+  const m = s.match(/PATCHES="([\s\S]*?)"/);
+  if (!m) { errors.push('ci/apply-patches.sh: PATCHES manifest not found'); return; }
+  const order = m[1].split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+
+  const local = [];
+  const seen = new Set();
+  for (const name of order) {
+    if (seen.has(name)) local.push(`ci/apply-patches.sh: duplicate patch in order: ${name}`);
+    seen.add(name);
+    const f = path.join(patchDir, `cdda-0I-emscripten-${name}.patch`);
+    if (!fs.existsSync(f)) local.push(`ci/apply-patches.sh: listed patch missing on disk: cdda-0I-emscripten-${name}.patch`);
+  }
+
+  const onDisk = fs.readdirSync(patchDir)
+    .filter(f => f.startsWith('cdda-0I-emscripten-') && f.endsWith('.patch'))
+    .map(f => f.replace(/^cdda-0I-emscripten-/, '').replace(/\.patch$/, ''));
+  for (const name of onDisk) {
+    if (!seen.has(name)) local.push(`patches: ${name}.patch exists but is not applied by ci/apply-patches.sh (patch order SSOT)`);
+  }
+  if (local.length) errors.push(...local);
+  else ok.push(`patch manifest matches patches/ (${order.length} in apply order)`);
+
+  // Order invariants: docs/architecture/PATCH_OWNERSHIP.md is the spec, this is the enforcement.
+  const docPath = path.join(root, 'docs/architecture/PATCH_OWNERSHIP.md');
+  if (!fs.existsSync(docPath)) {
+    errors.push('missing docs/architecture/PATCH_OWNERSHIP.md (declares patch order invariants)');
+    return;
+  }
+  const doc = fs.readFileSync(docPath, 'utf8');
+  const inv = [...doc.matchAll(/^\|\s*`([A-Za-z0-9_.-]+)`\s+precedes\s+`([A-Za-z0-9_.-]+)`\s*\|/gm)]
+    .map(m => ({ before: m[1], after: m[2] }));
+  if (!inv.length) errors.push('PATCH_OWNERSHIP.md: no "`a` precedes `b`" order invariants found (guard would be vacuous)');
+  const pos = new Map(order.map((n, i) => [n, i]));
+  for (const { before, after } of inv) {
+    if (!pos.has(before)) errors.push(`PATCH_OWNERSHIP.md invariant references unknown patch: ${before}`);
+    else if (!pos.has(after)) errors.push(`PATCH_OWNERSHIP.md invariant references unknown patch: ${after}`);
+    else if (pos.get(before) > pos.get(after)) {
+      errors.push(`patch order violated: ${before} must precede ${after} (ci/apply-patches.sh)`);
+    }
+  }
+  if (inv.length && !errors.length) ok.push(`patch order invariants hold (${inv.length})`);
+}
+
 checkBash();
 checkPython();
 checkNode();
@@ -155,6 +319,10 @@ checkDistSync();
 checkBeginnerGuidePointer();
 checkShellContract();
 checkCompositeActions();
+checkLocalActionRefs();
+checkWorkflowReferences();
+checkConfigOwnership();
+checkPatchManifest();
 
 if (errors.length) {
   console.error(`verify-static: FAIL (${errors.length} errors, ${ok.length} passed)`);

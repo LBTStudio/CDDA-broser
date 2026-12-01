@@ -1,0 +1,58 @@
+# Config Ownership Map
+
+Date: 2026-12-02. One authoritative source per configuration key, plus the module allowed to consume it.
+
+**Enforcement**: `node scripts/verify-static.mjs` (`checkConfigOwnership`) fails when a configuration key
+appears in `ci/`, `scripts/`, `shell/` or `.github/` but is not listed here, when the declared owner path
+does not exist, or when the owner no longer mentions the key. Adding a key therefore requires declaring its
+owner — the map cannot silently rot.
+
+## Build / CI configuration
+
+| Key | Authoritative source | Kind | Consumed by |
+|---|---|---|---|
+| `CDDA_RUNTIME_BACKEND` | `.github/workflows/build-and-release.yml` | workflow env | `ci/tune-makefile.sh`, `setup-toolchain` action |
+| `CDDA_EMSDK_VERSION` | `.github/workflows/build-and-release.yml` | workflow env | `setup-toolchain` action, plan cache key |
+| `CDDA_LINK_OPT` | `.github/workflows/build-and-release.yml` | workflow input | `ci/tune-makefile.sh`, `ci/link.sh`, `ci/link-fingerprint.sh`, `scripts/build-local.sh` |
+| `CDDA_MAKE_ARGS` | `ci/make-args.sh` | make argument array | `ci/build-shard.sh`, `ci/link.sh`, `ci/shard-plan.sh`, `ci/link-fingerprint.sh`, `ci/prepare-bundle.sh`, `scripts/build-local.sh` |
+| `CDDA_MAKE_JOBS` | `ci/make-args.sh` | make parallelism | `ci/build-shard.sh`, `ci/link.sh` |
+| `CDDA_TARGET_JS` | `ci/make-args.sh` | artifact name | `ci/link.sh`, `ci/prepare-bundle.sh`, `scripts/build-local.sh` |
+| `CDDA_TARGET_WASM` | `ci/make-args.sh` | artifact name | `ci/link.sh`, `ci/prepare-bundle.sh` |
+| `CDDA_OBJ_DIR` | `ci/make-args.sh` | object output dir | `ci/build-shard.sh`, `ci/link.sh` |
+| `CDDA_BINARYEN_VERSION` | `ci/setup-binaryen.sh` | pinned toolchain version | `ci/link-fingerprint.sh` (cache key) |
+| `CDDA_BINARYEN` | `ci/setup-binaryen.sh` | binaryen archive URL | `ci/setup-binaryen.sh` |
+| `CDDA_BINARYEN_SHA256` | `ci/setup-binaryen.sh` | download integrity | `ci/setup-binaryen.sh` |
+| `CDDA_TMPDIR` | `ci/setup-binaryen.sh` | scratch dir | `ci/setup-binaryen.sh` |
+| `CDDA_INLINE_LIMIT` | `ci/tune-makefile.sh` | emscripten inline limit | `ci/tune-makefile.sh` |
+| `CDDA_LINK_EXPECT_SEC` | `ci/link.sh` | progress estimate only | `ci/link.sh` |
+| `CCACHE_MAX_SIZE` | `.github/actions/ccache-setup/action.yml` | cache budget | `ci/configure-ccache.sh` |
+| `PROGRESS_INPLACE` | `ci/progress.sh` | log rendering mode | `ci/progress.sh` |
+| `CDDA_TAG` | `scripts/build-local.sh` | local upstream tag | `scripts/build-local.sh` |
+| `GITHUB_STEP_SUMMARY` | `.github/workflows/build-and-release.yml` | runner-provided | `ci/progress.sh` |
+
+## Runtime configuration (browser shell)
+
+| Key | Authoritative source | Kind | Consumed by |
+|---|---|---|---|
+| `CDDA_PROFILE` | `shell/shell.js` | runtime global | `shell/shell.js` |
+| `CDDA_DATA_VERSION` | `shell/shell.js` | runtime env | `shell/shell.js`, patched C++ cache keys |
+
+## Shell ↔ C++ bridge contract
+
+These names cross the JavaScript/C++ boundary. The **shell side owns the handler**; the patched C++ only emits
+the call. `ci/apply-patches.sh` greps for both sides after patching, so a rename on one side fails the build.
+
+| Key | Authoritative source | Emitted by |
+|---|---|---|
+| `CDDA_ON_IDBFS_MOUNTED` | `shell/shell.js` | patched `src/main.cpp` |
+| `CDDA_ON_IDBFS_SYNC_STATE` | `shell/shell.js` | patched `src/main.cpp` |
+| `CDDA_ON_IDBFS_ERROR` | `shell/shell.js` | patched `src/main.cpp` |
+| `CDDA_SET_TEXT_INPUT` | `shell/shell.js` | patched `src/sdltiles.cpp` |
+| `cdda_web_wants_ime` | `shell/shell.js` | patched `src/sdltiles.cpp` |
+
+## Notes
+
+- `CDDA_MAKE_ARGS` is the single source for make variables (`NATIVE`, `TILES`, `RELEASE`, `CCACHE`, …). No
+  workflow or script may pass those flags inline; the ccache key already hashes `ci/*.sh`.
+- Workflow `env:` values are the only place CI-level configuration is declared. `verify-static` also fails when a
+  `${{\ env.X }}` or `${{\ inputs.X }}` expression is not declared.
