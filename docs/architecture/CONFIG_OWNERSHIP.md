@@ -12,6 +12,8 @@ owner — the map cannot silently rot.
 | Key | Authoritative source | Kind | Consumed by |
 |---|---|---|---|
 | `CDDA_RUNTIME_BACKEND` | `.github/workflows/build-and-release.yml` | workflow env | `ci/tune-makefile.sh`, `setup-toolchain` action |
+| `CDDA_UPSTREAM_REPO` | `.github/workflows/build-and-release.yml` | upstream repository | `prepare-cdda-source` action |
+| `CDDA_UPSTREAM_REF` | `.github/workflows/build-and-release.yml` | upstream git ref (bump here only) | `prepare-cdda-source` action |
 | `CDDA_EMSDK_VERSION` | `.github/workflows/build-and-release.yml` | workflow env | `setup-toolchain` action, plan cache key |
 | `CDDA_LINK_OPT` | `.github/workflows/build-and-release.yml` | workflow input | `ci/tune-makefile.sh`, `ci/link.sh`, `ci/link-fingerprint.sh`, `scripts/build-local.sh` |
 | `CDDA_MAKE_ARGS` | `ci/make-args.sh` | make argument array | `ci/build-shard.sh`, `ci/link.sh`, `ci/shard-plan.sh`, `ci/link-fingerprint.sh`, `ci/prepare-bundle.sh`, `scripts/build-local.sh` |
@@ -27,7 +29,7 @@ owner — the map cannot silently rot.
 | `CDDA_LINK_EXPECT_SEC` | `ci/link.sh` | progress estimate only | `ci/link.sh` |
 | `CCACHE_MAX_SIZE` | `.github/actions/ccache-setup/action.yml` | cache budget | `ci/configure-ccache.sh` |
 | `PROGRESS_INPLACE` | `ci/progress.sh` | log rendering mode | `ci/progress.sh` |
-| `CDDA_TAG` | `scripts/build-local.sh` | local upstream tag | `scripts/build-local.sh` |
+| `CDDA_TAG` | `scripts/build-local.sh` | local upstream ref (must equal `CDDA_UPSTREAM_REF`) | `scripts/build-local.sh` |
 | `GITHUB_STEP_SUMMARY` | `.github/workflows/build-and-release.yml` | runner-provided | `ci/progress.sh` |
 
 ## Runtime configuration (browser shell)

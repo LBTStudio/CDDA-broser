@@ -20,6 +20,7 @@
 | Bench unit tests (native) | `python bench/input_utf8_test.py <patched-src>` etc. | NOT RUN | require patched CDDA source checkout / browser; baseline recorded as unavailable locally |
 | Workflow/manual diff | static diff | RECORDED | `manual/build-and-release.yml` missing JSPI/runtime_backend additions present in workflow |
 | `run_verification` | tool | **FAIL (external)** | Since 2026-12-02 the harness gate fails in an unrelated project: `resonance-profit-ui`'s `resonance-profit-single.html` now exposes `computeSellOnlyCandidates`, while `opencode-control-plane/ocp/scripts/tests-resonance-regression.mjs` still asserts the old bare name `sellOnlyCandidates` (3 failures). Nothing in CDDA-broser touches that repo. Repo-local `verify-static` + bench tests remain the direct baseline; the gate must be fixed in OCP/resonance to restore a green harness signal. |
+| Static architecture guards | `node scripts/verify-static.mjs` | PASS | 54 checks; each guard has an injected-violation test recorded in its round. |
 
 ## Rounds
 
@@ -95,7 +96,17 @@
 - Guard: `verify-static` gained `checkConfigOwnership` (every `CDDA_*` in `ci/`, `scripts/`, `shell/`, `.github/` must be declared; declared owner path must exist and still mention the key), plus `checkPatchManifest` extensions (manifest↔disk parity in both directions, no duplicates) and order-invariant enforcement parsed from `PATCH_OWNERSHIP.md`.
 - Negative tests (fixtures injected then reverted; all failed closed): undeclared config key → FAIL; stale owner path → FAIL; owner no longer mentions key → FAIL; patch dropped from manifest → FAIL; orphan patch on disk → FAIL; `input-queue` moved before `activity-and-ime` → FAIL; undeclared `env.`/`inputs.` expression → FAIL.
 - Verification: `node scripts/verify-static.mjs` → PASS (51 checks), `node bench/asset_loader_test.js` → PASS, `node bench/ime_bridge_test.js` → PASS.
-- Gate note: `run_verification` returned FAIL on 2026-12-02 from an **unrelated repository** — `resonance-profit-ui` renamed its helper to `computeSellOnlyCandidates` while `opencode-control-plane/ocp/scripts/tests-resonance-regression.mjs` still asserts `sellOnlyCandidates` (3 failures). CDDA-broser changes cannot affect that suite; recorded rather than worked around.
+- Gate note: `run_verification` returned FAIL on 2026-12-02 from an **unrelated repository** — `resonance-profit-ui` renamed its helper to `computeSellOnlyCandidates` while `opencode-control-plane/ocp/scripts/tests-resonance-regression.mjs` still asserts `sellOnlyCandidates` (3 failures). CDDA-broser changes cannot affect this suite; recorded rather than worked around.
+
+### Round 12 — Upstream-revision SSOT and shared source-tree precondition
+- Status: done
+- Change 1 (T10): the upstream repo+ref was declared **three times** — workflow `bundle` checkout, `prepare-cdda-source` composite action, and `scripts/build-local.sh`. Declared `CDDA_UPSTREAM_REPO`/`CDDA_UPSTREAM_REF` once in workflow `env:`; the composite action now takes `upstream-repo`/`upstream-ref` (required inputs); all four call sites plus the `bundle` checkout pass them. `build-local.sh` derives its clone URL from `CDDA_UPSTREAM_REPO` instead of owning a second copy.
+- Change 2 (T11): seven `ci/*.sh` opened with the same hand-copied `if [ ! -f Makefile ]` block, already drifted into three variants (`Makefile`, `+data`, `+src`) with mismatched strictness — `build-shard.sh` and `tune-makefile.sh` need `src/` but never checked it. Extracted `ci/require-cdda-source.sh`; each script now declares only its real dependencies, so the missing `src`/`data` checks became enforced rather than assumed.
+- Guard: `verify-static` gained `checkUpstreamRevisionSSOT` (repo/ref must be declared once; any re-hardcoded `CleverRaven/Cataclysm-DDA` or literal `0.I` fails; the workflow ref and `build-local.sh`'s fallback default must be equal) and `checkCddaSourcePrecondition` (helper must exist and define the function; no `ci/*.sh` may re-inline the block; at least 7 scripts must use it, so the guard cannot go vacuous).
+- Negative tests (injected then reverted, all failed closed): workflow ref drifted to `0.H` → FAIL; `ci/link.sh` re-inlined the block → FAIL; helper deleted → FAIL; two scripts stopped calling the helper → FAIL (4/4).
+- Behavioural tests in Git Bash: all 7 scripts exit 1 from a non-CDDA directory; `link.sh` and `build-shard.sh` were re-run with their argument checks satisfied to prove the shared precondition is actually reachable (previously masked by earlier arg errors). `prepare-data.sh` from a tree lacking `data/` reports `見つかりません: data`.
+- Note: the helper is sourced, never executed, so it deliberately sets no shell options — inheriting `set -euo pipefail` into a caller would change its behaviour.
+- Verification: `node scripts/verify-static.mjs` → PASS (54 checks), `node bench/asset_loader_test.js` → PASS (10 assertions), `node bench/ime_bridge_test.js` → PASS, `node scripts/sync-manual-workflow.mjs` → in sync.
 
 ## Current Deviation Status
 - See `docs/architecture/DEVIATIONS.md` for evidence-backed register.
