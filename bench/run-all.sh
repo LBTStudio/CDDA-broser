@@ -103,7 +103,7 @@ run_browser_bench() {
     fi
 
     echo "== RUN   $name (timeout ${timeout_ms}ms)"
-    if node run-bench-all.js "http://localhost:$PORT/$name.html" "$timeout_ms" \
+    if node run-bench.js --all "http://localhost:$PORT/$name.html" "$timeout_ms" \
             > "$OUT_DIR/$name.log" 2>&1; then
         :
     fi
@@ -138,7 +138,7 @@ if [ -n "${CDDA_SRC:-}" ]; then
                 -sASYNCIFY_STACK_SIZE=1048576 -sSTACK_SIZE=1048576 \
                 > "$OUT_DIR/verify_primitive.build.log" 2>&1; then
             echo "== RUN   verify_primitive"
-            node run-bench-all.js "http://localhost:$PORT/verify_primitive.html" 120000 \
+            node run-bench.js --all "http://localhost:$PORT/verify_primitive.html" 120000 \
                 > "$OUT_DIR/verify_primitive.log" 2>&1
             grep -q "DONE" "$OUT_DIR/verify_primitive.log" \
                 && echo "   OK -> $OUT_DIR/verify_primitive.log" \

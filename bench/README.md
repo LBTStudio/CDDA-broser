@@ -203,7 +203,7 @@ emcc yield_kinds.c -o out/yield_kinds.html -O3 -sASYNCIFY \
 python3 -m http.server 8099 --directory out &
 
 # 3. ブラウザで走らせてログを取る
-CHROME_PATH=... node run-bench-all.js http://localhost:8099/yield_kinds.html 120000
+CHROME_PATH=... node run-bench.js --all http://localhost:8099/yield_kinds.html 120000
 ```
 
 ---
@@ -232,9 +232,10 @@ wasm のベンチが終わる前にページを閉じてしまい、結果が取
 | ランナー | 挙動 | 使い分け |
 |---|---|---|
 | `run-bench.js` | `RESULT` / `DONE` / `ERR` で始まる行だけ出す | 出力が英語の定型行だけのベンチ |
-| `run-bench-all.js` | **console 出力を全行そのまま出す** | 日本語の計測行を出すベンチ（`craft_real.c` など）。取りこぼしがない |
+| `run-bench.js --all` | **console 出力を全行そのまま出す** | 日本語の計測行を出すベンチ（`craft_real.c` など）。取りこぼしがない |
 
 どちらも `DONE` を含む行が出たら即終了、出なければ第 2 引数のミリ秒でタイムアウトします。
+`run-all.sh` は常に `--all` を使います（計測ログを 1 行も落とさないため）。
 
 `Failed to load resource: ... 404 (File not found)` は
 Emscripten の HTML シェルが favicon を探しているだけなので**無害**です。
@@ -325,7 +326,7 @@ em++ -std=c++17 verify_primitive.cpp cata_web_yield.cpp -o out/verify.html \
 ⚠ このベンチは全シナリオで **10 分近くかかります**（掃引が 7 点 × 3 回）。
 `run-all.sh` のタイムアウトも 900000ms に設定してあります。
 ツールのタイムアウトを避けるため、必ず
-`nohup node run-bench-all.js ... > /tmp/out.log 2>&1 &` の形で
+`nohup node run-bench.js --all ... > /tmp/out.log 2>&1 &` の形で
 バックグラウンド実行してから結果を読んでください。
 
 ⚠ 掃引のような多点計測は、ブラウザの rAF 停止（タブスロットリング / GC）で

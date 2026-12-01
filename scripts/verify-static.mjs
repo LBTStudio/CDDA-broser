@@ -334,6 +334,23 @@ function checkCddaSourcePrecondition() {
   if (!errors.length) ok.push(`CDDA source precondition shared (${users} scripts, no copies)`);
 }
 
+function checkBenchRunnerSingle() {
+  const dir = path.join(root, 'bench');
+  if (!fs.existsSync(dir)) return;
+  const runners = fs.readdirSync(dir).filter(f => /^run-bench.*\.js$/.test(f));
+  if (runners.length !== 1 || runners[0] !== 'run-bench.js') {
+    errors.push(`bench runners must be exactly ['run-bench.js'], found [${runners.join(', ')}] — one implementation, --all for full log`);
+    return;
+  }
+  const sh = path.join(dir, 'run-all.sh');
+  if (fs.existsSync(sh)) {
+    const s = fs.readFileSync(sh, 'utf8');
+    const bad = s.split(/\r?\n/).filter(l => /node\s+run-bench(?!\.js)/.test(l));
+    if (bad.length) errors.push(`bench/run-all.sh calls a deleted runner: ${bad[0].trim()}`);
+  }
+  ok.push('bench runner is single (run-bench.js, --all for full log)');
+}
+
 function checkPatchManifest() {
   const apply = path.join(root, 'ci/apply-patches.sh');
   const patchDir = path.join(root, 'patches');
@@ -395,6 +412,7 @@ checkWorkflowReferences();
 checkConfigOwnership();
 checkUpstreamRevisionSSOT();
 checkCddaSourcePrecondition();
+checkBenchRunnerSingle();
 checkPatchManifest();
 
 if (errors.length) {
