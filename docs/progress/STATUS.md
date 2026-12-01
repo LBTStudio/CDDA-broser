@@ -77,5 +77,11 @@
 - Verification: `bash -n ci/stage-site.sh`, `node scripts/sync-manual-workflow.mjs`, `node scripts/verify-static.mjs` → PASS (36 checks), js-yaml parse OK.
 - Guard: verify-static covers script syntax; workflow/manual parity guard remains.
 
+### Round 9 — Shell monolith extraction (T7)
+- Status: done
+- Change: split `shell/index.html` inline `<style>`/main `<script>` into `shell/shell.css` and `shell/shell.js`; kept loader order (external deps -> module hooks in shell.js deferred -> wasm loader); updated `ci/stage-site.sh` to copy/validate extracted assets; extended dist sync/verify guards to cover shell.css/js.
+- Verification: `node scripts/sync-dist.mjs`, `bash -n ci/stage-site.sh`, `node scripts/verify-static.mjs` → PASS (37 checks). `run_verification` → PASS.
+- Guard: `verify-static` enforces dist/shell parity for css/js; `stage-site.sh` validates staged shell assets and required hooks.
+
 ## Blocked / Needs Confirmation
 - None yet. Product/major architecture/destructive migration decisions will be recorded here and other independent tasks continued.

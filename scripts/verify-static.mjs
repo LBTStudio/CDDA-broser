@@ -95,7 +95,7 @@ function checkWorkflowManualSync() {
 }
 
 function checkDistSync() {
-  const files = ['index.html', 'favicon.ico', 'Terminus.ttf'];
+  const files = ['index.html', 'favicon.ico', 'Terminus.ttf', 'shell.css', 'shell.js'];
   for (const f of files) {
     const src = path.join(root, 'shell', f);
     const dst = path.join(root, 'dist', f);

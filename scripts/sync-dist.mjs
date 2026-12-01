@@ -5,7 +5,7 @@ import path from 'node:path';
 const root = process.cwd();
 const srcDir = path.join(root, 'shell');
 const dstDir = path.join(root, 'dist');
-const files = ['index.html', 'favicon.ico', 'Terminus.ttf'];
+const files = ['index.html', 'favicon.ico', 'Terminus.ttf', 'shell.css', 'shell.js'];
 
 fs.mkdirSync(dstDir, { recursive: true });
 for (const f of files) {

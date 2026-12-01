@@ -15,10 +15,23 @@ if [ ! -f "$SHELL_INDEX" ]; then
   exit 1
 fi
 
+SHELL_DIR="$(cd "$(dirname "$SHELL_INDEX")" && pwd)"
 cp "$SHELL_INDEX" "$BUILD_DIR/index.html"
-grep -q "showLoadProgress" "$BUILD_DIR/index.html"
-grep -q "compositionstart" "$BUILD_DIR/index.html"
-grep -q "compositionupdate" "$BUILD_DIR/index.html"
+for asset in shell.css shell.js; do
+  if [ -f "$SHELL_DIR/$asset" ]; then
+    cp "$SHELL_DIR/$asset" "$BUILD_DIR/$asset"
+  fi
+done
+# Guard: required shell hooks remain present in staged bundle.
+if [ -f "$BUILD_DIR/shell.js" ]; then
+  grep -q "showLoadProgress" "$BUILD_DIR/shell.js"
+  grep -q "compositionstart" "$BUILD_DIR/shell.js"
+  grep -q "compositionupdate" "$BUILD_DIR/shell.js"
+else
+  grep -q "showLoadProgress" "$BUILD_DIR/index.html"
+  grep -q "compositionstart" "$BUILD_DIR/index.html"
+  grep -q "compositionupdate" "$BUILD_DIR/index.html"
+fi
 echo "独自 index.html への差し替えを確認しました"
 
 rm -rf "$SITE_DIR"
@@ -28,6 +41,9 @@ cp -a "$BUILD_DIR/." "$SITE_DIR/"
 for f in index.html cataclysm-tiles.js cataclysm-tiles.wasm cataclysm-tiles.data cataclysm-tiles.data.js Terminus.ttf favicon.ico; do
   test -s "$SITE_DIR/$f"
 done
+# shell.css/shell.js are optional during transition but must be present when index references them.
+if grep -q 'src="shell.js"' "$SITE_DIR/index.html"; then test -s "$SITE_DIR/shell.js"; fi
+if grep -q 'href="shell.css"' "$SITE_DIR/index.html"; then test -s "$SITE_DIR/shell.css"; fi
 
 echo "公開物一覧:"
 ls -lh "$SITE_DIR/"
