@@ -5,8 +5,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../shell/index.html'), 'utf8');
-const code = html.slice(html.indexOf('      const ASSET_CACHE ='),
-  html.indexOf('      window.addEventListener("menuready"'));
+const shellJsPath = path.join(__dirname, '../shell/shell.js');
+const shellJs = fs.existsSync(shellJsPath)
+  ? fs.readFileSync(shellJsPath, 'utf8')
+  : html;
+const start = shellJs.indexOf('      const ASSET_CACHE =');
+const end = shellJs.indexOf('      window.addEventListener("menuready"') !== -1
+  ? shellJs.indexOf('      window.addEventListener("menuready"')
+  : shellJs.indexOf('      /* ---- Mod installer:', start);
+const code = shellJs.slice(start, end);
 assert(code.includes('async function instantiateCachedWasm'));
 const wasmBytes = Uint8Array.from([0, 97, 115, 109, 1, 0, 0, 0]);
 const dataBytes = Uint8Array.from([10, 20, 30, 40]);

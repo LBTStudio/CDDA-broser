@@ -7,8 +7,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../shell/index.html'), 'utf8');
-const code = html.slice(html.indexOf('      window.cddaImeState ='),
-  html.indexOf('      var Module ='));
+const shellJsPath = path.join(__dirname, '../shell/shell.js');
+const shellJs = fs.existsSync(shellJsPath)
+  ? fs.readFileSync(shellJsPath, 'utf8')
+  : html;
+const start = shellJs.indexOf('      window.cddaImeState =');
+const end = shellJs.indexOf('      var Module =', start);
+const code = shellJs.slice(start, end);
 assert(code.includes('function imeSwallowKey'));
 
 function environment() {

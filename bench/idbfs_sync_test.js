@@ -162,12 +162,14 @@ const cases = [
   }],
   ['actual shell keeps failure visible and clears it only on recovery', async () => {
     const html = fs.readFileSync(path.join(__dirname, '../shell/index.html'), 'utf8');
+    const shellJsPath = path.join(__dirname, '../shell/shell.js');
+    const shellJs = fs.existsSync(shellJsPath) ? fs.readFileSync(shellJsPath, 'utf8') : html;
     assert(html.includes('id="save-warning" role="status" aria-live="polite" hidden'));
-    const begin = html.indexOf('      const saveWarning =');
-    const finish = html.indexOf('      /* ---- Mod installer:', begin);
+    const begin = shellJs.indexOf('      const saveWarning =');
+    const finish = shellJs.indexOf('      /* ---- Mod installer:', begin);
     assert(begin >= 0 && finish > begin);
     const warning = { hidden: true, textContent: '' }, window = {};
-    vm.runInNewContext(html.slice(begin, finish), { window,
+    vm.runInNewContext(shellJs.slice(begin, finish), { window,
       document: { getElementById: () => warning }, console: { warn() {} }, noticeMessage() {} });
     window.CDDA_ON_IDBFS_SYNC_STATE(true, '<script>unsafe</script>');
     assert.equal(warning.hidden, false);

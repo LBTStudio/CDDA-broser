@@ -29,6 +29,6 @@ CDDA_LINK_OPT="${CDDA_LINK_OPT:-O2}" bash "$REPO_ROOT/ci/tune-makefile.sh"
 make -j"$(nproc)" "${CDDA_MAKE_ARGS[@]}" "$CDDA_TARGET_JS"
 
 bash build-scripts/prepare-web.sh
-cp "$REPO_ROOT/shell/index.html" build/index.html
+cp "$REPO_ROOT/shell/index.html" "$REPO_ROOT/shell/shell.css" "$REPO_ROOT/shell/shell.js" build/
 
 echo "Done. Static site in: $(pwd)/build"

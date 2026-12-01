@@ -7,6 +7,7 @@ Lightweight ADRs for architecture entropy-reduction work in this worktree.
 | ADR | Status | Date | Title |
 |---|---|---|---|
 | ADR-0001 | Accepted | 2026-12-01 | Use isolated worktree and incremental verified refactor batches |
+| ADR-0002 | Accepted | 2026-12-01 | Shell asset SSOT and workflow setup composition |
 
 ## Template
 
