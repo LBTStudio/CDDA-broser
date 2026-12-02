@@ -111,6 +111,14 @@
 - Verification: exercised the real code paths against a stubbed `playwright-core` (the dependency is not installed locally, before or after this change) — filtered output, `--all` output, timeout with the last-lines dump, timeout under `--all`, and the missing-argument usage path all match the previous behaviour. `node --check` and `bash -n bench/run-all.sh` pass.
 - Guard: `verify-static` `checkBenchRunnerSingle` fails when more than one `bench/run-bench*.js` exists or when `run-all.sh` references a deleted runner. Negative tests: resurrecting the duplicate → FAIL; pointing `run-all.sh` at `run-bench-all.js` → FAIL (2/2).
 
+### Round 16 — Shell id/class contract enforcement
+- Status: done
+- Change (T14): the shell is three files (`index.html`, `shell.css`, `shell.js`) with no bundler, no types and no module system. A renamed element id is a silent null deref at boot; a class renamed on one side is a silent style loss; a CSS id rule left behind is dead weight. Nothing checked any of it.
+- Guard: `checkShellContract` now asserts three directions — every `getElementById` target exists in `index.html`; every CSS id selector matches a real element; every `className` value applied by `shell.js` is styled by `shell.css`. Colour literals (`#eee`, `#fff`, …) are excluded from the CSS id scan so the check does not fire on hex.
+- Negative tests (all failed closed): rename `mod-list` → `mods-list` in HTML only → FAIL (null deref reported); rename `.mod-name` → `.mod-label` in CSS only → FAIL; add `#ghost-panel` rule → FAIL (3/3).
+- Audit result before the guard went in: 21 `getElementById` targets all resolve, 4 classes all styled, 0 dead id rules. One id (`#browse-code`) is referenced by neither JS nor CSS but is legitimate — it wraps the GitHub anchor.
+- Verification: `node scripts/verify-static.mjs` → PASS (58 checks); `bash bench/run-tests.sh` → PASS 2 / FAIL 0 / SKIP 8.
+
 ### Round 15 — ADR index drift guard
 - Status: done
 - Change: ADRs live in `docs/adr/` and are indexed by hand in `docs/adr/README.md`. An unindexed decision is invisible to the next agent, and an index row whose file was renamed points at a dead end — the same failure class as the stale `CURRENT_STATE.md` fixed in round 14.
