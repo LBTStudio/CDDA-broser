@@ -26,7 +26,9 @@ function collectBashFiles() {
       if (e.endsWith('.sh')) files.push(path.join(dir, e).replace(/\\/g, '/'));
     }
   }
-  if (fs.existsSync(path.join(root, 'bench/run-all.sh'))) files.push('bench/run-all.sh');
+  for (const e of fs.readdirSync(path.join(root, 'bench'))) {
+    if (e.endsWith('.sh')) files.push('bench/' + e);
+  }
   return files.sort();
 }
 

@@ -90,10 +90,13 @@ workflow, because a standalone entrypoint cannot read workflow YAML; its upstrea
 
 ## 5. Verification Baseline
 
-- `node scripts/verify-static.mjs` — 54 static checks, the repo-local gate. Each check has a recorded
+- `node scripts/verify-static.mjs` — 56 static checks, the repo-local gate. Each check has a recorded
   negative test proving it fails closed.
-- `node bench/asset_loader_test.js`, `node bench/ime_bridge_test.js` — pass locally without CDDA source.
-- `node bench/idbfs_sync_test.js` — requires a patched CDDA source tree; not runnable here.
+- `bash bench/run-tests.sh` — aggregate entrypoint for the suites that need no CDDA source or emcc. Prints
+  `SKIP` with a reason for everything it could not run, so "not run" never reads as "passed".
+- `node bench/idbfs_sync_test.js` and `bench/*_test.py` — require a patched CDDA source tree; `run-tests.sh`
+  skips them unless `CDDA_SRC` is set.
+- `bash bench/run-all.sh` — emcc + Chromium measurement benches, a separate tier.
 - Full build (emsdk + upstream compile) — not runnable locally; this is why patch merging stays blocked.
 
 ## 6. Task Pool
