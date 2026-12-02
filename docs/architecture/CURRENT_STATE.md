@@ -65,15 +65,19 @@ boundary is violated; a row with no enforcement is documented knowledge only.
 ## 3. Dependency Direction
 
 The intended layering, top to bottom. Arrows point at the thing depended on; a file may only depend
-*downward*.
+*downward*. `verify-static` `checkLayering` enforces the rules marked ✓ (comments excluded from the scan,
+so documentation may mention any path).
 
 ```
 workflow  ->  composite actions  ->  ci/*.sh  ->  ci/make-args.sh, ci/progress.sh, ci/require-cdda-source.sh
-ci/*.sh   ->  patches/, upstream source (never the reverse)
-shell/*   ->  nothing in ci/ or scripts/   (browser runtime is standalone)
-bench/*   ->  shell/* (reads shell.js), never ci/
-scripts/  ->  ci/* (build-local.sh reuses the CI contract)
+ci/*.sh   ->  patches/, upstream source (never the reverse)          ✓ no reverse source of scripts/
+shell/*   ->  nothing in ci/ or scripts/   (browser runtime is standalone)    ✓
+bench/*   ->  shell/* (reads shell.js), never ci/                    ✓
+scripts/  ->  ci/* (build-local.sh reuses the CI contract)           ✓ recorded, not blocked
 ```
+
+The `ci/` sourced-helper graph is enforced acyclic (✓). Measured: 17 `ci/*.sh`, 16 source edges, 0 cycles.
+A check that parses fewer than 10 edges fails loudly rather than passing vacuously.
 
 Known deliberate exceptions: `scripts/build-local.sh` duplicates the *intent* of CI rather than calling the
 workflow, because a standalone entrypoint cannot read workflow YAML; its upstream ref is forced to match.
@@ -90,7 +94,7 @@ workflow, because a standalone entrypoint cannot read workflow YAML; its upstrea
 
 ## 5. Verification Baseline
 
-- `node scripts/verify-static.mjs` — 56 static checks, the repo-local gate. Each check has a recorded
+- `node scripts/verify-static.mjs` — 59 static checks, the repo-local gate. Each check has a recorded
   negative test proving it fails closed.
 - `bash bench/run-tests.sh` — aggregate entrypoint for the suites that need no CDDA source or emcc. Prints
   `SKIP` with a reason for everything it could not run, so "not run" never reads as "passed".

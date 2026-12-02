@@ -111,6 +111,16 @@
 - Verification: exercised the real code paths against a stubbed `playwright-core` (the dependency is not installed locally, before or after this change) — filtered output, `--all` output, timeout with the last-lines dump, timeout under `--all`, and the missing-argument usage path all match the previous behaviour. `node --check` and `bash -n bench/run-all.sh` pass.
 - Guard: `verify-static` `checkBenchRunnerSingle` fails when more than one `bench/run-bench*.js` exists or when `run-all.sh` references a deleted runner. Negative tests: resurrecting the duplicate → FAIL; pointing `run-all.sh` at `run-bench-all.js` → FAIL (2/2).
 
+### Round 17 — Dependency-direction and cycle enforcement
+- Status: done
+- Change (T15, D-009 correction): `CURRENT_STATE.md` §3 has declared a dependency direction since Round 14, but no guard inspected cross-module edges — the 17 wired checks covered syntax, parity, ownership and manifest faithfulness, none of which can tell whether `ci/` started sourcing from `scripts/`. D-009 was marked "Resolved (structural level)" citing action-ref/config/patch checks that do not test layering at all.
+- Measured before writing the guard (not assumed): 17 `ci/*.sh`, 16 source edges, 0 cycles, 0 forbidden references. So this round is purely preventive — which is exactly what the objective asks for ("convert established norms into machine-checkable constraints").
+- Guard: `checkLayering` — (1) no `ci/*.sh` sources a `scripts/` file, (2) no `shell/*.{html,js,css}` references a `ci/`/`scripts/` path, (3) no `bench/*.{js,mjs}` requires from `ci/`, (4) the `ci/` sourced-helper graph is acyclic (DFS with three-colour marking). Fails loudly when fewer than 10 edges are parsed, so a regex that stops matching cannot silently pass.
+- Comment handling: the first version fired on a CSS comment that merely mentioned `ci/progress.sh`. Comments are now stripped before scanning (HTML `<!-- -->`, CSS/JS `/* */`, JS `//`), because a guard that punishes documentation gets deleted by the next agent instead of obeyed.
+- Negative tests (5/5 correct): inverted `ci/link.sh` sourcing `../scripts/build-local.sh` → FAIL; injected `progress.sh → link.sh` cycle → FAIL reporting the full cycle path; `shell.js` naming `ci/tune-makefile.sh` → FAIL; `bench` requiring `../ci/make-args.sh` → FAIL; comment-only mention → stays green (no false positive).
+- Verification: `node scripts/verify-static.mjs` → PASS (59 checks); `bash bench/run-tests.sh` → PASS 2 / FAIL 0 / SKIP 8.
+- Docs corrected: `CURRENT_STATE.md` §3 now marks each rule ✓ with the measured counts; D-009 no longer claims layering enforcement from unrelated checks, and D-015 records the new boundary explicitly.
+
 ### Round 16 — Shell id/class contract enforcement
 - Status: done
 - Change (T14): the shell is three files (`index.html`, `shell.css`, `shell.js`) with no bundler, no types and no module system. A renamed element id is a silent null deref at boot; a class renamed on one side is a silent style loss; a CSS id rule left behind is dead weight. Nothing checked any of it.
