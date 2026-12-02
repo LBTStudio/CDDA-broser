@@ -111,6 +111,12 @@
 - Verification: exercised the real code paths against a stubbed `playwright-core` (the dependency is not installed locally, before or after this change) — filtered output, `--all` output, timeout with the last-lines dump, timeout under `--all`, and the missing-argument usage path all match the previous behaviour. `node --check` and `bash -n bench/run-all.sh` pass.
 - Guard: `verify-static` `checkBenchRunnerSingle` fails when more than one `bench/run-bench*.js` exists or when `run-all.sh` references a deleted runner. Negative tests: resurrecting the duplicate → FAIL; pointing `run-all.sh` at `run-bench-all.js` → FAIL (2/2).
 
+### Round 15 — ADR index drift guard
+- Status: done
+- Change: ADRs live in `docs/adr/` and are indexed by hand in `docs/adr/README.md`. An unindexed decision is invisible to the next agent, and an index row whose file was renamed points at a dead end — the same failure class as the stale `CURRENT_STATE.md` fixed in round 14.
+- Guard: `checkAdrIndex` fails in both directions (file without index row, index row without file). Negative tests: `0005-probe.md` written with no row → FAIL; a ghost `ADR-0009` row → FAIL (2/2).
+- Verification: `node scripts/verify-static.mjs` → PASS (57 checks).
+
 ### Round 12 — Upstream-revision SSOT and shared source-tree precondition
 - Status: done
 - Change 1 (T10): the upstream repo+ref was declared **three times** — workflow `bundle` checkout, `prepare-cdda-source` composite action, and `scripts/build-local.sh`. Declared `CDDA_UPSTREAM_REPO`/`CDDA_UPSTREAM_REF` once in workflow `env:`; the composite action now takes `upstream-repo`/`upstream-ref` (required inputs); all four call sites plus the `bundle` checkout pass them. `build-local.sh` derives its clone URL from `CDDA_UPSTREAM_REPO` instead of owning a second copy.
