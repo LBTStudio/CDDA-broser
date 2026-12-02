@@ -82,6 +82,7 @@ grep -q "setFsNeedsSync"                           src/main.cpp
 grep -q "pagehide"                                 src/main.cpp
 grep -q "CDDA_SET_TEXT_INPUT"                      src/sdltiles.cpp
 grep -q "cdda_web_wants_ime"                       src/sdltiles.cpp
+grep -q "cddaImeState"                             src/sdltiles.cpp
 grep -q "web_data_cache_root"                      src/json_loader.cpp
 grep -q "assume_immutable_root"                    src/flexbuffer_cache.cpp
 

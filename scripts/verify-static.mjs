@@ -649,6 +649,38 @@ function checkWorkflowScriptPaths() {
   ok.push(`workflow + action script paths all resolve (${refs.size} referenced)`);
 }
 
+function checkBridgeContract() {
+  const docPath = path.join(root, 'docs/architecture/CONFIG_OWNERSHIP.md');
+  const shPath = path.join(root, 'ci/apply-patches.sh');
+  if (!fs.existsSync(docPath) || !fs.existsSync(shPath)) return;
+
+  const doc = fs.readFileSync(docPath, 'utf8');
+  const section = doc.split('## Shell ↔ C++ bridge contract')[1];
+  if (!section) {
+    errors.push('CONFIG_OWNERSHIP.md: shell/C++ bridge contract section not found (guard would be vacuous)');
+    return;
+  }
+  const bridge = section.split(/\n## /)[0];
+  const keys = [...bridge.matchAll(/^\|\s*`([A-Za-z_][A-Za-z0-9_]*)`/gm)].map(m => m[1]);
+  if (keys.length < 5) {
+    errors.push(`CONFIG_OWNERSHIP.md: only ${keys.length} bridge keys parsed (expected >= 5)`);
+    return;
+  }
+
+  const sh = fs.readFileSync(shPath, 'utf8');
+  const greps = [...sh.matchAll(/^grep -q "([^"]+)"/gm)].map(m => m[1]);
+
+  // The doc states that apply-patches.sh greps both sides, so every declared name must be
+  // asserted after patching. This is the only place these names are checked: the shell side is
+  // untyped JS and the patched upstream source is not present in this repo.
+  const unverified = keys.filter(k => !greps.some(g => g.includes(k)));
+  if (unverified.length) {
+    errors.push(`CONFIG_OWNERSHIP.md declares bridge names that ci/apply-patches.sh never greps: ${unverified.join(', ')}`);
+    return;
+  }
+  ok.push(`bridge contract verified after patching (${keys.length} names)`);
+}
+
 function checkPatchManifest() {
   const apply = path.join(root, 'ci/apply-patches.sh');
   const patchDir = path.join(root, 'patches');
@@ -716,6 +748,7 @@ checkAdrIndex();
 checkLayering();
 checkWorkflowScriptPaths();
 checkShellStorageKeys();
+checkBridgeContract();
 checkPatchManifest();
 
 if (errors.length) {
