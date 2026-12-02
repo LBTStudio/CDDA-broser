@@ -111,6 +111,14 @@
 - Verification: exercised the real code paths against a stubbed `playwright-core` (the dependency is not installed locally, before or after this change) — filtered output, `--all` output, timeout with the last-lines dump, timeout under `--all`, and the missing-argument usage path all match the previous behaviour. `node --check` and `bash -n bench/run-all.sh` pass.
 - Guard: `verify-static` `checkBenchRunnerSingle` fails when more than one `bench/run-bench*.js` exists or when `run-all.sh` references a deleted runner. Negative tests: resurrecting the duplicate → FAIL; pointing `run-all.sh` at `run-bench-all.js` → FAIL (2/2).
 
+### Round 20 — Bridge contract verification
+- Status: done
+- Finding (D-019): `CONFIG_OWNERSHIP.md` states that "`ci/apply-patches.sh` greps for both sides after patching, so a rename on one side fails the build". It did not. Of seven shell↔C++ names, `CDDA_ON_IDBFS_SYNC_STATE`, `CDDA_ON_IDBFS_ERROR` and `setFsNeedsSync` had no grep, and `setFsNeedsSync`/`cddaImeState` were also absent from the contract table. Those greps are the *only* verification these names receive: the shell side is untyped JS and the patched upstream source is not in this repo, so nothing local can observe the other end of the crossing.
+- Change: three greps added (each confirmed to appear as added `+` text in a patch — 2, 3 and 2 lines respectively — so they match real post-patch source rather than being dead checks); `setFsNeedsSync` and `cddaImeState` added as contract rows with their actual direction (the patch *defines* `setFsNeedsSync` and *reads* `cddaImeState`).
+- Guard: `checkBridgeContract` parses the bridge table and fails when a declared name is not grepped by `apply-patches.sh`, with a floor of 5 keys. Negative tests (3/3): declare `CDDA_NEW_HOOK` with no grep → FAIL naming it; delete the `cddaImeState` grep → FAIL naming it; gut the bridge section → FAIL as vacuous.
+- Cross-check: all 21 (now 22) grep anchors in `apply-patches.sh` are backed by patch additions. Two (`CATA_WEB_YIELD`, `MessageChannel`) also appear in removed lines, which is benign — they are inside Japanese comments being rewritten, not functional code.
+- Verification: `verify-static` PASS (62 checks); `bash -n ci/apply-patches.sh` clean.
+
 ### Round 19 — Asset cache name as one constant
 - Status: done
 - Finding (D-018): `shell.js` opened the cache with `ASSET_CACHE` but decided which buckets were stale with a hardcoded `name.indexOf("cdda-assets-")`. The two agree today only because nobody renamed the family. That cleanup exists explicitly to prevent a naming bump from stranding ~200MB of unreachable data on a small disk — so the failure mode of the drift is silent storage exhaustion, not an error.
