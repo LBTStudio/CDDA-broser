@@ -9,10 +9,18 @@ const shellJsPath = path.join(__dirname, '../shell/shell.js');
 const shellJs = fs.existsSync(shellJsPath)
   ? fs.readFileSync(shellJsPath, 'utf8')
   : html;
-const start = shellJs.indexOf('      const ASSET_CACHE =');
-const end = shellJs.indexOf('      window.addEventListener("menuready"') !== -1
-  ? shellJs.indexOf('      window.addEventListener("menuready"')
-  : shellJs.indexOf('      /* ---- Mod installer:', start);
+// The loader test evaluates a contiguous region of shell.js, so it must anchor on the first
+// declaration of the asset-cache block. Anchor on whichever constant comes first and fail with a
+// clear message if the region can no longer be located, rather than slicing from -1.
+const startMarker = ['      const ASSET_CACHE_PREFIX =', '      const ASSET_CACHE =']
+  .map(m => shellJs.indexOf(m))
+  .filter(i => i !== -1)
+  .sort((a, b) => a - b)[0];
+const start = startMarker;
+const endMarker = shellJs.indexOf('      window.addEventListener("menuready"');
+const end = endMarker !== -1 ? endMarker : shellJs.indexOf('      /* ---- Mod installer:', start);
+assert(start !== undefined && start >= 0, 'asset_loader_test: could not locate the ASSET_CACHE block in shell/shell.js');
+assert(end > start, 'asset_loader_test: could not locate the end of the ASSET_CACHE block in shell/shell.js');
 const code = shellJs.slice(start, end);
 assert(code.includes('async function instantiateCachedWasm'));
 const wasmBytes = Uint8Array.from([0, 97, 115, 109, 1, 0, 0, 0]);
