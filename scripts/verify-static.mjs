@@ -375,6 +375,34 @@ function checkArchitectureMapPaths() {
   if (!errors.length) ok.push(`architecture map paths all resolve (${checked.size} referenced)`);
 }
 
+function checkAdrIndex() {
+  const dir = path.join(root, 'docs/adr');
+  const readme = path.join(dir, 'README.md');
+  if (!fs.existsSync(dir) || !fs.existsSync(readme)) return;
+  const files = fs.readdirSync(dir).filter(f => /^\d{4}-.*\.md$/.test(f)).sort();
+  const index = fs.readFileSync(readme, 'utf8');
+
+  const missing = [];
+  for (const f of files) {
+    const id = 'ADR-' + f.slice(0, 4);
+    if (!index.includes(id)) missing.push(f);
+  }
+  if (missing.length) {
+    errors.push(`docs/adr/README.md index is missing: ${missing.join(', ')} (an unindexed ADR is invisible to the next agent)`);
+    return;
+  }
+
+  // The reverse direction: an index row pointing at a file that was renamed or deleted.
+  const rows = [...index.matchAll(/^\|\s*(ADR-\d{4})\s*\|/gm)].map(m => m[1]);
+  const known = new Set(files.map(f => 'ADR-' + f.slice(0, 4)));
+  const stale = rows.filter(r => !known.has(r));
+  if (stale.length) {
+    errors.push(`docs/adr/README.md indexes ADRs with no file: ${stale.join(', ')}`);
+    return;
+  }
+  ok.push(`ADR index matches files (${files.length} decisions)`);
+}
+
 function checkPatchManifest() {
   const apply = path.join(root, 'ci/apply-patches.sh');
   const patchDir = path.join(root, 'patches');
@@ -438,6 +466,7 @@ checkUpstreamRevisionSSOT();
 checkCddaSourcePrecondition();
 checkBenchRunnerSingle();
 checkArchitectureMapPaths();
+checkAdrIndex();
 checkPatchManifest();
 
 if (errors.length) {
