@@ -44,7 +44,7 @@ boundary is violated; a row with no enforcement is documented knowledge only.
 
 | Concern | Authoritative source | Enforced by |
 |---|---|---|
-| Job DAG, caches, artifacts, deploy | `.github/workflows/build-and-release.yml` | `checkWorkflowManualSync`, `checkWorkflowReferences` |
+| Job DAG, caches, artifacts, deploy | `.github/workflows/build-and-release.yml` | `checkWorkflowManualSync`, `checkWorkflowReferences`, `checkWorkflowScriptPaths` |
 | Upstream repo + ref | workflow `env:` (`CDDA_UPSTREAM_REPO`/`CDDA_UPSTREAM_REF`) | `checkUpstreamRevisionSSOT` |
 | Job-agnostic setup | `.github/actions/{prepare-cdda-source,setup-toolchain,ccache-setup}` | `checkLocalActionRefs`, `checkCompositeActions` |
 | Module layering + cycles | `docs/architecture/CURRENT_STATE.md` §3 | `checkLayering` |

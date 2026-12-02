@@ -547,6 +547,47 @@ function checkLayering() {
   if (!errors.length) ok.push(`layering holds (${ciSh.length} ci scripts, ${edges.length} source edges, 0 cycles)`);
 }
 
+function checkWorkflowScriptPaths() {
+  const wfRel = '.github/workflows/build-and-release.yml';
+  if (!fs.existsSync(path.join(root, wfRel))) return;
+
+  // Job steps run with a working-directory that is often inside the CDDA checkout, so a script is
+  // referenced as "./ci/x.sh" or "../ci/x.sh" -- not repo-relative. Resolve by basename in the
+  // owning directory. Nothing else in the repo exercises these paths; only CI does.
+  const re = /(?:^|[\s"'=(])(?:\.\.?\/)*(ci|scripts|shell)\/([A-Za-z0-9_.-]+\.(?:sh|mjs|js|css|html|py))/g;
+  const sources = [['workflow', fs.readFileSync(path.join(root, wfRel), 'utf8')]];
+  const actDir = path.join(root, '.github/actions');
+  if (fs.existsSync(actDir)) {
+    for (const d of fs.readdirSync(actDir)) {
+      const p = path.join(actDir, d, 'action.yml');
+      if (fs.existsSync(p)) sources.push([`action:${d}`, fs.readFileSync(p, 'utf8')]);
+    }
+  }
+
+  const refs = new Map();
+  for (const [where, text] of sources) {
+    for (const m of text.matchAll(re)) {
+      const rel = `${m[1]}/${m[2]}`;
+      if (!refs.has(rel)) refs.set(rel, new Set());
+      refs.get(rel).add(where);
+    }
+  }
+
+  const missing = [];
+  for (const rel of refs.keys()) {
+    if (!fs.existsSync(path.join(root, rel))) missing.push(rel);
+  }
+  if (missing.length) {
+    errors.push(`workflow/actions reference script paths that do not exist: ${missing.join(', ')}`);
+    return;
+  }
+  if (refs.size < 10) {
+    errors.push(`workflow script refs: parsed only ${refs.size} (expected >= 10; guard would be vacuous)`);
+    return;
+  }
+  ok.push(`workflow + action script paths all resolve (${refs.size} referenced)`);
+}
+
 function checkPatchManifest() {
   const apply = path.join(root, 'ci/apply-patches.sh');
   const patchDir = path.join(root, 'patches');
@@ -612,6 +653,7 @@ checkBenchRunnerSingle();
 checkArchitectureMapPaths();
 checkAdrIndex();
 checkLayering();
+checkWorkflowScriptPaths();
 checkPatchManifest();
 
 if (errors.length) {
