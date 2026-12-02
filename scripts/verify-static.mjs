@@ -403,7 +403,23 @@ function checkArchitectureMapPaths() {
     }
   }
   if (!checked.size) errors.push('CURRENT_STATE.md: no repo paths parsed (map guard would be vacuous)');
-  if (!errors.length) ok.push(`architecture map paths all resolve (${checked.size} referenced)`);
+
+  // The "Enforced by" column names a guard function per row. A renamed guard would leave the
+  // table pointing at a function that no longer exists -- the table would still read as enforced.
+  const self = fs.readFileSync(path.join(root, 'scripts/verify-static.mjs'), 'utf8');
+  const defined = new Set([...self.matchAll(/^function (check\w+)/gm)].map(m => m[1]));
+  const wired = new Set([...self.matchAll(/^(check\w+)\(\);/gm)].map(m => m[1]));
+  const namedGuards = new Set();
+  for (const m of text.matchAll(/`(check\w+)`/g)) namedGuards.add(m[1]);
+  const ghost = [...namedGuards].filter(g => !defined.has(g));
+  if (ghost.length) errors.push(`CURRENT_STATE.md cites guards that do not exist: ${ghost.join(', ')}`);
+  const unwired = [...namedGuards].filter(g => defined.has(g) && !wired.has(g));
+  if (unwired.length) errors.push(`CURRENT_STATE.md cites guards that are defined but never called: ${unwired.join(', ')}`);
+  if (namedGuards.size < 5) {
+    errors.push(`CURRENT_STATE.md: only ${namedGuards.size} guards cited (ownership table guard check would be vacuous)`);
+  }
+
+  if (!errors.length) ok.push(`architecture map paths and guard names all resolve (${checked.size} paths, ${namedGuards.size} guards)`);
 }
 
 function checkAdrIndex() {
