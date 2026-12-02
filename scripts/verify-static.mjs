@@ -434,6 +434,97 @@ function checkAdrIndex() {
   ok.push(`ADR index matches files (${files.length} decisions)`);
 }
 
+function checkLayering() {
+  const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+  const list = (dir) => (fs.existsSync(path.join(root, dir)) ? fs.readdirSync(path.join(root, dir)) : []);
+
+  // A source line is a dependency; a comment mentioning a path is not.
+  const isComment = (line) => /^\s*#/.test(line);
+
+  // --- 1. ci/ must not depend on scripts/ (scripts are entrypoints, ci is the library) ---
+  const ciSh = list('ci').filter(f => f.endsWith('.sh'));
+  for (const f of ciSh) {
+    read('ci/' + f).split(/\r?\n/).forEach((line, i) => {
+      if (isComment(line)) return;
+      if (/(?:^|\s)(?:\.|source)\s+[^\n]*\bscripts\//.test(line)) {
+        errors.push(`layering: ci/${f}:${i + 1} sources from scripts/ — ci/ must not depend on entrypoints`);
+      }
+    });
+  }
+
+  // --- 2. shell/ is standalone: it may not reference ci/ or scripts/ at all ---
+  // Comments mention paths legitimately ("see ci/progress.sh"), so strip comment syntax
+  // first — otherwise the check fires on documentation and gets suppressed by the next agent.
+  const stripComments = (text, kind) => {
+    let t = text;
+    if (kind === 'html') t = t.replace(/<!--[\s\S]*?-->/g, '');
+    else t = t.replace(/\/\*[\s\S]*?\*\//g, '');
+    if (kind === 'js') t = t.split(/\r?\n/).map(l => (/^\s*\/\//.test(l) ? '' : l)).join('\n');
+    return t;
+  };
+  for (const f of list('shell')) {
+    if (!/\.(html|js|css)$/.test(f)) continue;
+    const kind = f.endsWith('.html') ? 'html' : f.endsWith('.js') ? 'js' : 'css';
+    const lines = stripComments(read('shell/' + f), kind).split(/\r?\n/);
+    lines.forEach((line, i) => {
+      if (/(?:^|["'(\s=])(?:ci|scripts)\/[A-Za-z0-9_.-]+\.(?:sh|mjs|js)\b/.test(line)) {
+        errors.push(`layering: shell/${f}:${i + 1} references a ci/ or scripts/ path — the browser runtime is standalone`);
+      }
+    });
+  }
+
+  // --- 3. bench/ may read shell/ (the code under test) but never ci/ build scripts ---
+  for (const f of list('bench')) {
+    if (!/\.(js|mjs)$/.test(f)) continue;
+    read('bench/' + f).split(/\r?\n/).forEach((line, i) => {
+      if (isComment(line)) return;
+      if (/(?:require\s*\(|from\s+)['"][^'"]*\bci\//.test(line)) {
+        errors.push(`layering: bench/${f}:${i + 1} requires from ci/ — bench must not depend on build scripts`);
+      }
+    });
+  }
+
+  // --- 4. the sourced-helper graph inside ci/ must be acyclic ---
+  const edges = [];
+  for (const f of ciSh) {
+    const lines = read('ci/' + f).split(/\r?\n/);
+    for (const g of ciSh) {
+      if (g === f) continue;
+      const re = new RegExp('^(?!\\s*#).*?(?:^|\\s)(?:\\.|source)\\s+[^\\n]*' + g.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+      if (lines.some(l => re.test(l))) edges.push([f, g]);
+    }
+  }
+  const adj = new Map();
+  for (const [a, b] of edges) {
+    if (!adj.has(a)) adj.set(a, []);
+    adj.get(a).push(b);
+  }
+  const mark = new Map();
+  const cycles = [];
+  const walk = (n, stack) => {
+    mark.set(n, 1);
+    stack.push(n);
+    for (const m of adj.get(n) || []) {
+      if (mark.get(m) === 1) {
+        const at = stack.indexOf(m);
+        cycles.push([...stack.slice(at), m].join(' -> '));
+      } else if (!mark.get(m)) {
+        walk(m, [...stack]);
+      }
+    }
+    mark.set(n, 2);
+  };
+  for (const n of adj.keys()) if (!mark.get(n)) walk(n, []);
+  for (const c of cycles) errors.push(`layering: ci/ sourced-helper cycle: ${c}`);
+
+  // Guard against the check silently passing because it parsed nothing.
+  if (edges.length < 10) {
+    errors.push(`layering: expected >= 10 ci/ source edges, found ${edges.length} (check would be vacuous)`);
+    return;
+  }
+  if (!errors.length) ok.push(`layering holds (${ciSh.length} ci scripts, ${edges.length} source edges, 0 cycles)`);
+}
+
 function checkPatchManifest() {
   const apply = path.join(root, 'ci/apply-patches.sh');
   const patchDir = path.join(root, 'patches');
@@ -498,6 +589,7 @@ checkCddaSourcePrecondition();
 checkBenchRunnerSingle();
 checkArchitectureMapPaths();
 checkAdrIndex();
+checkLayering();
 checkPatchManifest();
 
 if (errors.length) {
