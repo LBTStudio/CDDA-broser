@@ -76,6 +76,9 @@ grep -q "fsSyncDebounceMs"                         src/main.cpp
 grep -q "mount_idbfs( idbfs_dir.c_str() )"         src/main.cpp
 grep -q "fsPersistenceReady"                       src/main.cpp
 grep -q "CDDA_ON_IDBFS_MOUNTED"                    src/main.cpp
+grep -q "CDDA_ON_IDBFS_SYNC_STATE"                 src/main.cpp
+grep -q "CDDA_ON_IDBFS_ERROR"                      src/main.cpp
+grep -q "setFsNeedsSync"                           src/main.cpp
 grep -q "pagehide"                                 src/main.cpp
 grep -q "CDDA_SET_TEXT_INPUT"                      src/sdltiles.cpp
 grep -q "cdda_web_wants_ime"                       src/sdltiles.cpp

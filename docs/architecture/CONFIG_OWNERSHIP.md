@@ -49,8 +49,10 @@ the call. `ci/apply-patches.sh` greps for both sides after patching, so a rename
 | `CDDA_ON_IDBFS_MOUNTED` | `shell/shell.js` | patched `src/main.cpp` |
 | `CDDA_ON_IDBFS_SYNC_STATE` | `shell/shell.js` | patched `src/main.cpp` |
 | `CDDA_ON_IDBFS_ERROR` | `shell/shell.js` | patched `src/main.cpp` |
+| `setFsNeedsSync` | patched `src/main.cpp` (defines) | called from `shell/shell.js` |
 | `CDDA_SET_TEXT_INPUT` | `shell/shell.js` | patched `src/sdltiles.cpp` |
 | `cdda_web_wants_ime` | `shell/shell.js` | patched `src/sdltiles.cpp` |
+| `cddaImeState` | `shell/shell.js` (defines) | read by patched `src/sdltiles.cpp` IME bridge |
 
 ## Notes
 
