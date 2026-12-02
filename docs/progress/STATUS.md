@@ -111,6 +111,14 @@
 - Verification: exercised the real code paths against a stubbed `playwright-core` (the dependency is not installed locally, before or after this change) — filtered output, `--all` output, timeout with the last-lines dump, timeout under `--all`, and the missing-argument usage path all match the previous behaviour. `node --check` and `bash -n bench/run-all.sh` pass.
 - Guard: `verify-static` `checkBenchRunnerSingle` fails when more than one `bench/run-bench*.js` exists or when `run-all.sh` references a deleted runner. Negative tests: resurrecting the duplicate → FAIL; pointing `run-all.sh` at `run-bench-all.js` → FAIL (2/2).
 
+### Round 18 — Workflow script-path resolution
+- Status: done
+- Change (T17): the workflow and the three composite actions name 15 repo paths — `ci/*.sh`, `shell/index.html` — all in the `./` / `../` form because job steps run with a `working-directory` inside the CDDA checkout. Nothing verified any of them. Renaming `ci/verify-wasm.sh` breaks only CI, on the next push, with the failure appearing on a runner instead of locally. Every other path-reference class in the repo already had a guard (map paths, local action refs, patch manifest, `dist/`, `manual/` parity); these were the remaining ones.
+- Guard: `checkWorkflowScriptPaths` parses the workflow plus every `.github/actions/*/action.yml`, resolves each reference by basename inside its owning directory, and fails on a missing target. Floor of 10 refs so it cannot pass vacuously.
+- Note on the first measurement: a naive substring scan reported that nearly every `ci/*.sh` was "referenced by the workflow", while a repo-relative regex found only one. Both were wrong — the invocation form is `../ci/x.sh`, relative to the job's working directory. The guard encodes the real form.
+- Negative tests (3/3): rename `ci/setup-binaryen.sh` on disk → FAIL; point a composite action at `setup-binaryen-v2.sh` → FAIL; point the workflow at `shell/index-next.html` → FAIL.
+- Verification: `node scripts/verify-static.mjs` → PASS (60 checks); 15 references resolve.
+
 ### Round 17 — Dependency-direction and cycle enforcement
 - Status: done
 - Change (T15, D-009 correction): `CURRENT_STATE.md` §3 has declared a dependency direction since Round 14, but no guard inspected cross-module edges — the 17 wired checks covered syntax, parity, ownership and manifest faithfulness, none of which can tell whether `ci/` started sourcing from `scripts/`. D-009 was marked "Resolved (structural level)" citing action-ref/config/patch checks that do not test layering at all.
