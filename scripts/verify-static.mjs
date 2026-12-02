@@ -166,6 +166,67 @@ function checkShellContract() {
   }
 }
 
+function checkShellStorageKeys() {
+  const jsPath = path.join(root, 'shell/shell.js');
+  if (!fs.existsSync(jsPath)) return;
+  const js = fs.readFileSync(jsPath, 'utf8');
+
+  // Cache Storage names are versioned user-visible state: bump one and the cleanup path must still
+  // find the old bucket. That only holds if the prefix is one constant, not a hand-copied literal.
+  const declared = new Map();
+  for (const m of js.matchAll(/const (ASSET_CACHE\w*)\s*=\s*([^;]+);/g)) {
+    declared.set(m[1], m[2].trim());
+  }
+  if (!declared.has('ASSET_CACHE')) return;
+
+  // Resolve the constant's literal value so a renamed prefix is still detected.
+  const resolve = (expr) => {
+    const parts = expr.split('+').map(s => s.trim());
+    let out = '';
+    for (const p of parts) {
+      const lit = p.match(/^"([^"]*)"$/);
+      if (lit) { out += lit[1]; continue; }
+      const ref = declared.get(p);
+      if (ref === undefined) return null;
+      const inner = resolve(ref);
+      if (inner === null) return null;
+      out += inner;
+    }
+    return out;
+  };
+  const assetCache = resolve(declared.get('ASSET_CACHE'));
+  if (!assetCache) {
+    errors.push('shell/shell.js: ASSET_CACHE is not a resolvable string constant');
+    return;
+  }
+
+  // Any occurrence of the cache name family that is not the definition of a constant is a
+  // hand-copied literal: that is the precise bug class (an inline "cdda-assets-" that silently
+  // stops matching when ASSET_CACHE_PREFIX is renamed).
+  const offenders = new Set();
+  const lines = js.split(/\r?\n/);
+  let inBlockComment = false;
+  for (const line of lines) {
+    if (inBlockComment) {
+      if (line.includes('*/')) inBlockComment = false;
+      continue;
+    }
+    if (line.includes('/*') && !line.includes('*/')) { inBlockComment = true; continue; }
+    const isAssetCacheConst = /^\s*const\s+ASSET_CACHE(_[A-Z0-9_]+)?\s*=\s*"/.test(line);
+    for (const m of line.matchAll(/"([a-z][a-z0-9_-]{3,})"/g)) {
+      const lit = m[1];
+      if (!lit.startsWith('cdda-assets')) continue;
+      if (isAssetCacheConst) continue;
+      offenders.add(lit);
+    }
+  }
+  if (offenders.size) {
+    errors.push(`shell/shell.js hardcodes cache-name literals instead of using ASSET_CACHE: ${[...offenders].join(', ')}`);
+    return;
+  }
+  ok.push(`shell cache name is one constant (${assetCache})`);
+}
+
 function checkCompositeActions() {
   const dir = path.join(root, '.github/actions');
   if (!fs.existsSync(dir)) return;
@@ -654,6 +715,7 @@ checkArchitectureMapPaths();
 checkAdrIndex();
 checkLayering();
 checkWorkflowScriptPaths();
+checkShellStorageKeys();
 checkPatchManifest();
 
 if (errors.length) {

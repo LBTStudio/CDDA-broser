@@ -54,6 +54,7 @@ boundary is violated; a row with no enforcement is documented knowledge only.
 | Configuration keys | `docs/architecture/CONFIG_OWNERSHIP.md` | `checkConfigOwnership` |
 | CDDA source-tree precondition | `ci/require-cdda-source.sh` | `checkCddaSourcePrecondition` |
 | Build progress rendering | `ci/progress.sh` | `checkConfigOwnership` (`PROGRESS_INPLACE`) |
+| Asset cache name | `shell/shell.js` (`ASSET_CACHE`/`ASSET_CACHE_PREFIX`) | `checkShellStorageKeys` |
 | Runtime shell (profile UI, asset cache, mods, IME, errors) | `shell/shell.js` + `shell/shell.css` + `shell/index.html` | `checkShellContract`, `checkDistSync` |
 | Shell ↔ C++ bridge names | `shell/shell.js` (handlers) | `checkConfigOwnership` |
 | Site staging contract | `ci/stage-site.sh` | `checkShellContract` |
