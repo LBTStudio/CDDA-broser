@@ -92,7 +92,8 @@
          ETag still picks up new deployments automatically, and every failure
          path falls back to the stock Emscripten XHR loader, so this can only
          ever make loading faster, never break it. */
-      const ASSET_CACHE = "cdda-assets-v1";
+      const ASSET_CACHE_PREFIX = "cdda-assets-";
+      const ASSET_CACHE = ASSET_CACHE_PREFIX + "v1";
       const assetProgress = {};
       function showLoadProgress(label, loaded, total) {
         assetProgress[label] = { loaded: loaded, total: total };
@@ -198,7 +199,7 @@
           try {
             const names = await caches.keys();
             for (const name of names) {
-              if (name.indexOf("cdda-assets-") === 0 && name !== ASSET_CACHE) await caches.delete(name);
+              if (name.indexOf(ASSET_CACHE_PREFIX) === 0 && name !== ASSET_CACHE) await caches.delete(name);
             }
           } catch (e) { /* optional */ }
 
