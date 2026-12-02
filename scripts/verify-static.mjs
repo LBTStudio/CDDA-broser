@@ -418,6 +418,12 @@ function checkArchitectureMapPaths() {
   if (namedGuards.size < 5) {
     errors.push(`CURRENT_STATE.md: only ${namedGuards.size} guards cited (ownership table guard check would be vacuous)`);
   }
+  // The other direction: a guard the table does not mention is an enforced concern with no owner row,
+  // i.e. a rule that exists only in code. Naming it here is what makes the table a map of the system.
+  const uncited = [...defined].filter(g => !namedGuards.has(g));
+  if (uncited.length) {
+    errors.push(`CURRENT_STATE.md ownership table has no row for: ${uncited.join(', ')}`);
+  }
 
   if (!errors.length) ok.push(`architecture map paths and guard names all resolve (${checked.size} paths, ${namedGuards.size} guards)`);
 }

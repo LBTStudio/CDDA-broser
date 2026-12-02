@@ -46,7 +46,8 @@ boundary is violated; a row with no enforcement is documented knowledge only.
 |---|---|---|
 | Job DAG, caches, artifacts, deploy | `.github/workflows/build-and-release.yml` | `checkWorkflowManualSync`, `checkWorkflowReferences` |
 | Upstream repo + ref | workflow `env:` (`CDDA_UPSTREAM_REPO`/`CDDA_UPSTREAM_REF`) | `checkUpstreamRevisionSSOT` |
-| Job-agnostic setup | `.github/actions/{prepare-cdda-source,setup-toolchain,ccache-setup}` | `checkLocalActionRefs` |
+| Job-agnostic setup | `.github/actions/{prepare-cdda-source,setup-toolchain,ccache-setup}` | `checkLocalActionRefs`, `checkCompositeActions` |
+| Module layering + cycles | `docs/architecture/CURRENT_STATE.md` §3 | `checkLayering` |
 | Make variables | `ci/make-args.sh` | `checkConfigOwnership` (`CDDA_MAKE_*`) |
 | Patch apply order | `ci/apply-patches.sh` `PATCHES` | `checkPatchManifest` |
 | Patch responsibility / overlap / order invariants | `docs/architecture/PATCH_OWNERSHIP.md` | `checkPatchManifest` |
@@ -61,6 +62,8 @@ boundary is violated; a row with no enforcement is documented knowledge only.
 | Beginner guide | `docs/BEGINNER_GUIDE.md` | `checkBeginnerGuidePointer` |
 | Bench console runner | `bench/run-bench.js` (`--all` for full log) | `checkBenchRunnerSingle` |
 | Repo-local verification | `scripts/verify-static.mjs` | itself |
+| Syntax of every shell/Python/JS file in the repo | the files themselves (no separate source) | `checkBash`, `checkPython`, `checkNode` |
+| Architecture-doc integrity (map paths, cited guards, ADR index) | `docs/architecture/CURRENT_STATE.md`, `docs/adr/README.md` | `checkArchitectureMapPaths`, `checkAdrIndex` |
 
 ## 3. Dependency Direction
 
