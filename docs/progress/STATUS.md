@@ -120,6 +120,7 @@
 - Negative tests (5/5 correct): inverted `ci/link.sh` sourcing `../scripts/build-local.sh` → FAIL; injected `progress.sh → link.sh` cycle → FAIL reporting the full cycle path; `shell.js` naming `ci/tune-makefile.sh` → FAIL; `bench` requiring `../ci/make-args.sh` → FAIL; comment-only mention → stays green (no false positive).
 - Verification: `node scripts/verify-static.mjs` → PASS (59 checks); `bash bench/run-tests.sh` → PASS 2 / FAIL 0 / SKIP 8.
 - Docs corrected: `CURRENT_STATE.md` §3 now marks each rule ✓ with the measured counts; D-009 no longer claims layering enforcement from unrelated checks, and D-015 records the new boundary explicitly.
+- Follow-up in the same round (D-016): the ownership table turned out to be incomplete in the same way — `checkLayering` had no row, and `checkCompositeActions` plus the three syntax sweeps were enforced but uncited. The table now has 19 rows covering all 18 guards, and `checkArchitectureMapPaths` fails in the reverse direction too: a guard without a row fails, naming the guard. Negative tests: (a) cite a renamed `checkDistParity` → FAIL; comment out a cited guard's call site → FAIL; gut the table → FAIL; (b) add `checkNewRule` without a row → FAIL; delete the syntax row → FAIL naming the three orphaned guards (5/5).
 
 ### Round 16 — Shell id/class contract enforcement
 - Status: done
