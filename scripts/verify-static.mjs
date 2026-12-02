@@ -133,6 +133,37 @@ function checkShellContract() {
     if (!html.includes(ref)) errors.push(`shell/index.html missing ${ref}`);
     else ok.push(`shell index references ${ref}`);
   }
+
+  // The shell has no bundler, no types and no module system: a renamed element id is a
+  // silent null deref, and a class renamed on one side is a silent style loss. The
+  // identifiers in the three files are one contract, so assert it here.
+  const jsText = fs.readFileSync(js, 'utf8');
+  const cssText = fs.readFileSync(css, 'utf8');
+  const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]));
+  const wanted = [...new Set([...jsText.matchAll(/getElementById\(\s*"([^"]+)"\s*\)/g)].map(m => m[1]))];
+  const missing = wanted.filter(id => !ids.has(id));
+  if (missing.length) {
+    errors.push(`shell.js dereferences ids absent from shell/index.html: ${missing.join(', ')} (null deref at boot)`);
+  }
+
+  // A CSS id selector that matches nothing is a dead rule; colour literals are not ids.
+  const cssIds = new Set([...cssText.matchAll(/(?:^|[\s,{}>])#([A-Za-z][A-Za-z0-9_-]{2,})/g)].map(m => m[1]));
+  const cssHex = new Set([...cssText.matchAll(/#[0-9a-fA-F]{3,8}\b/g)].map(m => m[0].slice(1).toLowerCase()));
+  const deadCss = [...cssIds].filter(i => !ids.has(i) && !cssHex.has(i.toLowerCase()));
+  if (deadCss.length) {
+    errors.push(`shell.css styles ids absent from shell/index.html: ${deadCss.map(i => '#' + i).join(', ')}`);
+  }
+
+  const jsClasses = new Set([...jsText.matchAll(/className\s*=\s*"([^"]+)"/g)].flatMap(m => m[1].split(/\s+/)).filter(Boolean));
+  const cssClasses = new Set([...cssText.matchAll(/\.([A-Za-z][A-Za-z0-9_-]*)/g)].map(m => m[1]));
+  const orphanClasses = [...jsClasses].filter(c => !cssClasses.has(c));
+  if (orphanClasses.length) {
+    errors.push(`shell.js applies classes shell.css does not style: ${orphanClasses.map(c => '.' + c).join(', ')}`);
+  }
+
+  if (!errors.length) {
+    ok.push(`shell id/class contract holds (${wanted.length} ids, ${jsClasses.size} classes)`);
+  }
 }
 
 function checkCompositeActions() {
