@@ -13,6 +13,10 @@ const shellJs = fs.existsSync(shellJsPath)
   : html;
 const start = shellJs.indexOf('      window.cddaImeState =');
 const end = shellJs.indexOf('      var Module =', start);
+// Fail with a diagnostic if the region cannot be located; a stale marker otherwise yields a
+// silently truncated (or empty) slice that only the next assertion happens to notice.
+assert(start >= 0, 'ime_bridge_test: could not locate window.cddaImeState in shell/shell.js');
+assert(end > start, 'ime_bridge_test: could not locate the end of the IME block in shell/shell.js');
 const code = shellJs.slice(start, end);
 assert(code.includes('function imeSwallowKey'));
 
