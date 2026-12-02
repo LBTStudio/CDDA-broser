@@ -98,6 +98,13 @@
 - Verification: `node scripts/verify-static.mjs` → PASS (51 checks), `node bench/asset_loader_test.js` → PASS, `node bench/ime_bridge_test.js` → PASS.
 - Gate note: `run_verification` returned FAIL on 2026-12-02 from an **unrelated repository** — `resonance-profit-ui` renamed its helper to `computeSellOnlyCandidates` while `opencode-control-plane/ocp/scripts/tests-resonance-regression.mjs` still asserts `sellOnlyCandidates` (3 failures). CDDA-broser changes cannot affect this suite; recorded rather than worked around.
 
+### Round 14 — Aggregate entrypoint for the runnable test tier
+- Status: done
+- Change (T13): verification had two tiers but one entrypoint. `bench/run-all.sh` covers the `*.c` measurement benches (emsdk + Chromium); the nine `*_test.{js,py}` suites — including the two that need nothing but Node — had to be invoked by name, so in practice they were run ad hoc or not at all. Added `bench/run-tests.sh`, which runs the runnable tier and prints `SKIP  <case>  (reason)` for everything it cannot run, so "not run" is never displayed as "passed".
+- Verification: `bash bench/run-tests.sh` → PASS 2 / FAIL 0 / SKIP 8 locally. Failure path exercised by injecting `throw new Error(...)` into `ime_bridge_test.js`: the run reported `PASS 1 / FAIL 1 / SKIP 8` and exited 1; restoring the file returned exit 0.
+- Guard: `checkBash` no longer hardcodes `bench/run-all.sh`; it now syntax-checks every `bench/*.sh`, so a new bench script cannot enter the tree unchecked. Verified by appending `if then broken` to `run-tests.sh` → `verify-static` FAILs with the bash syntax error.
+- Also: `docs/architecture/CURRENT_STATE.md` was rewritten in this round from a stale baseline into a live ownership map, with `checkArchitectureMapPaths` failing when it names a path that no longer exists (negative tests: stale name, vacuous map, real on-disk rename — 3/3 caught). `docs/ARCHITECTURE.md` now states the division: it explains *how/why*, `CURRENT_STATE.md` answers *who owns what*.
+
 ### Round 13 — One bench console runner
 - Status: done
 - Change (T12): `bench/run-bench.js` and `bench/run-bench-all.js` were the same 21-line Playwright runner whose only difference was the console handler; `bench/run-all.sh` — the only production caller — used the second one, so the runner the README documented was the one nothing executed. Added `--all` to `run-bench.js`, migrated both `run-all.sh` call sites, deleted `run-bench-all.js`, and updated `bench/README.md`.
