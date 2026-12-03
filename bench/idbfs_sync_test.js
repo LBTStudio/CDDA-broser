@@ -162,8 +162,9 @@ const cases = [
   }],
   ['actual shell keeps failure visible and clears it only on recovery', async () => {
     const html = fs.readFileSync(path.join(__dirname, '../shell/index.html'), 'utf8');
-    const shellJsPath = path.join(__dirname, '../shell/shell.js');
-    const shellJs = fs.existsSync(shellJsPath) ? fs.readFileSync(shellJsPath, 'utf8') : html;
+    // shell.js is the single script source since the round-9 split; index.html no longer carries
+    // the loader, so there is no second place to read it from.
+    const shellJs = fs.readFileSync(path.join(__dirname, '../shell/shell.js'), 'utf8');
     assert(html.includes('id="save-warning" role="status" aria-live="polite" hidden'));
     const begin = shellJs.indexOf('      const saveWarning =');
     const finish = shellJs.indexOf('      /* ---- Mod installer:', begin);

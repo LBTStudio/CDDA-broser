@@ -6,11 +6,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const html = fs.readFileSync(path.join(__dirname, '../shell/index.html'), 'utf8');
-const shellJsPath = path.join(__dirname, '../shell/shell.js');
-const shellJs = fs.existsSync(shellJsPath)
-  ? fs.readFileSync(shellJsPath, 'utf8')
-  : html;
+// shell.js is the single script source since the round-9 split; index.html no longer carries the
+// IME bridge, so there is no second place to read it from.
+const shellJs = fs.readFileSync(path.join(__dirname, '../shell/shell.js'), 'utf8');
 const start = shellJs.indexOf('      window.cddaImeState =');
 const end = shellJs.indexOf('      var Module =', start);
 // Fail with a diagnostic if the region cannot be located; a stale marker otherwise yields a

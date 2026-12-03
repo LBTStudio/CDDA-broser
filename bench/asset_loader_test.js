@@ -4,11 +4,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const html = fs.readFileSync(path.join(__dirname, '../shell/index.html'), 'utf8');
-const shellJsPath = path.join(__dirname, '../shell/shell.js');
-const shellJs = fs.existsSync(shellJsPath)
-  ? fs.readFileSync(shellJsPath, 'utf8')
-  : html;
+// shell.js is the single script source since the round-9 split; index.html no longer carries the
+// loader, so there is no second place to read it from.
+const shellJs = fs.readFileSync(path.join(__dirname, '../shell/shell.js'), 'utf8');
 // The loader test evaluates a contiguous region of shell.js, so it must anchor on the first
 // declaration of the asset-cache block. Anchor on whichever constant comes first and fail with a
 // clear message if the region can no longer be located, rather than slicing from -1.
