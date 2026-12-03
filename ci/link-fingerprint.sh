@@ -65,7 +65,7 @@ if [ -z "$objs_list" ] || [ ! -f "$objs_list" ]; then
     exit 1
 fi
 
-script_dir="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 
 # ------------------------------------------------------------------
 # (1) 全 .o の内容ハッシュ
@@ -120,7 +120,7 @@ obj_hash="$(
 # make-args.sh は CDDA_MAKE_ARGS を定義する単一の情報源である。
 # ここを読めば「どんな引数でリンクするか」が確定する。
 # shellcheck source=/dev/null
-source "${script_dir}/make-args.sh"
+source "${SCRIPT_DIR}/make-args.sh"
 
 args_hash="$(
     {
@@ -135,7 +135,7 @@ args_hash="$(
 env_hash="$(
     {
         [ -f Makefile ] && sha256sum Makefile
-        cat "${script_dir}"/*.sh 2>/dev/null | sha256sum
+        cat "${SCRIPT_DIR}"/*.sh 2>/dev/null | sha256sum
         # (6) emsdk のバージョン。Binaryen が変われば出力が変わる。
         # emcc が使えない環境（指紋計算だけを試すとき）でも
         # 落ちないように失敗を許容する。

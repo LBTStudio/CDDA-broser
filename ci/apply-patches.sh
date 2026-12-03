@@ -19,9 +19,13 @@
 # 第 1 引数: patches ディレクトリのパス（既定 ../patches）
 set -euo pipefail
 
+# The scripts in this directory are invoked both directly and sourced, so the directory must come
+# from BASH_SOURCE: "$0" is the caller's path when sourced, which silently points at the wrong tree.
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+
 PATCH_DIR="${1:-../patches}"
 
-. "$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )/require-cdda-source.sh"
+. "$SCRIPT_DIR/require-cdda-source.sh"
 cdda_require_source Makefile src
 
 # ------------------------------------------------------------------
@@ -267,7 +271,6 @@ fi
 # Exercise actual patched control flow before any expensive compilation.
 # Existing Actions jobs already call this script; no workflow changes needed.
 # Dependencies: Python 3, g++ (C++17), Node.js 22 (available on ubuntu-latest).
-SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 python3 "$SCRIPT_DIR/../bench/runtime_efficiency_test.py" "$PWD"
 python3 "$SCRIPT_DIR/../bench/input_utf8_test.py" "$PWD"
 python3 "$SCRIPT_DIR/../bench/key_repeat_test.py" "$PWD"

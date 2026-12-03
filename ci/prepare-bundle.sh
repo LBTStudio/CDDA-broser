@@ -29,10 +29,13 @@
 # したがってここでは【1 個ずつ、サイズまで】検証する。
 set -euo pipefail
 
-. "$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )/require-cdda-source.sh"
+# Invoked both directly and sourced, so the directory must come from BASH_SOURCE: "$0" is the
+# caller's path when sourced, which silently points at the wrong tree.
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+
+. "$SCRIPT_DIR/require-cdda-source.sh"
 cdda_require_source Makefile data
 
-SCRIPT_DIR="$( cd "$( dirname "$0" )" && pwd )"
 # shellcheck source=./make-args.sh
 . "$SCRIPT_DIR/make-args.sh"
 # shellcheck source=./progress.sh

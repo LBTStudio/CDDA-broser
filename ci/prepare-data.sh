@@ -42,10 +42,14 @@
 #   ・日本語 .mo を同梱する
 set -euo pipefail
 
+# Invoked both directly and sourced, so the directory must come from BASH_SOURCE: "$0" is the
+# caller's path when sourced, which silently points at the wrong tree.
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+
 # ラッパーリポジトリのルート（mods/ がある場所）。
 WRAPPER_ROOT="${1:-..}"
 
-. "$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )/require-cdda-source.sh"
+. "$SCRIPT_DIR/require-cdda-source.sh"
 cdda_require_source Makefile data
 
 if [ -z "${EMSDK:-}" ]; then
@@ -59,7 +63,6 @@ if [ ! -x "$FILE_PACKAGER" ]; then
     exit 1
 fi
 
-SCRIPT_DIR="$( cd "$( dirname "$0" )" && pwd )"
 # shellcheck source=./progress.sh
 . "$SCRIPT_DIR/progress.sh"
 

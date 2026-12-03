@@ -47,6 +47,10 @@
 #     <出力先>/summary.txt         人が読む要約
 set -euo pipefail
 
+# Invoked both directly and sourced, so the directory must come from BASH_SOURCE: "$0" is the
+# caller's path when sourced, which silently points at the wrong tree.
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+
 SHARDS="${1:-6}"
 OUT_DIR="${2:-../shard-plan}"
 
@@ -55,7 +59,7 @@ if ! [ "$SHARDS" -ge 1 ] 2>/dev/null; then
     exit 1
 fi
 
-. "$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )/require-cdda-source.sh"
+. "$SCRIPT_DIR/require-cdda-source.sh"
 cdda_require_source Makefile
 
 if ! grep -q '^print-%:' Makefile; then
@@ -93,7 +97,7 @@ rm -f "$OUT_DIR"/shard-*.txt \
 # 「シャードが作った .o」と「リンクが要求する .o」がずれる。
 # そのため make の引数は ci/make-args.sh に一元化してある。
 # shellcheck source=./make-args.sh
-. "$( dirname "$0" )/make-args.sh"
+. "$SCRIPT_DIR/make-args.sh"
 
 make -s print-OBJS "${CDDA_MAKE_ARGS[@]}" \
     | tr ' ' '\n' | sed '/^$/d' | sort -u > "$OUT_DIR/objs-all.txt"

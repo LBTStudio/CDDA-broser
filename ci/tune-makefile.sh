@@ -8,6 +8,10 @@
 #     ../ci/tune-makefile.sh
 set -euo pipefail
 
+# Invoked both directly and sourced, so the directory must come from BASH_SOURCE: "$0" is the
+# caller's path when sourced, which silently points at the wrong tree.
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+
 # JSPI is an artifact-only experiment. It needs a modern matched toolchain
 # and native Wasm exceptions; JS exception invoke_* frames cannot suspend.
 CDDA_RUNTIME_BACKEND="${CDDA_RUNTIME_BACKEND:-asyncify}"
@@ -16,7 +20,7 @@ case "$CDDA_RUNTIME_BACKEND" in
     *) echo "ERROR: CDDA_RUNTIME_BACKEND must be asyncify or jspi" >&2; exit 1 ;;
 esac
 
-. "$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )/require-cdda-source.sh"
+. "$SCRIPT_DIR/require-cdda-source.sh"
 cdda_require_source Makefile src
 
 # ------------------------------------------------------------------
