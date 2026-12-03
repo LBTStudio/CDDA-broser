@@ -739,6 +739,58 @@ function checkSelfDirResolution() {
   ok.push(`self-directory resolution is BASH_SOURCE-based (${scripts.length} scripts, ${declarations.size} declare SCRIPT_DIR)`);
 }
 
+function checkPatchOverlapMap() {
+  // PATCH_OWNERSHIP.md's shared-file table is what tells a maintainer whether a patch can be
+  // reordered or merged. It is derivable from the patches, so it should not be trusted by hand:
+  // a patch gaining or losing a file silently invalidates every row.
+  const apply = path.join(root, 'ci/apply-patches.sh');
+  const doc = path.join(root, 'docs/architecture/PATCH_OWNERSHIP.md');
+  if (!fs.existsSync(apply) || !fs.existsSync(doc)) return;
+  const m = fs.readFileSync(apply, 'utf8').match(/PATCHES="([\s\S]*?)"/);
+  if (!m) { errors.push('ci/apply-patches.sh: PATCHES manifest not found'); return; }
+  const manifest = m[1].split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+
+  // Real overlap, in apply order.
+  const touches = new Map();
+  for (const name of manifest) {
+    const p = path.join(root, 'patches', `cdda-0I-emscripten-${name}.patch`);
+    if (!fs.existsSync(p)) continue;
+    const files = new Set([...fs.readFileSync(p, 'utf8').matchAll(/^\+\+\+ b\/(.+)$/gm)].map(x => x[1].trim()));
+    for (const f of files) {
+      if (!touches.has(f)) touches.set(f, []);
+      touches.get(f).push(name);
+    }
+  }
+  const shared = new Map([...touches].filter(([, v]) => v.length > 1));
+
+  // Anti-vacuity: the table is only meaningful if there is real overlap to describe.
+  if (shared.size < 5) {
+    errors.push(`patch overlap map: only ${shared.size} shared files found across ${manifest.length} patches (floor 5)`);
+    return;
+  }
+
+  const text = fs.readFileSync(doc, 'utf8');
+  const start = text.indexOf('## Shared-file overlap');
+  const end = text.indexOf('## Deletion Test');
+  if (start < 0 || end < 0) { errors.push('PATCH_OWNERSHIP.md: shared-file overlap section not found'); return; }
+  const rows = new Map();
+  for (const line of text.slice(start, end).split(/\r?\n/)) {
+    const r = line.match(/^\|\s*`(src\/[^`]+)`\s*\|\s*(.+?)\s*\|$/);
+    if (r) rows.set(r[1], r[2].split('→').map(s => s.trim().replace(/`/g, '')));
+  }
+
+  const problems = [];
+  for (const [f, v] of shared) {
+    if (!rows.has(f)) { problems.push(`${f} is shared but has no row (${v.join(' → ')})`); continue; }
+    if (rows.get(f).join('>') !== v.join('>')) {
+      problems.push(`${f} order differs: doc ${rows.get(f).join(' → ')} vs actual ${v.join(' → ')}`);
+    }
+  }
+  for (const f of rows.keys()) if (!shared.has(f)) problems.push(`${f} has a row but is no longer shared`);
+  if (problems.length) { errors.push(`patch overlap map is stale: ${problems.join('; ')}`); return; }
+  ok.push(`patch overlap map matches the patches (${shared.size} shared files, order included)`);
+}
+
 function checkVerifyStaticInCi() {
   // Every guard in this file is worthless in CI unless CI runs this file. That was false for 22
   // guards across many rounds, and two rounds shipped a dead page because of it.
@@ -837,6 +889,7 @@ checkWorkflowScriptPaths();
 checkShellStorageKeys();
 checkBridgeContract();
 checkSelfDirResolution();
+checkPatchOverlapMap();
 checkVerifyStaticInCi();
 checkPatchManifest();
 
