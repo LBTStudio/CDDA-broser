@@ -134,6 +134,24 @@ function checkShellContract() {
     else ok.push(`shell index references ${ref}`);
   }
 
+  // String containment is not a structural claim: an unclosed <style> or <script> leaves every
+  // reference above intact while the whole body parses as text and the page is dead. That exact
+  // regression shipped once and this check passed. Count the tags.
+  const tagProblems = [];
+  for (const tag of ['style', 'script']) {
+    const open = (html.match(new RegExp('<' + tag + '\\b', 'g')) || []).length;
+    const close = (html.match(new RegExp('</' + tag + '>', 'g')) || []).length;
+    if (open !== close) tagProblems.push(`<${tag}>: ${open} open vs ${close} close`);
+  }
+  // An opening tag immediately followed by another opening tag of the same name is the shape the
+  // bad split left behind: `<script type="...">` then `<script src="...">`.
+  if (/<script\b[^>]*>\s*<script\b/.test(html)) tagProblems.push('a <script> open tag is immediately followed by another');
+  if (/<style\b[^>]*>\s*<(?:link|script|div|body)\b/.test(html)) tagProblems.push('a <style> open tag is immediately followed by markup');
+  if (tagProblems.length) {
+    errors.push(`shell/index.html is structurally broken: ${tagProblems.join('; ')} (the body parses as text, so nothing runs)`);
+    return;
+  }
+
   // The shell has no bundler, no types and no module system: a renamed element id is a
   // silent null deref, and a class renamed on one side is a silent style loss. The
   // identifiers in the three files are one contract, so assert it here.
