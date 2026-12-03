@@ -52,7 +52,7 @@ boundary is violated; a row with no enforcement is documented knowledge only.
 | Patch apply order | `ci/apply-patches.sh` `PATCHES` | `checkPatchManifest` |
 | Patch responsibility / overlap / order invariants | `docs/architecture/PATCH_OWNERSHIP.md` | `checkPatchManifest` |
 | Configuration keys | `docs/architecture/CONFIG_OWNERSHIP.md` | `checkConfigOwnership` |
-| CI script self-directory resolution | `ci/*.sh` (one `SCRIPT_DIR` form) | `checkSelfDirResolution` |
+| Shell script self-directory resolution | `ci/`, `scripts/`, `bench/` shell scripts (one `BASH_SOURCE[0]` form) | `checkSelfDirResolution` |
 | CDDA source-tree precondition | `ci/require-cdda-source.sh` | `checkCddaSourcePrecondition` |
 | Build progress rendering | `ci/progress.sh` | `checkConfigOwnership` (`PROGRESS_INPLACE`) |
 | Asset cache name | `shell/shell.js` (`ASSET_CACHE`/`ASSET_CACHE_PREFIX`) | `checkShellStorageKeys` |
