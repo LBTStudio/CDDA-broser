@@ -111,6 +111,13 @@
 - Verification: exercised the real code paths against a stubbed `playwright-core` (the dependency is not installed locally, before or after this change) — filtered output, `--all` output, timeout with the last-lines dump, timeout under `--all`, and the missing-argument usage path all match the previous behaviour. `node --check` and `bash -n bench/run-all.sh` pass.
 - Guard: `verify-static` `checkBenchRunnerSingle` fails when more than one `bench/run-bench*.js` exists or when `run-all.sh` references a deleted runner. Negative tests: resurrecting the duplicate → FAIL; pointing `run-all.sh` at `run-bench-all.js` → FAIL (2/2).
 
+### Round 25 — The patch overlap map was correct, and unchecked
+- Status: done
+- Finding (D-026): `PATCH_OWNERSHIP.md`’s shared-file table is the document a maintainer reads to decide whether a patch can be reordered or merged. It is fully derivable from the `+++ b/` headers, but nothing verified it. A patch gaining or losing a file would leave 11 rows describing a world that no longer exists, while the table kept reading as authoritative.
+- Verified by hand first: **11/11 rows match the patches exactly, including apply order** (`sdltiles.cpp` across 4 patches, `init.cpp`/`game.cpp`/`do_turn.cpp` across 3, seven more across 2). The table is currently correct, which is exactly why locking it in is cheap now — no correction to argue about, only a regression to prevent.
+- Guard: `checkPatchOverlapMap` re-derives the overlap in manifest order and fails when a shared file has no row, a row’s patch order differs from apply order, or a row names a file that is no longer shared. Floor of 5 shared files, so an unparseable patch set fails instead of passing vacuously.
+- Negative tests (3/3): delete the `src/ui_manager.cpp` row → FAIL; reverse `src/game.cpp`’s order → FAIL; add a row for `src/sdltiles.h` → FAIL.
+- Verification: `verify-static` PASS (65 checks, 24 guards).
 ### Round 24 — The guards were never enforced
 - Status: done
 - **Finding (D-024).** Round 23 built a guard that catches the dead-site regression locally. It would not have helped: the workflow has six jobs and **none of them ran `scripts/verify-static.mjs`**. All 22 guards accumulated across rounds 1–23 were advisory. A push could ship a broken shell with every check green — which is exactly how D-022 reached `dist/` in the first place.
