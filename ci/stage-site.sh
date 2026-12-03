@@ -22,16 +22,17 @@ for asset in shell.css shell.js; do
     cp "$SHELL_DIR/$asset" "$BUILD_DIR/$asset"
   fi
 done
-# Guard: required shell hooks remain present in staged bundle.
-if [ -f "$BUILD_DIR/shell.js" ]; then
-  grep -q "showLoadProgress" "$BUILD_DIR/shell.js"
-  grep -q "compositionstart" "$BUILD_DIR/shell.js"
-  grep -q "compositionupdate" "$BUILD_DIR/shell.js"
-else
-  grep -q "showLoadProgress" "$BUILD_DIR/index.html"
-  grep -q "compositionstart" "$BUILD_DIR/index.html"
-  grep -q "compositionupdate" "$BUILD_DIR/index.html"
+# shell.js is the only place shell code lives since the css/js split, so require it outright.
+# The old fallback that grepped index.html is unreachable (shell.js is tracked and always copied)
+# and would fail if reached, because index.html holds no shell code.
+if [ ! -s "$BUILD_DIR/shell.js" ]; then
+  echo "ERROR: shell.js missing from the staged bundle: $BUILD_DIR/shell.js" >&2
+  exit 1
 fi
+# Guard: required shell hooks remain present in staged bundle.
+grep -q "showLoadProgress" "$BUILD_DIR/shell.js"
+grep -q "compositionstart" "$BUILD_DIR/shell.js"
+grep -q "compositionupdate" "$BUILD_DIR/shell.js"
 echo "独自 index.html への差し替えを確認しました"
 
 rm -rf "$SITE_DIR"
@@ -44,6 +45,18 @@ done
 # shell.css/shell.js are optional during transition but must be present when index references them.
 if grep -q 'src="shell.js"' "$SITE_DIR/index.html"; then test -s "$SITE_DIR/shell.js"; fi
 if grep -q 'href="shell.css"' "$SITE_DIR/index.html"; then test -s "$SITE_DIR/shell.css"; fi
+
+# A page whose <style>/<script> tags do not balance parses its whole body as text: the site is
+# blank, yet every file-existence check above still passes. Fail here, before deploy, instead of
+# discovering it from a user-facing white screen.
+for tag in style script; do
+  open="$( { grep -oE "<${tag}([ >]|$)" "$SITE_DIR/index.html" || true; } | wc -l | tr -d ' ')"
+  close="$( { grep -oE "</${tag}>" "$SITE_DIR/index.html" || true; } | wc -l | tr -d ' ')"
+  if [ "$open" != "$close" ]; then
+    echo "ERROR: staged index.html has unbalanced <${tag}> tags: ${open} open vs ${close} close" >&2
+    exit 1
+  fi
+done
 
 echo "公開物一覧:"
 ls -lh "$SITE_DIR/"

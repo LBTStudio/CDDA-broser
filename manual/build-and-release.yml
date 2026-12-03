@@ -106,6 +106,9 @@ jobs:
       - name: Checkout wrapper repository
         uses: actions/checkout@v4
 
+      - name: Verify repo invariants
+        run: node scripts/verify-static.mjs
+
       - name: Prepare CDDA 0.I source
         uses: ./.github/actions/prepare-cdda-source
         with:
