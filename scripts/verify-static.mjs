@@ -682,44 +682,43 @@ function checkBridgeContract() {
 }
 
 function checkSelfDirResolution() {
-  const dir = path.join(root, 'ci');
-  if (!fs.existsSync(dir)) return;
-  const scripts = fs.readdirSync(dir).filter(f => f.endsWith('.sh')).sort();
+  const scripts = collectBashFiles();
+  // Anti-vacuity floor: if the walk stops finding scripts, the rule above silently stops applying.
+  const FLOOR = 10;
+  if (scripts.length < FLOOR) {
+    errors.push(`self-directory resolution: only ${scripts.length} shell scripts found (floor ${FLOOR})`);
+    return;
+  }
 
   const offenders = [];
   const declarations = new Map();
   for (const f of scripts) {
-    const lines = fs.readFileSync(path.join(dir, f), 'utf8').split(/\r?\n/);
+    const lines = fs.readFileSync(path.join(root, f), 'utf8').split(/\r?\n/);
     lines.forEach((line, i) => {
       if (/^\s*#/.test(line)) return;
       // "$0" is the caller's path once a script is sourced, so a directory derived from it
       // silently points at the wrong tree. BASH_SOURCE[0] is always the file's own path.
-      if (/dirname\s+"?\$0"?/.test(line)) {
-        offenders.push(`ci/${f}:${i + 1} derives its directory from $0 (use ${'${BASH_SOURCE[0]}'})`);
+      if (/dirname\s+"?\$0"?/.test(line) || /dirname\s+"?\{?\$0\}?"?/.test(line)) {
+        offenders.push(`${f}:${i + 1} derives its directory from $0 (use ${'${BASH_SOURCE[0]}'})`);
       }
       if (/^\s*SCRIPT_DIR=/.test(line)) {
         if (!/BASH_SOURCE\[0\]/.test(line)) {
-          offenders.push(`ci/${f}:${i + 1} declares SCRIPT_DIR without BASH_SOURCE[0]`);
+          offenders.push(`${f}:${i + 1} declares SCRIPT_DIR without BASH_SOURCE[0]`);
         }
-        if (!declarations.has(f)) declarations.set(f, i);
+        declarations.set(f, i);
+      }
+      // One spelling of the concept, not one per author.
+      if (/^\s*script_dir=/.test(line)) {
+        offenders.push(`${f}:${i + 1} declares lowercase script_dir (use SCRIPT_DIR)`);
       }
     });
   }
-
-  // One spelling of the concept, not one per author.
-  const lowercase = [];
-  for (const f of scripts) {
-    for (const line of fs.readFileSync(path.join(dir, f), 'utf8').split(/\r?\n/)) {
-      if (/^\s*script_dir=/.test(line)) lowercase.push(`ci/${f} declares lowercase script_dir (use SCRIPT_DIR)`);
-    }
-  }
-  offenders.push(...lowercase);
 
   if (offenders.length) {
     errors.push(`self-directory resolution: ${offenders.join('; ')}`);
     return;
   }
-  ok.push(`self-directory resolution is BASH_SOURCE-based (${declarations.size} ci scripts)`);
+  ok.push(`self-directory resolution is BASH_SOURCE-based (${scripts.length} scripts, ${declarations.size} declare SCRIPT_DIR)`);
 }
 
 function checkPatchManifest() {

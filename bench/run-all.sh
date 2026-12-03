@@ -16,7 +16,8 @@
 
 set -u
 
-cd "$( dirname "$0" )" || exit 1
+# BASH_SOURCE, not "$0": "$0" is the caller's path when this file is sourced.
+cd "$( dirname "${BASH_SOURCE[0]}" )" || exit 1
 OUT_DIR="out"
 PORT="${PORT:-8099}"
 ONLY="${ONLY:-}"
