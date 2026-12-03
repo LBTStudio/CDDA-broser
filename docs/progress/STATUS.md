@@ -111,6 +111,15 @@
 - Verification: exercised the real code paths against a stubbed `playwright-core` (the dependency is not installed locally, before or after this change) — filtered output, `--all` output, timeout with the last-lines dump, timeout under `--all`, and the missing-argument usage path all match the previous behaviour. `node --check` and `bash -n bench/run-all.sh` pass.
 - Guard: `verify-static` `checkBenchRunnerSingle` fails when more than one `bench/run-bench*.js` exists or when `run-all.sh` references a deleted runner. Negative tests: resurrecting the duplicate → FAIL; pointing `run-all.sh` at `run-bench-all.js` → FAIL (2/2).
 
+### Round 24 — The guards were never enforced
+- Status: done
+- **Finding (D-024).** Round 23 built a guard that catches the dead-site regression locally. It would not have helped: the workflow has six jobs and **none of them ran `scripts/verify-static.mjs`**. All 22 guards accumulated across rounds 1–23 were advisory. A push could ship a broken shell with every check green — which is exactly how D-022 reached `dist/` in the first place.
+- Change: `Verify repo invariants` (`node scripts/verify-static.mjs`) added to the `plan` job, immediately after checkout and before the CDDA source prep, so a structural failure costs seconds instead of a full build. `manual/` synced from the workflow.
+- **Finding (D-025).** `ci/stage-site.sh` is the last step before deploy and validated only that files exist. A page whose `<style>`/`<script>` tags do not balance parses its whole body as text — the site is blank and every existing check still passes. Its `shell.js`-absent branch grepped `index.html` for hooks that left that file in round 9, so the branch was both unreachable and, if reached, guaranteed to fail.
+- Change: tag open/close parity check for `<style>`/`<script>` on the staged page; the dead else-branch removed and `shell.js` required outright instead of silently skipped.
+- Guard: `checkVerifyStaticInCi` asserts the workflow invokes `verify-static` inside the `plan` job. It strips whole-line comments before scanning — the first negative test showed a commented-out `# TODO: node scripts/verify-static.mjs` satisfied the check, so that was fixed and re-tested.
+- Verification: `stage-site.sh` exercised against a synthetic bundle — good page → exit 0, the exact `0da45f1` breakage → exit 1 `unbalanced <style> tags: 1 open vs 0 close`, build without `shell.js` → exit 1. `verify-static` PASS (64 checks); `bash -n` clean.
+- Negative tests: `checkVerifyStaticInCi` 3/3 (step removed, step in wrong job, comment only).
 ### Round 23 — The site was dead, and every check passed
 - Status: done
 - **Finding (D-022).** Round 9 split `index.html` into `shell.css`/`shell.js` and removed the `</style>` **and** `</script>` closing tags while leaving the `<style>` and `<script type="text/javascript">` **opening** tags. An unclosed `<style>` captures everything after it as CSS text, so the entire body — every div, the canvas, the loader — was swallowed as a stylesheet and never became DOM. The `<script>` became part of that same text, so `shell.js` never executed either. The site did not start.
