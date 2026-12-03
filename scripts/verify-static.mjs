@@ -739,6 +739,35 @@ function checkSelfDirResolution() {
   ok.push(`self-directory resolution is BASH_SOURCE-based (${scripts.length} scripts, ${declarations.size} declare SCRIPT_DIR)`);
 }
 
+function checkVerifyStaticInCi() {
+  // Every guard in this file is worthless in CI unless CI runs this file. That was false for 22
+  // guards across many rounds, and two rounds shipped a dead page because of it.
+  const wf = path.join(root, '.github/workflows/build-and-release.yml');
+  if (!fs.existsSync(wf)) { errors.push('workflow file missing; cannot verify CI wiring'); return; }
+  const raw = fs.readFileSync(wf, 'utf8');
+  // Strip whole-line comments first: a commented-out invocation is not an invocation, and
+  // `# TODO: node scripts/verify-static.mjs` must not satisfy this check.
+  const lines = raw.split(/\r?\n/).map(l => (/^\s*#/.test(l) ? '' : l));
+  const yml = lines.join('\n');
+  const runIdx = yml.indexOf('scripts/verify-static.mjs');
+  if (runIdx < 0) {
+    errors.push('workflow does not run scripts/verify-static.mjs: every guard here is local-only');
+    return;
+  }
+  // It must run in the plan job, before the CDDA source prep, so a structural failure costs
+  // seconds instead of a full build.
+  const planIdx = yml.indexOf('\n  plan:');
+  if (planIdx < 0) { errors.push('workflow has no plan job to host verify-static'); return; }
+  const afterPlan = yml.slice(planIdx);
+  const nextJobRel = afterPlan.indexOf('\n  compile:');
+  const planBlock = nextJobRel < 0 ? afterPlan : afterPlan.slice(0, nextJobRel);
+  if (!/scripts\/verify-static\.mjs/.test(planBlock)) {
+    errors.push('verify-static is referenced in the workflow but not inside the plan job');
+    return;
+  }
+  ok.push('CI runs verify-static in the plan job (guards are enforced, not advisory)');
+}
+
 function checkPatchManifest() {
   const apply = path.join(root, 'ci/apply-patches.sh');
   const patchDir = path.join(root, 'patches');
@@ -808,6 +837,7 @@ checkWorkflowScriptPaths();
 checkShellStorageKeys();
 checkBridgeContract();
 checkSelfDirResolution();
+checkVerifyStaticInCi();
 checkPatchManifest();
 
 if (errors.length) {
