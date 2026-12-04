@@ -12,6 +12,15 @@
       const LS_PROFILES = "cdda_web_profiles";
       const LS_LAST = "cdda_web_last_profile";
 
+      /* The profile home is the one place per-player state lives: the game resolves
+         HOME + "/.cataclysm-dda/", and mods live under the same root. It was computed by hand in
+         five places with three different defaults, so a change to either the default name or the
+         directory layout had to be found five times. */
+      const PROFILE_DEFAULT = "web_user";
+      const SAVE_DIR = "/.cataclysm-dda";
+      function profileHome(profile) { return "/home/" + (profile || PROFILE_DEFAULT); }
+      function profileSaveRoot(profile) { return profileHome(profile) + SAVE_DIR; }
+
       function getProfiles() {
         try { return JSON.parse(localStorage.getItem(LS_PROFILES) || "[]"); }
         catch (e) { return []; }
@@ -53,7 +62,7 @@
         // CDDA 0.I can use either HOME/config or XDG_CONFIG_HOME depending on
         // its compile configuration, so both must refer to this profile.
         if (window.Module && Module.ENV) {
-          const home = "/home/" + profile;
+          const home = profileHome(profile);
           Module.ENV.HOME = home;
           Module.ENV.XDG_CONFIG_HOME = home + "/.config";
           Module.ENV.LANG = "ja";
@@ -332,9 +341,7 @@
               else if (FS.isFile(stat.mode)) zip.file(ezp, FS.readFile(efs, { encoding: "binary" }));
             }
           }
-          const saveRoot = window.CDDA_PROFILE
-            ? "/home/" + window.CDDA_PROFILE + "/.cataclysm-dda"
-            : "/home/web_user/.cataclysm-dda";
+          const saveRoot = profileSaveRoot(window.CDDA_PROFILE);
           recurse(saveRoot, "");
           saveAs(await zip.generateAsync({ type: "blob" }), "saves-" + (window.CDDA_PROFILE || "default") + ".zip");
         } catch (error) {
@@ -415,8 +422,7 @@
          scans that directory at startup, so newly installed mods appear
          in the world's mod list after one reload. */
       function modRoot() {
-        const profile = window.CDDA_PROFILE || "web_user";
-        return "/home/" + profile + "/.cataclysm-dda/mods";
+        return profileSaveRoot(window.CDDA_PROFILE) + "/mods";
       }
       function fsReady() {
         return booted && window.Module && Module.FS;
@@ -675,8 +681,8 @@
 
       var Module = {
         preRun: [function () {
-          const profile = window.CDDA_PROFILE || "web_user";
-          const home = "/home/" + profile;
+          const profile = window.CDDA_PROFILE || PROFILE_DEFAULT;
+          const home = profileHome(profile);
           // Emscripten's generated runtime keeps its actual getenv() state in
           // the live global ENV object; Module.ENV is not imported into it.
           // Set this during preRun, before CDDA initializes PATH_INFO and
@@ -705,7 +711,7 @@
         postRun: [],
         ENV: (function () {
           const env = {};
-          if (window.CDDA_PROFILE) env.HOME = "/home/" + window.CDDA_PROFILE;
+          if (window.CDDA_PROFILE) env.HOME = profileHome(window.CDDA_PROFILE);
           return env;
         })(),
         canvas: (function () {

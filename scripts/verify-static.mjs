@@ -739,6 +739,57 @@ function checkSelfDirResolution() {
   ok.push(`self-directory resolution is BASH_SOURCE-based (${scripts.length} scripts, ${declarations.size} declare SCRIPT_DIR)`);
 }
 
+function checkProfilePathSSOT() {
+  // The per-player save root is "/home/<profile>/.cataclysm-dda". It was hand-built in five
+  // places with three different defaults ("web_user", none, and a hardcoded "/home/web_user"),
+  // so changing the default name or the directory layout meant finding all five. Both are now
+  // declared once; this keeps a sixth copy from appearing.
+  const jsPath = path.join(root, 'shell/shell.js');
+  if (!fs.existsSync(jsPath)) return;
+  const js = fs.readFileSync(jsPath, 'utf8');
+  const lines = js.split(/\r?\n/);
+
+  const FLOOR = 4;
+  const helperUses = (js.match(/profile(?:Home|SaveRoot)\(/g) || []).length;
+  if (helperUses < FLOOR) {
+    errors.push(`profile path SSOT: only ${helperUses} uses of profileHome/profileSaveRoot (floor ${FLOOR})`);
+    return;
+  }
+
+  const offenders = [];
+  let inBlockComment = false;
+  lines.forEach((line, i) => {
+    // Track block comments across lines: a doc comment mentioning the path is not a re-derivation.
+    if (inBlockComment) { if (line.includes('*/')) inBlockComment = false; return; }
+    if (/^\s*\/\*/.test(line) && !line.includes('*/')) { inBlockComment = true; return; }
+    if (/^\s*(\/\/|\/\*|\*)/.test(line)) return;
+    // Only two places may hold these literals: the constant declarations, and profileHome's own
+    // definition, which owns the "/home/" prefix. profileSaveRoot is deliberately NOT exempt, so
+    // a literal reappearing there is still caught.
+    const isConstDecl = /const (?:PROFILE_DEFAULT|SAVE_DIR)\s*=/.test(line);
+    const isHomeDef = /function profileHome\s*\(/.test(line);
+    if (isConstDecl || isHomeDef) return;
+    // Any literal "/home/" outside the helper definition is a re-derived save root.
+    if (/["'`]\/home\//.test(line)) {
+      offenders.push(`shell.js:${i + 1} builds a home path by hand (use profileHome/profileSaveRoot)`);
+    }
+    // The default profile name must live in exactly one constant.
+    if (/"web_user"/.test(line)) {
+      offenders.push(`shell.js:${i + 1} hardcodes the default profile name (use PROFILE_DEFAULT)`);
+    }
+    // The save directory name must live in exactly one constant.
+    if (/["'`][^"'`]*\/\.cataclysm-dda/.test(line)) {
+      offenders.push(`shell.js:${i + 1} hardcodes the save directory name (use SAVE_DIR)`);
+    }
+  });
+
+  if (offenders.length) {
+    errors.push(`profile path SSOT violated: ${offenders.join('; ')}`);
+    return;
+  }
+  ok.push(`profile save path declared once (${helperUses} helper uses, no hand-built paths)`);
+}
+
 function checkPatchOverlapMap() {
   // PATCH_OWNERSHIP.md's shared-file table is what tells a maintainer whether a patch can be
   // reordered or merged. It is derivable from the patches, so it should not be trusted by hand:
@@ -889,6 +940,7 @@ checkWorkflowScriptPaths();
 checkShellStorageKeys();
 checkBridgeContract();
 checkSelfDirResolution();
+checkProfilePathSSOT();
 checkPatchOverlapMap();
 checkVerifyStaticInCi();
 checkPatchManifest();

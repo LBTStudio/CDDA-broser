@@ -52,6 +52,7 @@ boundary is violated; a row with no enforcement is documented knowledge only.
 | Patch apply order | `ci/apply-patches.sh` `PATCHES` | `checkPatchManifest` |
 | Patch responsibility / overlap / order invariants | `docs/architecture/PATCH_OWNERSHIP.md` | `checkPatchManifest` |
 | Configuration keys | `docs/architecture/CONFIG_OWNERSHIP.md` | `checkConfigOwnership` |
+| Per-player save path | `shell/shell.js` (`PROFILE_DEFAULT`, `SAVE_DIR`, `profileHome`, `profileSaveRoot`) | `checkProfilePathSSOT` |
 | Patch shared-file overlap | `docs/architecture/PATCH_OWNERSHIP.md` overlap table | `checkPatchOverlapMap` |
 | CI enforcement of the guards | `.github/workflows/build-and-release.yml` `plan` job | `checkVerifyStaticInCi` |
 | Shell script self-directory resolution | `ci/`, `scripts/`, `bench/` shell scripts (one `BASH_SOURCE[0]` form) | `checkSelfDirResolution` |
