@@ -74,10 +74,15 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `loader-yield` / `mod-finalize-yield` merged | **Done (Round 42)** | Both only touched `src/init.cpp`, sat consecutively in the manifest (positions 2–3), and shared one concern (init yielding). Merged into `init-yield` at position 2; proven by applying on a pristine 0.I tree — the final tree is byte-identical to the original two-patch sequence, and all later patches still apply. Compile re-validation via CI dispatch. |
 | `activity-perf` + `runtime-efficiency` merged | **No** | `runtime-efficiency` explicitly records that it supersedes F-20's unsafe throttle; keeping them separate preserves that history and lets the unsafe variant be diffed away. |
 | `monster-snapshot` / `item-snapshot` merged | **Done (Round 45)** | Consecutive positions, one concern (immutable snapshot sharing for creatures/items). Merged into `snapshot-sharing`; proven byte-identical final tree on a pristine 0.I checkout including the source-anchored steps, then CI re-validated. |
+| `world-yield` + `activity-and-ime` merged | **No** | Deliberate two-step layering: world-yield introduces commented yield markers in worldgen paths, activity-and-ime replaces them with the real macro and adds the IME scopes (documented order invariant). Merging (mechanically possible — interleaved json-cache/idbfs-debounce touch none of their shared files) would erase that introduction history and grow one patch to ~85 KB across 23 files for no complexity reduction. |
+| The four `sdltiles.cpp` patches merged | **No** | world-yield → activity-and-ime → input-queue → runtime-efficiency are separated responsibilities (worldgen yielding, IME scopes, ordered input queue, runtime efficiency) whose layering the invariants express; a ~133 KB combined patch recreates the coupling the order already provides. |
+| `mapbuffer-fixed-arrays` + `visible-creature-position-cache` merged | **No** | Consecutive by addition order only: map save-setup storage vs visibility filtering are different subsystems with different concerns. Adjacency is not commonality. |
+| `large-entity-churn` + `target-view-controls` merged | **No** | Performance churn reduction vs targeting-view UI restoration — unrelated concerns, consecutive by accident. |
+| `gear-guide` + `browser-runtime` merged | **No** | Clothing-advisor UI vs input-pacing runtime glue — unrelated concerns. |
 
-## Blocked work (needs build verification)
+## Consolidation method (build verification available via CI dispatch)
 
-Patch consolidation beyond the loader/mod-finalize merge needs the same treatment per group: prove the
+Any further consolidation needs the same treatment per group: prove the
 merged file produces a byte-identical final tree on a real 0.I checkout, then re-validate with a full
 CI build (emsdk 3.1.51/4.0.15). The four-patch `sdltiles.cpp` group is NOT a merge candidate: its
 members are separated responsibilities (world yield, IME scopes, input queue, runtime efficiency)
