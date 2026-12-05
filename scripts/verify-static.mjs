@@ -1096,9 +1096,11 @@ function checkShellInterfaces() {
       registry: ['cddaFilesystemReady', 'migrateJapaneseDefault', 'requestStorageProtection'],
     },
     'mod-installer.js': {
-      defined: ['fsReady', 'listInstalledMods', 'modRoot', 'removeDirRecursive', 'renderModList', 'requestPersist'],
-      public: ['fsReady'],
-      window: [],
+      // Encapsulated in an IIFE since round 51: contract is the CDDA_MODS registry.
+      defined: [],
+      public: [],
+      window: ['CDDA_MODS'],
+      registry: ['fsReady'],
     },
     'error-reporting.js': {
       defined: ['errorDetail', 'errorHint', 'errorOverlay', 'errorShown', 'showFatalError'],

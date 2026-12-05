@@ -235,7 +235,7 @@ window.CDDA_BOOT = (() => {
     }, 6000);
   }
   document.getElementById("export-saves").onclick = async () => {
-    if (!fsReady()) {
+    if (!CDDA_MODS.fsReady()) {
       noticeMessage("セーブ領域の復元が終わってからエクスポートしてください。 / Wait until the save filesystem has finished loading, then export.");
       return;
     }

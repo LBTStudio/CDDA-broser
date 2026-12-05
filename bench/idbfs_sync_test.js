@@ -359,7 +359,7 @@ const cases = [
     const bootJs = fs.readFileSync(path.join(__dirname, '../shell/boot.js'), 'utf8');
     const exportStart = bootJs.indexOf('document.getElementById("export-saves").onclick = async () =>');
     assert(exportStart >= 0);
-    assert(bootJs.slice(exportStart).includes('if (!fsReady())'),
+    assert(bootJs.slice(exportStart).includes('if (!CDDA_MODS.fsReady())'),
       'save export must be gated on the same filesystem readiness state');
   }],
 ];

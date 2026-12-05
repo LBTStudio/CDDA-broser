@@ -95,9 +95,11 @@ boot.js).
 
 ## mod-installer.js — MOD ZIP installation
 
-Public: `fsReady` (called by boot.js save export). Internal: `modRoot`,
-`listInstalledMods`, `removeDirRecursive`, `renderModList`, `requestPersist`.
-Assigns no `window.*`.
+Encapsulated since Round 51: the whole body runs inside an IIFE assigned to
+`window.CDDA_MODS`, returning only `fsReady` (called by boot.js save export).
+`modRoot`, `listInstalledMods`, `removeDirRecursive`, `renderModList` and
+`requestPersist` are file-private by construction. Window bridge:
+`CDDA_MODS` itself.
 
 ## error-reporting.js — fatal error overlay & global handlers
 

@@ -8,7 +8,7 @@ const RealJSZip = require(path.join(__dirname, '../shell/vendor/jszip-3.10.1.min
 const modInstallerJs = fsNode.readFileSync(path.join(__dirname, '../shell/mod-installer.js'), 'utf8');
 const start = modInstallerJs.indexOf('document.getElementById("mod-zip-input").addEventListener("change", async (ev) => {');
 assert(start >= 0, 'find actual MOD installer handler');
-const source = modInstallerJs.slice(start);
+const source = modInstallerJs.slice(start, modInstallerJs.indexOf('\n  return {', start));
 const readerStart = source.indexOf('async function readZipEntryBounded(entry, expansionState) {');
 const readerEnd = source.indexOf('// Count central-directory records before JSZip parses them into an object graph.', readerStart);
 assert(readerStart >= 0 && readerEnd > readerStart, 'find bounded streaming reader');

@@ -75,7 +75,7 @@ const context = {
   FS: fakeFs,
   JSZip: FakeZip,
   saveAs(blob, filename) { savedAs = { blob, filename }; },
-  fsReady: () => true,
+  CDDA_MODS: { fsReady: () => true },
   CDDA_ASSETS: { ensureUtilityLibrary: async () => {} },
   CDDA_BOOT: { noticeMessage(message) { notices.push(message); } },
   console: { warn() {}, error() {} },
