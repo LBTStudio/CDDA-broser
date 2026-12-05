@@ -103,7 +103,9 @@ Encapsulated since Round 51: the whole body runs inside an IIFE assigned to
 
 ## error-reporting.js — fatal error overlay & global handlers
 
-Public: `showFatalError` (called by shell.js and boot.js), `errorShown` (read
-by ime-bridge.js handlers and boot.js `noticeMessage`). Internal: the overlay
-element consts. Window bridge: `window.onerror`, `window.onbeforeunload`
-(handlers the browser runtime invokes).
+Encapsulated since Round 52: the whole body runs inside an IIFE assigned to
+`window.CDDA_ERRORS`, returning only `showFatalError` (called by shell.js and
+boot.js) and an `errorShown` accessor (read by ime-bridge.js handlers and
+boot.js). The overlay element consts are file-private by construction.
+Window bridge: `CDDA_ERRORS` itself plus `window.onerror` and
+`window.onbeforeunload` (handlers the browser runtime invokes).

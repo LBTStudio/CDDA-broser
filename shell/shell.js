@@ -44,7 +44,7 @@
         })(),
         canvas: (function () {
           canvas.addEventListener("webglcontextlost", function (e) {
-            showFatalError("WebGL context lost",
+            CDDA_ERRORS.showFatalError("WebGL context lost",
               "描画コンテキストが失われました。ページを再読み込みしてください。\nThe browser dropped the WebGL context (usually memory pressure). Reload the page.");
             e.preventDefault();
           }, false);

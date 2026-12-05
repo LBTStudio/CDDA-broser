@@ -45,10 +45,11 @@ function environment() {
   const proxy = target(), canvas = target(), other = target(), window = target();
   document = Object.assign(target(), { body: target(), getElementById: () => proxy });
   document.activeElement = canvas;
-  const context = vm.createContext({ document, window, canvas, errorShown: false,
+  const errorsState = { errorShown: false };
+  const context = vm.createContext({ document, window, canvas, CDDA_ERRORS: errorsState,
     setTimeout(fn) { timers.push(fn); } });
   vm.runInContext(code, context);
-  return { proxy, canvas, other, window, document, context,
+  return { proxy, canvas, other, window, document, context, errorsState,
     state: window.cddaImeState, flush() { while (timers.length) timers.shift()(); } };
 }
 
@@ -105,7 +106,7 @@ function checks() {
   document.activeElement = other;
   document.fire('mousedown'); e.flush(); set(1);
   assert.equal(document.activeElement, other); // real UI keeps focus
-  e.context.errorShown = true;
+  e.errorsState.errorShown = true;
   proxy.fire('compositionend', { data: 'エラー後' });
   assert.deepEqual(commits(), ['再入力']);
   console.log('PASS IME: composition/commit/cancel/paste, key isolation, closed-field leakage, refocus');
@@ -121,7 +122,7 @@ async function chromiumCheck() {
     const page = await browser.newPage();
     await page.setContent('<canvas id="canvas" tabindex="0"></canvas><input id="ime-proxy"><input id="other">');
     await page.addScriptTag({ content:
-      'const canvas=document.getElementById("canvas"); let errorShown=false;\n' + code });
+      'const canvas=document.getElementById("canvas");\nwindow.CDDA_ERRORS = { errorShown: false };\n' + code });
     await page.evaluate(() => window.CDDA_SET_TEXT_INPUT(1));
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Input.imeSetComposition', { text: 'にほん', selectionStart: 3, selectionEnd: 3 });

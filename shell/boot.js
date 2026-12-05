@@ -160,7 +160,7 @@ window.CDDA_BOOT = (() => {
                 receiveInstance(out.instance, out.module);
               } catch (e2) {
                 console.error(e, e2);
-                showFatalError("WebAssembly instantiation failed", String(e2));
+                CDDA_ERRORS.showFatalError("WebAssembly instantiation failed", String(e2));
               }
             } finally {
               wasmResp = null;
@@ -231,7 +231,7 @@ window.CDDA_BOOT = (() => {
     if (noticeTimer !== null) clearTimeout(noticeTimer);
     noticeTimer = setTimeout(() => {
       noticeTimer = null;
-      if (!errorShown) loadingMessage.style.display = "none";
+      if (!CDDA_ERRORS.errorShown) loadingMessage.style.display = "none";
     }, 6000);
   }
   document.getElementById("export-saves").onclick = async () => {

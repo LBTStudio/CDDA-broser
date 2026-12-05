@@ -331,7 +331,7 @@ function environment(options = {}) {
       return Promise.resolve(true);
     } } },
     Module: module,
-    showFatalError() { ++fatal; },
+    CDDA_ERRORS: { showFatalError() { ++fatal; }, errorShown: false },
     async loadScript(name) {
       if (name.endsWith('.data.js')) {
         if (module.getPreloadedPackage) {

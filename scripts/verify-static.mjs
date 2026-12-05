@@ -1103,9 +1103,11 @@ function checkShellInterfaces() {
       registry: ['fsReady'],
     },
     'error-reporting.js': {
-      defined: ['errorDetail', 'errorHint', 'errorOverlay', 'errorShown', 'showFatalError'],
-      public: ['errorShown', 'showFatalError'],
-      window: ['onbeforeunload', 'onerror'],
+      // Encapsulated in an IIFE since round 52: contract is the CDDA_ERRORS registry.
+      defined: [],
+      public: [],
+      window: ['CDDA_ERRORS', 'onbeforeunload', 'onerror'],
+      registry: ['errorShown', 'showFatalError'],
     },
   };
 

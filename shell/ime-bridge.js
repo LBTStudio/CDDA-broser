@@ -3,8 +3,8 @@
 // window.cddaImeState. Encapsulated since Round 50: the whole body runs in
 // an IIFE exposing no lexical names at all — the only surface is the window
 // bridge (cddaImeState drained by the runtime, CDDA_SET_TEXT_INPUT called by
-// it). It references the canvas/errorShown globals only inside handlers,
-// after every script has run.
+// it). It references the canvas global and CDDA_ERRORS.errorShown only
+// inside handlers, after every script has run.
 (() => {
   /* ---- Japanese (IME) input bridge ----
      Browser IMEs compose only into focused editable DOM elements; the
@@ -26,7 +26,7 @@
   let imeComposing = false;
 
   function imeRefocus() {
-    if (!imeWanted || errorShown) return;
+    if (!imeWanted || CDDA_ERRORS.errorShown) return;
     // Never steal focus from real UI (profile screen, dialogs).
     const a = document.activeElement;
     if (a && a !== document.body && a !== canvas && a !== imeProxy) return;
@@ -59,7 +59,7 @@
      so those keys never reach the game as game input.  keyCode 229 is
      the standard "IME is processing" marker. */
   function imeSwallowKey(e) {
-    if (imeWanted && !errorShown && e.target === imeProxy &&
+    if (imeWanted && !CDDA_ERRORS.errorShown && e.target === imeProxy &&
         (imeComposing || e.isComposing || e.keyCode === 229)) {
       e.stopImmediatePropagation();
     }
@@ -68,17 +68,17 @@
   window.addEventListener("keyup", imeSwallowKey, true);
 
   imeProxy.addEventListener("compositionstart", () => {
-    if (!imeWanted || errorShown) return;
+    if (!imeWanted || CDDA_ERRORS.errorShown) return;
     imeComposing = true;
     window.cddaImeState.preview = "";
   });
   imeProxy.addEventListener("compositionupdate", (e) => {
-    if (!imeWanted || errorShown) return;
+    if (!imeWanted || CDDA_ERRORS.errorShown) return;
     window.cddaImeState.preview = e.data || "";
   });
   imeProxy.addEventListener("compositionend", (e) => {
     imeComposing = false;
-    if (!imeWanted || errorShown) { imeProxy.value = ""; return; }
+    if (!imeWanted || CDDA_ERRORS.errorShown) { imeProxy.value = ""; return; }
     const text = e.data || "";
     if (text) window.cddaImeState.commits.push(text);
     window.cddaImeState.preview = "";
@@ -88,7 +88,7 @@
   // paste, or an IME that commits without composition events) is
   // forwarded as committed text as well.
   imeProxy.addEventListener("input", (e) => {
-    if (!imeWanted || errorShown) { imeProxy.value = ""; return; }
+    if (!imeWanted || CDDA_ERRORS.errorShown) { imeProxy.value = ""; return; }
     if (imeComposing || e.isComposing) return;
     const text = imeProxy.value;
     if (text) window.cddaImeState.commits.push(text);
