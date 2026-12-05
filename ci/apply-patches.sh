@@ -39,8 +39,7 @@ cdda_require_source Makefile src
 # を前提に行番号が決まっているため、【activity-and-ime の後】に当てる。
 PATCHES="
 mo-reader
-loader-yield
-mod-finalize-yield
+init-yield
 world-yield
 json-cache
 idbfs-debounce

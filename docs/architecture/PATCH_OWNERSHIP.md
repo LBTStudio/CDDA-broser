@@ -11,15 +11,14 @@ missing patch, or when the documented order invariants below are violated.
 | # | Patch | Size | Files touched | Creates files | Responsibility |
 |---:|---|---:|---:|---|---|
 | 1 | `mo-reader` | 4.9 KB | 3 | no | MMAP→MEMFS shim so .mo/zip reads work on Emscripten |
-| 2 | `loader-yield` | 2.3 KB | 1 | no | Yield during data loading to keep the UI alive |
-| 3 | `mod-finalize-yield` | 3.7 KB | 1 | no | Yield during mod finalize (long init step) |
-| 4 | `world-yield` | 17.4 KB | 7 | no | Yield in worldgen/mapgen/overmap paths |
-| 5 | `json-cache` | 8.3 KB | 3 | no | Immutable JSON cache root for repeated loads |
-| 6 | `idbfs-debounce` | 7.3 KB | 1 | no | Debounce IDBFS sync + pagehide flush |
-| 7 | `activity-and-ime` | 67.2 KB | 16 | yes | Web yield primitives + IME/text-input scopes (largest, creates files) |
-| 8 | `input-queue` | 20.1 KB | 1 | no | Ordered input queue so keystrokes are not dropped |
-| 9 | `activity-perf` | 22.9 KB | 3 | no | Chunked multi-turn activity progress |
-| 10 | `runtime-efficiency` | 29.0 KB | 8 | no | Safe runtime efficiency; supersedes unsafe F-20 throttle |
+| 2 | `init-yield` | 6.0 KB | 1 | no | Yield during data loading and mod finalize (long init steps); merged from loader-yield + mod-finalize-yield in Round 42 — final tree byte-identical to the two-patch sequence |
+| 3 | `world-yield` | 17.4 KB | 7 | no | Yield in worldgen/mapgen/overmap paths |
+| 4 | `json-cache` | 8.3 KB | 3 | no | Immutable JSON cache root for repeated loads |
+| 5 | `idbfs-debounce` | 7.3 KB | 1 | no | Debounce IDBFS sync + pagehide flush |
+| 6 | `activity-and-ime` | 67.2 KB | 16 | yes | Web yield primitives + IME/text-input scopes (largest, creates files) |
+| 7 | `input-queue` | 20.1 KB | 1 | no | Ordered input queue so keystrokes are not dropped |
+| 8 | `activity-perf` | 22.9 KB | 3 | no | Chunked multi-turn activity progress |
+| 9 | `runtime-efficiency` | 29.0 KB | 8 | no | Safe runtime efficiency; supersedes unsafe F-20 throttle |
 
 ## Order invariants (load-bearing, asserted by CI)
 
@@ -41,7 +40,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | File | Touching patches (apply order) |
 |---|---|
 | `src/sdltiles.cpp` | `world-yield` → `activity-and-ime` → `input-queue` → `runtime-efficiency` |
-| `src/init.cpp` | `loader-yield` → `mod-finalize-yield` → `activity-and-ime` |
+| `src/init.cpp` | `init-yield` → `activity-and-ime` |
 | `src/game.cpp` | `world-yield` → `activity-and-ime` → `runtime-efficiency` |
 | `src/do_turn.cpp` | `activity-and-ime` → `activity-perf` → `runtime-efficiency` |
 | `src/input_context.cpp` | `world-yield` → `activity-and-ime` |
@@ -57,11 +56,14 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | Candidate | Verdict | Reasoning |
 |---|---|---|
 | Any single patch folded into another | **No, blocked** | Patches are line-anchored against pristine upstream CDDA 0.I. Merging changes hunk offsets for every later patch and cannot be verified without a full emsdk build. The patch *order* already provides the coupling that a merge would add. |
-| `loader-yield` / `mod-finalize-yield` merged | **Candidate, blocked** | Both only touch `src/init.cpp` and share one concern (init yielding). Low semantic risk, but still offset-sensitive; needs build verification. |
+| `loader-yield` / `mod-finalize-yield` merged | **Done (Round 42)** | Both only touched `src/init.cpp`, sat consecutively in the manifest (positions 2–3), and shared one concern (init yielding). Merged into `init-yield` at position 2; proven by applying on a pristine 0.I tree — the final tree is byte-identical to the original two-patch sequence, and all later patches still apply. Compile re-validation via CI dispatch. |
 | `activity-perf` + `runtime-efficiency` merged | **No** | `runtime-efficiency` explicitly records that it supersedes F-20's unsafe throttle; keeping them separate preserves that history and lets the unsafe variant be diffed away. |
 
 ## Blocked work (needs build verification)
 
-Patch consolidation/reordering cannot be validated in this environment: it requires cloning upstream
-Cataclysm-DDA 0.I, applying patches with `git apply`, and compiling with emsdk 3.1.51/4.0.15. Until that
-build loop exists, this map plus the static invariants are the safe stopping point.
+Patch consolidation beyond the loader/mod-finalize merge needs the same treatment per group: prove the
+merged file produces a byte-identical final tree on a real 0.I checkout, then re-validate with a full
+CI build (emsdk 3.1.51/4.0.15). The four-patch `sdltiles.cpp` group is NOT a merge candidate: its
+members are separated responsibilities (world yield, IME scopes, input queue, runtime efficiency)
+whose layering is documented in the invariants above; merging them would recreate the coupling the
+order already expresses, at ~133 KB of review surface.
