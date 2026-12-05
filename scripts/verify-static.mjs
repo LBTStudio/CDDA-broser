@@ -1079,9 +1079,11 @@ function checkShellInterfaces() {
       window: [],
     },
     'boot.js': {
-      defined: ['boot', 'booted', 'loadScript', 'loadScriptDirect', 'noticeMessage', 'noticeTimer'],
-      public: ['boot', 'booted', 'noticeMessage'],
-      window: [],
+      // Encapsulated in an IIFE since round 48: contract is the CDDA_BOOT registry.
+      defined: [],
+      public: [],
+      window: ['CDDA_BOOT'],
+      registry: ['boot', 'booted', 'noticeMessage'],
     },
     'persistence.js': {
       defined: ['applyWebRenderer', 'cddaFilesystemReady', 'cddaFilesystemUnavailable', 'cddaStorageProtectionGranted', 'cddaSyncFailure', 'migrateJapaneseDefault', 'requestStorageProtection', 'saveWarning', 'updateSaveWarning'],

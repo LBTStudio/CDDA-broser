@@ -72,8 +72,7 @@ function scenario({
     profileScreen,
     loadingMessage,
     document: { createElement: () => element() },
-    boot: () => { boots++; },
-    noticeMessage: message => notices.push(message),
+    CDDA_BOOT: { boot: () => { boots++; }, noticeMessage: message => notices.push(message) },
     console: { warn() {} },
   };
   vm.runInNewContext('let booted = false;\n' + source, context);

@@ -1,6 +1,6 @@
 // Mod installer: drop a mod zip in, no rebuild needed. Loaded after shell.js;
-// it consumes profileSaveRoot, booted, settingsMenu and noticeMessage from
-// there, and the game FS via Module.FS once the game has booted.
+// it consumes profileSaveRoot, CDDA_BOOT.booted, settingsMenu and CDDA_BOOT.noticeMessage from
+// there, and the game FS via Module.FS once the game has CDDA_BOOT.booted.
 /* ---- Mod installer: drop a mod zip in, no rebuild needed ----
    Mods are unpacked into <profile HOME>/.cataclysm-dda/mods/<id>/,
    which is the game's standard user-mod search path
@@ -12,7 +12,7 @@ function modRoot() {
   return profileSaveRoot(window.CDDA_PROFILE) + "/mods";
 }
 function fsReady() {
-  return !!(booted && window.Module && Module.FS && cddaFilesystemReady);
+  return !!(CDDA_BOOT.booted && window.Module && Module.FS && cddaFilesystemReady);
 }
 function requestPersist() {
   if (typeof window.setFsNeedsSync === "function") window.setFsNeedsSync();
@@ -69,10 +69,10 @@ function renderModList() {
         removeDirRecursive(Module.FS, modRoot() + "/" + mod.dir);
         requestPersist();
         renderModList();
-        noticeMessage("MODを削除しました。反映には再読み込みが必要です。 / Mod removed. Reload to apply.");
+        CDDA_BOOT.noticeMessage("MODを削除しました。反映には再読み込みが必要です。 / Mod removed. Reload to apply.");
       } catch (error) {
         console.error("Mod removal failed:", error);
-        noticeMessage("削除に失敗しました: " + error + " / Removal failed.");
+        CDDA_BOOT.noticeMessage("削除に失敗しました: " + error + " / Removal failed.");
       }
     };
     row.appendChild(name);
@@ -83,7 +83,7 @@ function renderModList() {
 document.getElementById("manage-mods").onclick = () => {
   settingsMenu.style.display = "none";
   if (!fsReady()) {
-    noticeMessage("ゲーム起動後にお使いください。 / Start the game first.");
+    CDDA_BOOT.noticeMessage("ゲーム起動後にお使いください。 / Start the game first.");
     return;
   }
   renderModList();
@@ -92,14 +92,14 @@ document.getElementById("manage-mods").onclick = () => {
 document.getElementById("install-mod").onclick = async () => {
   settingsMenu.style.display = "none";
   if (!fsReady()) {
-    noticeMessage("ゲーム起動後にお使いください。 / Start the game first, then install mods.");
+    CDDA_BOOT.noticeMessage("ゲーム起動後にお使いください。 / Start the game first, then install mods.");
     return;
   }
   try {
     await CDDA_ASSETS.ensureUtilityLibrary("vendor/jszip-3.10.1.min.js", "JSZip");
     document.getElementById("mod-zip-input").click();
   } catch (error) {
-    noticeMessage("ZIP展開ライブラリを利用できません。オンラインで一度読み込むか、ブラウザ保存領域を確認してください。 / ZIP library unavailable; connect once to cache it or check browser storage.");
+    CDDA_BOOT.noticeMessage("ZIP展開ライブラリを利用できません。オンラインで一度読み込むか、ブラウザ保存領域を確認してください。 / ZIP library unavailable; connect once to cache it or check browser storage.");
   }
 };
 document.getElementById("mod-zip-input").addEventListener("change", async (ev) => {
@@ -299,15 +299,15 @@ document.getElementById("mod-zip-input").addEventListener("change", async (ev) =
   }
 
   if (!Number.isSafeInteger(file.size) || file.size <= 0 || file.size > MAX_MOD_ZIP_BYTES) {
-    noticeMessage("MOD ZIPが空か、圧縮サイズ上限128 MiBを超えています。 / ZIP is empty or exceeds the 128 MiB archive limit.");
+    CDDA_BOOT.noticeMessage("MOD ZIPが空か、圧縮サイズ上限128 MiBを超えています。 / ZIP is empty or exceeds the 128 MiB archive limit.");
     return;
   }
   try {
-    noticeMessage("MODを展開しています... / Unpacking mod...");
+    CDDA_BOOT.noticeMessage("MODを展開しています... / Unpacking mod...");
     const archiveBytes = await file.arrayBuffer();
     const entryPreflight = preflightZipEntryCount(archiveBytes, MAX_MOD_ZIP_ENTRIES);
     if (entryPreflight.tooMany) {
-      noticeMessage("MOD ZIPのエントリ数が上限20000件を超えています。 / ZIP entry count exceeds the 20000-entry limit.");
+      CDDA_BOOT.noticeMessage("MOD ZIPのエントリ数が上限20000件を超えています。 / ZIP entry count exceeds the 20000-entry limit.");
       return;
     }
     const zip = await JSZip.loadAsync(archiveBytes);
@@ -376,17 +376,17 @@ document.getElementById("mod-zip-input").addEventListener("change", async (ev) =
       }
     });
     if (resourceLimitFound) {
-      noticeMessage("MOD ZIPの展開上限を超えています（" + resourceLimitReason +
+      CDDA_BOOT.noticeMessage("MOD ZIPの展開上限を超えています（" + resourceLimitReason +
         "）。導入前に中止しました。 / ZIP resource limit exceeded (" +
         resourceLimitReason + "); no mods were installed.");
       return;
     }
     if (invalidPathFound) {
-      noticeMessage("ZIPに危険なパス、または重複する保存先があります。MODは導入していません。 / Unsafe or duplicate paths in ZIP; no mods were installed.");
+      CDDA_BOOT.noticeMessage("ZIPに危険なパス、または重複する保存先があります。MODは導入していません。 / Unsafe or duplicate paths in ZIP; no mods were installed.");
       return;
     }
     if (modDirs.length === 0) {
-      noticeMessage("modinfo.json が見つかりません。CDDA用MODのzipか確認してください。 / No modinfo.json found in this zip.");
+      CDDA_BOOT.noticeMessage("modinfo.json が見つかりません。CDDA用MODのzipか確認してください。 / No modinfo.json found in this zip.");
       return;
     }
     // Deepest-first so nested duplicates resolve to the closest mod dir.
@@ -400,7 +400,7 @@ document.getElementById("mod-zip-input").addEventListener("change", async (ev) =
       const sourceName = prefix ? prefix.split("/").pop() : file.name.replace(/\.zip$/i, "");
       const dirName = sourceName.replace(/[^A-Za-z0-9 ._-]/g, "_").trim() || "mod";
       if (dirName === "." || dirName === ".." || targetNames.has(dirName)) {
-        noticeMessage("MOD名が安全でないか、導入先が重複しています。ZIPを確認してください。 / Unsafe or duplicate MOD directory name; no mods were installed.");
+        CDDA_BOOT.noticeMessage("MOD名が安全でないか、導入先が重複しています。ZIPを確認してください。 / Unsafe or duplicate MOD directory name; no mods were installed.");
         return;
       }
       targetNames.add(dirName);
@@ -530,16 +530,16 @@ document.getElementById("mod-zip-input").addEventListener("change", async (ev) =
     }
     if (storageTouched) requestPersist();
     if (installed > 0 && errors.length === 0) {
-      noticeMessage("MODを導入しました: " + installedNames.join(", ") +
+      CDDA_BOOT.noticeMessage("MODを導入しました: " + installedNames.join(", ") +
         " — 再読み込み後、ワールド作成/編集画面のMOD一覧に表示されます。 / Installed. Reload, then enable it in the world's mod list.");
     } else if (installed > 0) {
-      noticeMessage("導入: " + installedNames.join(", ") + "。一部の処理で問題が発生しました: " +
+      CDDA_BOOT.noticeMessage("導入: " + installedNames.join(", ") + "。一部の処理で問題が発生しました: " +
         errors.join(" | ") + " / Some installation steps failed; see the console for details.");
     } else if (errors.length > 0) {
-      noticeMessage("MODの導入に失敗しました: " + errors.join(" | ") + " / Mod installation failed.");
+      CDDA_BOOT.noticeMessage("MODの導入に失敗しました: " + errors.join(" | ") + " / Mod installation failed.");
     }
   } catch (error) {
     console.error("Mod install failed:", error);
-    noticeMessage("MODの導入に失敗しました: " + error + " / Mod install failed.");
+    CDDA_BOOT.noticeMessage("MODの導入に失敗しました: " + error + " / Mod install failed.");
   }
 });

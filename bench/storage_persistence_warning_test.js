@@ -23,7 +23,7 @@ function environment(persist = () => Promise.resolve(true)) {
     rendererMode: { value: 'game' },
     migrateJapaneseDefault: () => false,
     applyWebRenderer: () => false,
-    noticeMessage(message) { notices.push(message); },
+    CDDA_BOOT: { noticeMessage(message) { notices.push(message); } },
     console: { warn() {}, error() {} },
   });
   vm.runInContext(source, context);

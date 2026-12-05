@@ -1,6 +1,6 @@
 // Player profiles: per-player save roots, the stored profile list and the
 // profile picker UI. Loaded first because shell.js's Module ENV initializer
-// calls profileHome() at load time; startGame() calls boot() (boot.js) later.
+// calls profileHome() at load time; startGame() calls CDDA_BOOT.boot() (CDDA_BOOT.boot.js) later.
 const profileScreen = document.getElementById("profile-screen");
 const profileInput = document.getElementById("profile-input");
 const profileStart = document.getElementById("profile-start");
@@ -62,7 +62,7 @@ const LS_LAST = "cdda_web_last_profile";
 
 /* The profile home is the one place per-player state lives: the game resolves
    HOME + "/.cataclysm-dda/", and mods live under the same root. Declared once
-   here; boot.js, mod-installer.js and shell.js consume the helpers. */
+   here; CDDA_BOOT.boot.js, mod-installer.js and shell.js consume the helpers. */
 const PROFILE_DEFAULT = "web_user";
 const SAVE_DIR = "/.cataclysm-dda";
 function profileHome(profile) { return "/home/" + (profile || PROFILE_DEFAULT); }
@@ -181,15 +181,15 @@ function acquireProfileTabLock(profile) {
 
 async function startGame(profile) {
   // Every caller, including saved-profile chips, must pass a canonical ID.
-  if (!profile || sanitize(profile) !== profile || profileLaunchPending || booted) return;
+  if (!profile || sanitize(profile) !== profile || profileLaunchPending || CDDA_BOOT.booted) return;
   profileLaunchPending = true;
   const lockResult = await acquireProfileTabLock(profile);
   if (lockResult !== true) {
     profileLaunchPending = false;
     if (lockResult === false) {
-      noticeMessage("このプロフィールは別のタブで起動中です。保存データの競合を防ぐため起動しません。 / This profile is already open in another tab; close it or choose another profile.");
+      CDDA_BOOT.noticeMessage("このプロフィールは別のタブで起動中です。保存データの競合を防ぐため起動しません。 / This profile is already open in another tab; close it or choose another profile.");
     } else {
-      noticeMessage("このブラウザではセーブの二重起動を安全に防止できません。最新のChrome/Edgeで開いてください。 / Exclusive save locks are unavailable. Open the game in a current Chrome/Edge browser.");
+      CDDA_BOOT.noticeMessage("このブラウザではセーブの二重起動を安全に防止できません。最新のChrome/Edgeで開いてください。 / Exclusive save locks are unavailable. Open the game in a current Chrome/Edge browser.");
     }
     return;
   }
@@ -209,13 +209,13 @@ async function startGame(profile) {
   }
   profileScreen.style.display = "none";
   loadingMessage.style.display = "block";
-  boot();
+  CDDA_BOOT.boot();
 }
 profileStart.onclick = async () => {
   const p = sanitize(profileInput.value);
   if (!p) {
     profileInput.placeholder = "1–24 ASCII letters, numbers, _ or -";
-    noticeMessage("プロフィール名は1～24文字の英数字・_・-のみ使用できます。記号を削除して別プロフィールへ割り当てることはしません。 / Use 1–24 ASCII letters, numbers, _ or -. Spaces/symbols are rejected to prevent save-profile collisions.");
+    CDDA_BOOT.noticeMessage("プロフィール名は1～24文字の英数字・_・-のみ使用できます。記号を削除して別プロフィールへ割り当てることはしません。 / Use 1–24 ASCII letters, numbers, _ or -. Spaces/symbols are rejected to prevent save-profile collisions.");
     return;
   }
   await startGame(p);

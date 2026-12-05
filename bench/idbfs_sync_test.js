@@ -332,7 +332,7 @@ const cases = [
         migrateJapaneseDefault: () => false,
         applyWebRenderer: () => false,
         document: { getElementById: () => warning },
-        console: { warn() {}, error() {} }, noticeMessage() {},
+        console: { warn() {}, error() {} }, CDDA_BOOT: { booted: true, noticeMessage() {} },
       };
       vm.runInNewContext(mountedSource, context);
       return context;

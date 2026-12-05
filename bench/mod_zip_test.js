@@ -212,7 +212,7 @@ function makeScenario({ entries, fileName = 'bundle.zip', fileSize = 1024,
     fsReady: () => true,
     modRoot: () => mods,
     requestPersist: () => { persistCalls++; },
-    noticeMessage: message => notices.push(message),
+    CDDA_BOOT: { noticeMessage: message => notices.push(message) },
     removeDirRecursive(fs, target) {
       for (const name of fs.readdir(target)) {
         if (name === '.' || name === '..') continue;

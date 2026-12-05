@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const bootJs = fsNode.readFileSync(path.join(__dirname, '../shell/boot.js'), 'utf8');
 const start = bootJs.indexOf('document.getElementById("export-saves").onclick = async () => {');
 assert(start >= 0, 'find the actual save export handler');
-const source = bootJs.slice(start);
+const source = bootJs.slice(start, bootJs.indexOf('\n  return {', start));
 const profileJs = fsNode.readFileSync(path.join(__dirname, '../shell/profile.js'), 'utf8');
 const profileHelpers = profileJs.slice(
   profileJs.indexOf('const PROFILE_DEFAULT ='),
@@ -77,7 +77,7 @@ const context = {
   saveAs(blob, filename) { savedAs = { blob, filename }; },
   fsReady: () => true,
   CDDA_ASSETS: { ensureUtilityLibrary: async () => {} },
-  noticeMessage(message) { notices.push(message); },
+  CDDA_BOOT: { noticeMessage(message) { notices.push(message); } },
   console: { warn() {}, error() {} },
 };
 vm.runInNewContext(profileHelpers + '\n' + source, context);

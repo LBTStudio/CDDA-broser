@@ -72,10 +72,11 @@ the contract with the generated runtime, not window assignments).
 
 ## boot.js — boot orchestration, settings, notices, save export
 
-Public: `boot` (called by profile.js `startGame`), `booted` (read by
-mod-installer.js `fsReady`), `noticeMessage` (called by persistence.js and
-mod-installer.js). Internal: `loadScript`, `loadScriptDirect`, `noticeTimer`.
-Assigns no `window.*`.
+Encapsulated since Round 48: the whole body runs inside an IIFE assigned to
+`window.CDDA_BOOT`, returning only `boot`, `noticeMessage`, and a `booted`
+accessor (get/set over the internal flag). `loadScript`, `loadScriptDirect`
+and `noticeTimer` are file-private by construction. Window bridge:
+`CDDA_BOOT` itself.
 
 ## persistence.js — post-mount migration & save-warning state machine
 
