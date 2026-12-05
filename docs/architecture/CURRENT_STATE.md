@@ -104,8 +104,9 @@ workflow, because a standalone entrypoint cannot read workflow YAML; its upstrea
 
 ## 5. Verification Baseline
 
-- `node scripts/verify-static.mjs` — 59 static checks, the repo-local gate. Each check has a recorded
-  negative test proving it fails closed.
+- `node scripts/verify-static.mjs` — the repo-local gate (see its PASS line for the live check count).
+  Each guard was proven fail-closed by a recorded injected-violation test in its round entry in
+  `docs/progress/STATUS.md`; those injections are not kept as a runnable harness (T33).
 - `bash bench/run-tests.sh` — aggregate entrypoint for the suites that need no CDDA source or emcc. Prints
   `SKIP` with a reason for everything it could not run, so "not run" never reads as "passed".
 - `node bench/idbfs_sync_test.js` and `bench/*_test.py` — require a patched CDDA source tree; `run-tests.sh`
