@@ -2,6 +2,12 @@
 # Stage the assembled build directory as a GitHub Pages site and validate required files.
 set -euo pipefail
 
+# Asset names are declared in ci/make-args.sh. Resolve this script's own
+# directory with BASH_SOURCE, not "$0": "$0" is the caller's path when sourced.
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+# shellcheck source=./make-args.sh
+. "$SCRIPT_DIR/make-args.sh"
+
 BUILD_DIR="${1:-build}"
 SITE_DIR="${2:-site}"
 SHELL_INDEX="${3:-../shell/index.html}"
@@ -39,7 +45,7 @@ rm -rf "$SITE_DIR"
 mkdir -p "$SITE_DIR"
 cp -a "$BUILD_DIR/." "$SITE_DIR/"
 
-for f in index.html cataclysm-tiles.js cataclysm-tiles.wasm cataclysm-tiles.data cataclysm-tiles.data.js Terminus.ttf favicon.ico; do
+for f in index.html "$CDDA_TARGET_JS" "$CDDA_TARGET_WASM" "$CDDA_TARGET_DATA" "$CDDA_TARGET_DATA_JS" Terminus.ttf favicon.ico; do
   test -s "$SITE_DIR/$f"
 done
 # shell.css/shell.js are optional during transition but must be present when index references them.

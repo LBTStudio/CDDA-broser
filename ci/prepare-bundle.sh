@@ -71,8 +71,8 @@ check_input() {
     fi
 }
 
-check_input cataclysm-tiles.data     "data ジョブ / prepare-data.sh"
-check_input cataclysm-tiles.data.js  "data ジョブ / prepare-data.sh"
+check_input "$CDDA_TARGET_DATA"    "data ジョブ / prepare-data.sh"
+check_input "$CDDA_TARGET_DATA_JS" "data ジョブ / prepare-data.sh"
 check_input "$CDDA_TARGET_JS"        "link ジョブ / link.sh"
 check_input "$CDDA_TARGET_WASM"      "link ジョブ / link.sh"
 check_input build-data/web/index.html "CDDA ソース"
@@ -98,8 +98,8 @@ rm -rf build
 mkdir -p build
 
 cp build-data/web/index.html build/
-cp cataclysm-tiles.data     build/
-cp cataclysm-tiles.data.js  build/
+cp "$CDDA_TARGET_DATA"     build/
+cp "$CDDA_TARGET_DATA_JS"  build/
 cp "$CDDA_TARGET_JS"        build/
 cp "$CDDA_TARGET_WASM"      build/
 cp data/font/Terminus.ttf   build/
@@ -115,10 +115,10 @@ echo "[BUNDLE] === 手順 3/3: 成果物の検証 ==="
 # ブラウザで真っ白な画面になり、原因が分かりにくい。
 for f in \
     build/index.html \
-    build/cataclysm-tiles.data \
-    build/cataclysm-tiles.data.js \
-    build/cataclysm-tiles.js \
-    build/cataclysm-tiles.wasm \
+    build/$CDDA_TARGET_DATA \
+    build/$CDDA_TARGET_DATA_JS \
+    build/$CDDA_TARGET_JS \
+    build/$CDDA_TARGET_WASM \
     build/Terminus.ttf \
     build/favicon.ico
 do
@@ -133,8 +133,8 @@ done
 # ブラウザは .data を丸ごと展開して仮想ファイルシステムに
 # 載せ、.wasm もコンパイル済みコードとしてメモリに持つ。
 # したがってこの 2 つの合計は、そのままメモリ消費の下限になる。
-data_mib=$(( $( wc -c < build/cataclysm-tiles.data ) / 1048576 ))
-wasm_mib=$(( $( wc -c < build/cataclysm-tiles.wasm ) / 1048576 ))
+data_mib=$(( $( wc -c < "build/$CDDA_TARGET_DATA" ) / 1048576 ))
+wasm_mib=$(( $( wc -c < "build/$CDDA_TARGET_WASM" ) / 1048576 ))
 total_mib="$(( data_mib + wasm_mib ))"
 
 echo "=================================================================="

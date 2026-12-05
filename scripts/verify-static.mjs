@@ -791,11 +791,13 @@ function checkProfilePathSSOT() {
 }
 
 function checkAssetNameSSOT() {
-  // The Emscripten output base name ("cataclysm-tiles") is declared by the build in
-  // ci/make-args.sh (CDDA_TARGET_JS/CDDA_TARGET_WASM) and mirrored by the runtime in
-  // shell.js. The runtime side was a bare literal at eight call sites, so renaming the
-  // target meant hunting them all — and a rename on only one side ships a page that
-  // fetches files the build never produced. Declared once here, equality enforced.
+  // The Emscripten output base name is declared by the build in ci/make-args.sh
+  // (CDDA_TARGET_JS/_WASM/_DATA/_DATA_JS) and mirrored by the runtime in shell.js.
+  // Both sides were bare literals at many call sites, so renaming the target meant
+  // hunting them all — and a rename on only one side ships a page that fetches files
+  // the build never produced. Declared once per side, equality enforced; the staging
+  // consumers (prepare-data/prepare-bundle/stage-site) must use the declarations, and
+  // every asset token in the workflow must be one of the four derived names.
   const jsPath = path.join(root, 'shell/shell.js');
   const mkPath = path.join(root, 'ci/make-args.sh');
   if (!fs.existsSync(jsPath) || !fs.existsSync(mkPath)) return;
@@ -836,15 +838,58 @@ function checkAssetNameSSOT() {
     return;
   }
 
-  const targetWasm = mk.match(/CDDA_TARGET_WASM="([^"]+)"/);
-  const targetJs = mk.match(/CDDA_TARGET_JS="([^"]+)"/);
-  if (!targetWasm || !targetJs) {
-    errors.push('asset base name: ci/make-args.sh must declare CDDA_TARGET_JS and CDDA_TARGET_WASM');
+  const expected = {
+    CDDA_TARGET_JS: base + '.js',
+    CDDA_TARGET_WASM: base + '.wasm',
+    CDDA_TARGET_DATA: base + '.data',
+    CDDA_TARGET_DATA_JS: base + '.data.js',
+  };
+  for (const name of Object.keys(expected)) {
+    const m = mk.match(new RegExp(name + '="([^"]+)"'));
+    if (!m) {
+      errors.push(`asset base name: ci/make-args.sh must declare ${name}`);
+      return;
+    }
+    if (m[1] !== expected[name]) {
+      errors.push(`asset base name: ci/make-args.sh ${name} "${m[1]}" disagrees with shell.js ASSET_BASE "${base}" (expected "${expected[name]}")`);
+      return;
+    }
+  }
+
+  // The staging consumers must consume the declarations, not re-literal the names.
+  const consumerOffenders = [];
+  for (const rel of ['ci/prepare-data.sh', 'ci/prepare-bundle.sh', 'ci/stage-site.sh']) {
+    const cp = path.join(root, rel);
+    if (!fs.existsSync(cp)) continue;
+    fs.readFileSync(cp, 'utf8').split(/\r?\n/).forEach((line, i) => {
+      if (/^\s*#/.test(line)) return;
+      if (line.includes(base)) {
+        consumerOffenders.push(`${rel}:${i + 1} hardcodes the asset base name (use the make-args declarations)`);
+      }
+    });
+  }
+  if (consumerOffenders.length) {
+    errors.push(`asset base name violated: ${consumerOffenders.join('; ')}`);
     return;
   }
-  if (base + '.wasm' !== targetWasm[1] || base + '.js' !== targetJs[1]) {
-    errors.push(`asset base name: shell.js ASSET_BASE "${base}" disagrees with ci/make-args.sh (CDDA_TARGET_JS "${targetJs[1]}", CDDA_TARGET_WASM "${targetWasm[1]}")`);
-    return;
+
+  // The workflow names build outputs in artifact paths; every such token must be one
+  // of the four derived names, so a typo or rename there cannot silently drift.
+  const wfPath = path.join(root, '.github/workflows/build-and-release.yml');
+  if (fs.existsSync(wfPath)) {
+    const wf = fs.readFileSync(wfPath, 'utf8');
+    const baseRe = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const tokens = wf.match(new RegExp(baseRe + '[^\\s"\']*', 'g')) || [];
+    if (tokens.length < 4) {
+      errors.push(`asset base name: only ${tokens.length} asset tokens in the workflow (floor 4)`);
+      return;
+    }
+    const derived = new Set(Object.values(expected));
+    const stray = [...new Set(tokens.filter(t => !derived.has(t)))];
+    if (stray.length) {
+      errors.push(`asset base name: workflow names unknown assets: ${stray.join(', ')}`);
+      return;
+    }
   }
   ok.push(`asset base name declared once per side and in agreement ("${base}")`);
 }

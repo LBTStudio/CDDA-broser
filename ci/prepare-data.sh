@@ -52,6 +52,9 @@ WRAPPER_ROOT="${1:-..}"
 . "$SCRIPT_DIR/require-cdda-source.sh"
 cdda_require_source Makefile data
 
+# shellcheck source=./make-args.sh
+. "$SCRIPT_DIR/make-args.sh"
+
 if [ -z "${EMSDK:-}" ]; then
     echo "ERROR: EMSDK が設定されていません。emsdk_env.sh を source してください。" >&2
     exit 1
@@ -173,17 +176,14 @@ echo "[DATA] この工程は単一プロセスで、数分かかります。"
 # 生成物の実在（0% → 100%）しか取れないが、
 # 止まって見えるときにメモリ状況を出し続けることで
 # ハングと「正常に重い」の切り分けができる。
-cat > /tmp/data-targets.txt <<'EOF'
-cataclysm-tiles.data
-cataclysm-tiles.data.js
-EOF
+printf '%s\n%s\n' "$CDDA_TARGET_DATA" "$CDDA_TARGET_DATA_JS" > /tmp/data-targets.txt
 
 progress_monitor_start /tmp/data-targets.txt 2 "data pack (単一プロセス)" 30
 trap progress_monitor_stop EXIT
 
 pack_started_at="$( date +%s )"
-"$FILE_PACKAGER" cataclysm-tiles.data \
-    --js-output=cataclysm-tiles.data.js \
+"$FILE_PACKAGER" "$CDDA_TARGET_DATA" \
+    --js-output="$CDDA_TARGET_DATA_JS" \
     --no-node \
     --preload "$BUNDLE_DIR@/" \
     --lz4
@@ -192,15 +192,15 @@ pack_elapsed=$(( $( date +%s ) - pack_started_at ))
 progress_monitor_stop
 trap - EXIT
 
-for f in cataclysm-tiles.data cataclysm-tiles.data.js; do
+for f in "$CDDA_TARGET_DATA" "$CDDA_TARGET_DATA_JS"; do
     if [ ! -s "$f" ]; then
         echo "ERROR: 生成されていません: $f" >&2
         exit 1
     fi
 done
 
-data_size="$( du -h cataclysm-tiles.data | cut -f1 )"
-data_bytes="$( wc -c < cataclysm-tiles.data )"
+data_size="$( du -h "$CDDA_TARGET_DATA" | cut -f1 )"
+data_bytes="$( wc -c < "$CDDA_TARGET_DATA" )"
 data_mib=$(( data_bytes / 1048576 ))
 total_elapsed=$(( $( date +%s ) - started_at ))
 

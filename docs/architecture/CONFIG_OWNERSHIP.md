@@ -18,8 +18,10 @@ owner — the map cannot silently rot.
 | `CDDA_LINK_OPT` | `.github/workflows/build-and-release.yml` | workflow input | `ci/tune-makefile.sh`, `ci/link.sh`, `ci/link-fingerprint.sh`, `scripts/build-local.sh` |
 | `CDDA_MAKE_ARGS` | `ci/make-args.sh` | make argument array | `ci/build-shard.sh`, `ci/link.sh`, `ci/shard-plan.sh`, `ci/link-fingerprint.sh`, `ci/prepare-bundle.sh`, `scripts/build-local.sh` |
 | `CDDA_MAKE_JOBS` | `ci/make-args.sh` | make parallelism | `ci/build-shard.sh`, `ci/link.sh` |
-| `CDDA_TARGET_JS` | `ci/make-args.sh` | artifact name | `ci/link.sh`, `ci/prepare-bundle.sh`, `scripts/build-local.sh` |
-| `CDDA_TARGET_WASM` | `ci/make-args.sh` | artifact name | `ci/link.sh`, `ci/prepare-bundle.sh` |
+| `CDDA_TARGET_JS` | `ci/make-args.sh` | artifact name | `ci/link.sh`, `ci/prepare-bundle.sh`, `ci/stage-site.sh`, `scripts/build-local.sh` |
+| `CDDA_TARGET_WASM` | `ci/make-args.sh` | artifact name | `ci/link.sh`, `ci/prepare-bundle.sh`, `ci/stage-site.sh` |
+| `CDDA_TARGET_DATA` | `ci/make-args.sh` | artifact name | `ci/prepare-data.sh`, `ci/prepare-bundle.sh`, `ci/stage-site.sh` |
+| `CDDA_TARGET_DATA_JS` | `ci/make-args.sh` | artifact name | `ci/prepare-data.sh`, `ci/prepare-bundle.sh`, `ci/stage-site.sh` |
 | `CDDA_OBJ_DIR` | `ci/make-args.sh` | object output dir | `ci/build-shard.sh`, `ci/link.sh` |
 | `CDDA_BINARYEN_VERSION` | `ci/setup-binaryen.sh` | pinned toolchain version | `ci/link-fingerprint.sh` (cache key) |
 | `CDDA_BINARYEN` | `ci/setup-binaryen.sh` | binaryen archive URL | `ci/setup-binaryen.sh` |
