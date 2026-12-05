@@ -23,20 +23,24 @@ fi
 
 SHELL_DIR="$(cd "$(dirname "$SHELL_INDEX")" && pwd)"
 cp "$SHELL_INDEX" "$BUILD_DIR/index.html"
-for asset in shell.css shell.js; do
+for asset in shell.css shell.js asset-cache.js; do
   if [ -f "$SHELL_DIR/$asset" ]; then
     cp "$SHELL_DIR/$asset" "$BUILD_DIR/$asset"
   fi
 done
-# shell.js is the only place shell code lives since the css/js split, so require it outright.
-# The old fallback that grepped index.html is unreachable (shell.js is tracked and always copied)
-# and would fail if reached, because index.html holds no shell code.
+# shell.js/asset-cache.js are the only places shell code lives since the split, so require
+# them outright. The old fallback that grepped index.html is unreachable (both files are
+# tracked and always copied) and would fail if reached, because index.html holds no shell code.
 if [ ! -s "$BUILD_DIR/shell.js" ]; then
   echo "ERROR: shell.js missing from the staged bundle: $BUILD_DIR/shell.js" >&2
   exit 1
 fi
+if [ ! -s "$BUILD_DIR/asset-cache.js" ]; then
+  echo "ERROR: asset-cache.js missing from the staged bundle: $BUILD_DIR/asset-cache.js" >&2
+  exit 1
+fi
 # Guard: required shell hooks remain present in staged bundle.
-grep -q "showLoadProgress" "$BUILD_DIR/shell.js"
+grep -q "showLoadProgress" "$BUILD_DIR/asset-cache.js"
 grep -q "compositionstart" "$BUILD_DIR/shell.js"
 grep -q "compositionupdate" "$BUILD_DIR/shell.js"
 echo "独自 index.html への差し替えを確認しました"

@@ -4,23 +4,25 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-// shell.js is the single script source since the round-9 split; index.html no longer carries the
-// loader, so there is no second place to read it from.
+// The loader lives in shell/asset-cache.js (loaded before shell.js); boot() stayed in
+// shell.js. The test evaluates both regions together in load order, anchored on markers
+// so a missing region fails loudly instead of slicing from -1.
+const assetCacheJs = fs.readFileSync(path.join(__dirname, '../shell/asset-cache.js'), 'utf8');
 const shellJs = fs.readFileSync(path.join(__dirname, '../shell/shell.js'), 'utf8');
-// The loader test evaluates a contiguous region of shell.js, so it must anchor on the first
-// declaration of the asset-cache block. Anchor on whichever constant comes first and fail with a
-// clear message if the region can no longer be located, rather than slicing from -1.
-const startMarker = ['      const ASSET_CACHE_PREFIX =', '      const ASSET_CACHE =']
-  .map(m => shellJs.indexOf(m))
+const startMarker = ['const ASSET_CACHE_PREFIX =', 'const ASSET_CACHE =']
+  .map(m => assetCacheJs.indexOf(m))
   .filter(i => i !== -1)
   .sort((a, b) => a - b)[0];
 const start = startMarker;
-const endMarker = shellJs.indexOf('      window.addEventListener("menuready"');
-const end = endMarker !== -1 ? endMarker : shellJs.indexOf('      /* ---- Mod installer:', start);
-assert(start !== undefined && start >= 0, 'asset_loader_test: could not locate the ASSET_CACHE block in shell/shell.js');
-assert(end > start, 'asset_loader_test: could not locate the end of the ASSET_CACHE block in shell/shell.js');
-const code = shellJs.slice(start, end);
+const cacheCode = assetCacheJs.slice(start);
+const bootStart = shellJs.indexOf('async function boot()');
+const bootEndMarker = shellJs.indexOf('window.addEventListener("menuready"');
+const bootEnd = bootEndMarker !== -1 ? bootEndMarker : shellJs.indexOf('/* ---- Mod installer:', bootStart);
+assert(start !== undefined && start >= 0, 'asset_loader_test: could not locate the ASSET_CACHE block in shell/asset-cache.js');
+assert(bootStart >= 0 && bootEnd > bootStart, 'asset_loader_test: could not locate the boot() block in shell/shell.js');
+const code = cacheCode + '\n' + shellJs.slice(bootStart, bootEnd);
 assert(code.includes('async function instantiateCachedWasm'));
+assert(code.includes('async function boot()'));
 const wasmBytes = Uint8Array.from([0, 97, 115, 109, 1, 0, 0, 0]);
 const dataBytes = Uint8Array.from([10, 20, 30, 40]);
 

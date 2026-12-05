@@ -97,7 +97,7 @@ function checkWorkflowManualSync() {
 }
 
 function checkDistSync() {
-  const files = ['index.html', 'favicon.ico', 'Terminus.ttf', 'shell.css', 'shell.js'];
+  const files = ['index.html', 'favicon.ico', 'Terminus.ttf', 'shell.css', 'shell.js', 'asset-cache.js'];
   for (const f of files) {
     const src = path.join(root, 'shell', f);
     const dst = path.join(root, 'dist', f);
@@ -127,9 +127,10 @@ function checkShellContract() {
   const idx = path.join(root, 'shell/index.html');
   const css = path.join(root, 'shell/shell.css');
   const js = path.join(root, 'shell/shell.js');
-  for (const f of [idx, css, js]) if (!fs.existsSync(f)) { errors.push(`missing shell asset: ${path.relative(root, f)}`); return; }
+  const assetCache = path.join(root, 'shell/asset-cache.js');
+  for (const f of [idx, css, js, assetCache]) if (!fs.existsSync(f)) { errors.push(`missing shell asset: ${path.relative(root, f)}`); return; }
   const html = fs.readFileSync(idx, 'utf8');
-  for (const ref of ['href="shell.css"', 'src="shell.js"']) {
+  for (const ref of ['href="shell.css"', 'src="shell.js"', 'src="asset-cache.js"']) {
     if (!html.includes(ref)) errors.push(`shell/index.html missing ${ref}`);
     else ok.push(`shell index references ${ref}`);
   }
@@ -155,13 +156,13 @@ function checkShellContract() {
   // The shell has no bundler, no types and no module system: a renamed element id is a
   // silent null deref, and a class renamed on one side is a silent style loss. The
   // identifiers in the three files are one contract, so assert it here.
-  const jsText = fs.readFileSync(js, 'utf8');
+  const jsText = fs.readFileSync(js, 'utf8') + '\n' + fs.readFileSync(assetCache, 'utf8');
   const cssText = fs.readFileSync(css, 'utf8');
   const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]));
   const wanted = [...new Set([...jsText.matchAll(/getElementById\(\s*"([^"]+)"\s*\)/g)].map(m => m[1]))];
   const missing = wanted.filter(id => !ids.has(id));
   if (missing.length) {
-    errors.push(`shell.js dereferences ids absent from shell/index.html: ${missing.join(', ')} (null deref at boot)`);
+    errors.push(`shell scripts dereference ids absent from shell/index.html: ${missing.join(', ')} (null deref at boot)`);
   }
 
   // A CSS id selector that matches nothing is a dead rule; colour literals are not ids.
@@ -176,7 +177,7 @@ function checkShellContract() {
   const cssClasses = new Set([...cssText.matchAll(/\.([A-Za-z][A-Za-z0-9_-]*)/g)].map(m => m[1]));
   const orphanClasses = [...jsClasses].filter(c => !cssClasses.has(c));
   if (orphanClasses.length) {
-    errors.push(`shell.js applies classes shell.css does not style: ${orphanClasses.map(c => '.' + c).join(', ')}`);
+    errors.push(`shell scripts apply classes shell.css does not style: ${orphanClasses.map(c => '.' + c).join(', ')}`);
   }
 
   if (!errors.length) {
@@ -185,14 +186,18 @@ function checkShellContract() {
 }
 
 function checkShellStorageKeys() {
+  // The cache-name constants live in asset-cache.js since the split; the literal ban
+  // scans both shell scripts so neither can reintroduce a hand-copied cache name.
+  const cachePath = path.join(root, 'shell/asset-cache.js');
   const jsPath = path.join(root, 'shell/shell.js');
-  if (!fs.existsSync(jsPath)) return;
-  const js = fs.readFileSync(jsPath, 'utf8');
+  if (!fs.existsSync(cachePath)) return;
+  const cacheJs = fs.readFileSync(cachePath, 'utf8');
+  const js = fs.existsSync(jsPath) ? fs.readFileSync(jsPath, 'utf8') : '';
 
   // Cache Storage names are versioned user-visible state: bump one and the cleanup path must still
   // find the old bucket. That only holds if the prefix is one constant, not a hand-copied literal.
   const declared = new Map();
-  for (const m of js.matchAll(/const (ASSET_CACHE\w*)\s*=\s*([^;]+);/g)) {
+  for (const m of cacheJs.matchAll(/const (ASSET_CACHE\w*)\s*=\s*([^;]+);/g)) {
     declared.set(m[1], m[2].trim());
   }
   if (!declared.has('ASSET_CACHE')) return;
@@ -214,7 +219,7 @@ function checkShellStorageKeys() {
   };
   const assetCache = resolve(declared.get('ASSET_CACHE'));
   if (!assetCache) {
-    errors.push('shell/shell.js: ASSET_CACHE is not a resolvable string constant');
+    errors.push('shell/asset-cache.js: ASSET_CACHE is not a resolvable string constant');
     return;
   }
 
@@ -222,24 +227,27 @@ function checkShellStorageKeys() {
   // hand-copied literal: that is the precise bug class (an inline "cdda-assets-" that silently
   // stops matching when ASSET_CACHE_PREFIX is renamed).
   const offenders = new Set();
-  const lines = js.split(/\r?\n/);
-  let inBlockComment = false;
-  for (const line of lines) {
-    if (inBlockComment) {
-      if (line.includes('*/')) inBlockComment = false;
-      continue;
+  const scanForCacheLiterals = (text) => {
+    let inBlockComment = false;
+    for (const line of text.split(/\r?\n/)) {
+      if (inBlockComment) {
+        if (line.includes('*/')) inBlockComment = false;
+        continue;
+      }
+      if (line.includes('/*') && !line.includes('*/')) { inBlockComment = true; continue; }
+      const isAssetCacheConst = /^\s*const\s+ASSET_CACHE(_[A-Z0-9_]+)?\s*=\s*"/.test(line);
+      for (const m of line.matchAll(/"([a-z][a-z0-9_-]{3,})"/g)) {
+        const lit = m[1];
+        if (!lit.startsWith('cdda-assets')) continue;
+        if (isAssetCacheConst) continue;
+        offenders.add(lit);
+      }
     }
-    if (line.includes('/*') && !line.includes('*/')) { inBlockComment = true; continue; }
-    const isAssetCacheConst = /^\s*const\s+ASSET_CACHE(_[A-Z0-9_]+)?\s*=\s*"/.test(line);
-    for (const m of line.matchAll(/"([a-z][a-z0-9_-]{3,})"/g)) {
-      const lit = m[1];
-      if (!lit.startsWith('cdda-assets')) continue;
-      if (isAssetCacheConst) continue;
-      offenders.add(lit);
-    }
-  }
+  };
+  scanForCacheLiterals(cacheJs);
+  scanForCacheLiterals(js);
   if (offenders.size) {
-    errors.push(`shell/shell.js hardcodes cache-name literals instead of using ASSET_CACHE: ${[...offenders].join(', ')}`);
+    errors.push(`shell scripts hardcode cache-name literals instead of using ASSET_CACHE: ${[...offenders].join(', ')}`);
     return;
   }
   ok.push(`shell cache name is one constant (${assetCache})`);
@@ -792,30 +800,33 @@ function checkProfilePathSSOT() {
 
 function checkAssetNameSSOT() {
   // The Emscripten output base name is declared by the build in ci/make-args.sh
-  // (CDDA_TARGET_JS/_WASM/_DATA/_DATA_JS) and mirrored by the runtime in shell.js.
+  // (CDDA_TARGET_JS/_WASM/_DATA/_DATA_JS) and mirrored by the runtime in
+  // shell/asset-cache.js.
   // Both sides were bare literals at many call sites, so renaming the target meant
   // hunting them all — and a rename on only one side ships a page that fetches files
   // the build never produced. Declared once per side, equality enforced; the staging
   // consumers (prepare-data/prepare-bundle/stage-site) must use the declarations, and
   // every asset token in the workflow must be one of the four derived names.
+  const cachePath = path.join(root, 'shell/asset-cache.js');
   const jsPath = path.join(root, 'shell/shell.js');
   const mkPath = path.join(root, 'ci/make-args.sh');
-  if (!fs.existsSync(jsPath) || !fs.existsSync(mkPath)) return;
-  const js = fs.readFileSync(jsPath, 'utf8');
+  if (!fs.existsSync(cachePath) || !fs.existsSync(mkPath)) return;
+  const cacheJs = fs.readFileSync(cachePath, 'utf8');
+  const js = fs.existsSync(jsPath) ? fs.readFileSync(jsPath, 'utf8') : '';
+  const combined = cacheJs + '\n' + js;
   const mk = fs.readFileSync(mkPath, 'utf8');
-  const lines = js.split(/\r?\n/);
 
-  const baseDecl = js.match(/const ASSET_BASE\s*=\s*"([^"]+)"/);
-  const wasmDecl = /const ASSET_WASM\s*=\s*ASSET_BASE\s*\+\s*"\.wasm"/.test(js);
-  const dataDecl = /const ASSET_DATA\s*=\s*ASSET_BASE\s*\+\s*"\.data"/.test(js);
+  const baseDecl = cacheJs.match(/const ASSET_BASE\s*=\s*"([^"]+)"/);
+  const wasmDecl = /const ASSET_WASM\s*=\s*ASSET_BASE\s*\+\s*"\.wasm"/.test(cacheJs);
+  const dataDecl = /const ASSET_DATA\s*=\s*ASSET_BASE\s*\+\s*"\.data"/.test(cacheJs);
   if (!baseDecl || !wasmDecl || !dataDecl) {
-    errors.push('asset base name: shell.js must declare ASSET_BASE and derive ASSET_WASM/ASSET_DATA from it');
+    errors.push('asset base name: shell/asset-cache.js must declare ASSET_BASE and derive ASSET_WASM/ASSET_DATA from it');
     return;
   }
   const base = baseDecl[1];
 
   for (const [name, floor] of [['ASSET_BASE', 3], ['ASSET_WASM', 3], ['ASSET_DATA', 3]]) {
-    const uses = (js.match(new RegExp('\\b' + name + '\\b', 'g')) || []).length;
+    const uses = (combined.match(new RegExp('\\b' + name + '\\b', 'g')) || []).length;
     if (uses < floor) {
       errors.push(`asset base name: ${name} appears ${uses}x (floor ${floor}); the declaration exists but is not used`);
       return;
@@ -823,16 +834,18 @@ function checkAssetNameSSOT() {
   }
 
   const offenders = [];
-  let inBlockComment = false;
-  lines.forEach((line, i) => {
-    if (inBlockComment) { if (line.includes('*/')) inBlockComment = false; return; }
-    if (/^\s*\/\*/.test(line) && !line.includes('*/')) { inBlockComment = true; return; }
-    if (/^\s*(\/\/|\/\*|\*)/.test(line)) return;
-    if (/const ASSET_BASE\s*=/.test(line)) return;
-    if (line.includes(base)) {
-      offenders.push(`shell.js:${i + 1} hardcodes the asset base name (use ASSET_BASE/ASSET_WASM/ASSET_DATA)`);
-    }
-  });
+  for (const [text, label, allowDecl] of [[cacheJs, 'shell/asset-cache.js', true], [js, 'shell/shell.js', false]]) {
+    let inBlockComment = false;
+    text.split(/\r?\n/).forEach((line, i) => {
+      if (inBlockComment) { if (line.includes('*/')) inBlockComment = false; return; }
+      if (/^\s*\/\*/.test(line) && !line.includes('*/')) { inBlockComment = true; return; }
+      if (/^\s*(\/\/|\/\*|\*)/.test(line)) return;
+      if (allowDecl && /const ASSET_BASE\s*=/.test(line)) return;
+      if (line.includes(base)) {
+        offenders.push(`${label}:${i + 1} hardcodes the asset base name (use ASSET_BASE/ASSET_WASM/ASSET_DATA)`);
+      }
+    });
+  }
   if (offenders.length) {
     errors.push(`asset base name violated: ${offenders.join('; ')}`);
     return;
@@ -851,7 +864,7 @@ function checkAssetNameSSOT() {
       return;
     }
     if (m[1] !== expected[name]) {
-      errors.push(`asset base name: ci/make-args.sh ${name} "${m[1]}" disagrees with shell.js ASSET_BASE "${base}" (expected "${expected[name]}")`);
+      errors.push(`asset base name: ci/make-args.sh ${name} "${m[1]}" disagrees with asset-cache.js ASSET_BASE "${base}" (expected "${expected[name]}")`);
       return;
     }
   }
