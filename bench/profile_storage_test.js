@@ -71,6 +71,7 @@ function scenario({
     profileStart,
     profileScreen,
     loadingMessage,
+    CDDA_SHELL: { loadingMessage },
     document: { createElement: () => element() },
     CDDA_BOOT: { boot: () => { boots++; }, noticeMessage: message => notices.push(message) },
     console: { warn() {} },

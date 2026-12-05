@@ -3,7 +3,7 @@
 // window.cddaImeState. Encapsulated since Round 50: the whole body runs in
 // an IIFE exposing no lexical names at all — the only surface is the window
 // bridge (cddaImeState drained by the runtime, CDDA_SET_TEXT_INPUT called by
-// it). It references the canvas global and CDDA_ERRORS.errorShown only
+// it). It references CDDA_SHELL.canvas and CDDA_ERRORS.errorShown only
 // inside handlers, after every script has run.
 (() => {
   /* ---- Japanese (IME) input bridge ----
@@ -29,7 +29,7 @@
     if (!imeWanted || CDDA_ERRORS.errorShown) return;
     // Never steal focus from real UI (profile screen, dialogs).
     const a = document.activeElement;
-    if (a && a !== document.body && a !== canvas && a !== imeProxy) return;
+    if (a && a !== document.body && a !== CDDA_SHELL.canvas && a !== imeProxy) return;
     try { imeProxy.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
   }
 

@@ -325,6 +325,7 @@ function environment(options = {}) {
       } });
     },
     loadingMessage,
+    CDDA_SHELL: { loadingMessage, canvas: {}, settingsMenu: {} },
     navigator: { storage: { persist() {
       if (options.persistThrow) throw new Error('storage shelf unavailable');
       if (options.persistReject) return Promise.reject(new Error('persistence denied'));

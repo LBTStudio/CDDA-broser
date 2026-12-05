@@ -67,10 +67,13 @@ is file-private by construction.
 
 ## shell.js — shared element consts & the Module definition
 
-Public: `canvas`, `loadingMessage`, `settingsMenu`, `Module`. This file is the
-Emscripten configuration surface plus the three element handles every other
-script shares. Assigns no `window.*` at top level (Module's own properties are
-the contract with the generated runtime, not window assignments).
+Encapsulated since Round 54: the whole body runs inside an IIFE assigned to
+`window.CDDA_SHELL`, returning `Module`, `canvas`, `loadingMessage` and
+`settingsMenu`. The Emscripten glue reads the global `Module`, so the IIFE
+also assigns `window.Module` — the one intentional global of the shell
+(Module's own properties remain the contract with the generated runtime).
+Every other script consumes the element handles via `CDDA_SHELL.*`; boot.js
+does so at load time (it loads after shell.js).
 
 ## boot.js — boot orchestration, settings, notices, save export
 

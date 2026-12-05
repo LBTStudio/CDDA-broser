@@ -217,7 +217,7 @@ window.CDDA_PROFILES = (() => {
       Module.ENV.LANGUAGE = "ja";
     }
     profileScreen.style.display = "none";
-    loadingMessage.style.display = "block";
+    CDDA_SHELL.loadingMessage.style.display = "block";
     CDDA_BOOT.boot();
   }
   profileStart.onclick = async () => {

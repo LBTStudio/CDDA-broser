@@ -86,7 +86,7 @@ window.CDDA_MODS = (() => {
     }
   }
   document.getElementById("manage-mods").onclick = () => {
-    settingsMenu.style.display = "none";
+    CDDA_SHELL.settingsMenu.style.display = "none";
     if (!fsReady()) {
       CDDA_BOOT.noticeMessage("ゲーム起動後にお使いください。 / Start the game first.");
       return;
@@ -95,7 +95,7 @@ window.CDDA_MODS = (() => {
     document.getElementById("mod-overlay").style.display = "block";
   };
   document.getElementById("install-mod").onclick = async () => {
-    settingsMenu.style.display = "none";
+    CDDA_SHELL.settingsMenu.style.display = "none";
     if (!fsReady()) {
       CDDA_BOOT.noticeMessage("ゲーム起動後にお使いください。 / Start the game first, then install mods.");
       return;

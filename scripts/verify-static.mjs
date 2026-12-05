@@ -1078,9 +1078,12 @@ function checkShellInterfaces() {
       window: ['CDDA_SET_TEXT_INPUT', 'cddaImeState'],
     },
     'shell.js': {
-      defined: ['Module', 'canvas', 'loadingMessage', 'settingsMenu'],
-      public: ['Module', 'canvas', 'loadingMessage', 'settingsMenu'],
-      window: [],
+      // Encapsulated in an IIFE since round 54: contract is the CDDA_SHELL
+      // registry plus window.Module (the global the Emscripten glue reads).
+      defined: [],
+      public: [],
+      window: ['CDDA_SHELL', 'Module'],
+      registry: ['Module', 'canvas', 'loadingMessage', 'settingsMenu'],
     },
     'boot.js': {
       // Encapsulated in an IIFE since round 48: contract is the CDDA_BOOT registry.
@@ -1120,7 +1123,10 @@ function checkShellInterfaces() {
     texts.set(f, fs.readFileSync(p, 'utf8'));
   }
   const definedOf = (f) => {
-    const indent = f === 'shell.js' ? 6 : 0;
+    // shell.js kept the historical 6-space indent until its round-54
+    // encapsulation; like every other encapsulated file it now declares
+    // nothing at column 0.
+    const indent = 0;
     const re = new RegExp('^' + ' '.repeat(indent) + '(?:const|let|var|function|async function)\\s+([A-Za-z_$][\\w$]*)', 'gm');
     return [...new Set([...texts.get(f).matchAll(re)].map(m => m[1]))].sort();
   };

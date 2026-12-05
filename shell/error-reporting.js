@@ -34,7 +34,7 @@ window.CDDA_ERRORS = (() => {
     errorHint.innerHTML = hint;
     errorDetail.textContent = kind + "\n" + text;
     errorOverlay.style.display = "block";
-    loadingMessage.style.display = "none";
+    CDDA_SHELL.loadingMessage.style.display = "none";
   }
   window.onerror = function (event, source, lineno, colno, error) {
     let detail = error;

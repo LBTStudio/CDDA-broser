@@ -48,6 +48,8 @@ owner — the map cannot silently rot.
 | `CDDA_ON_STORAGE_PERSIST` | `shell/persistence.js` | runtime global | `shell/boot.js` |
 | `CDDA_ASSETS` | `shell/asset-cache.js` | runtime global (registry) | `shell/boot.js`, `shell/shell.js`, `shell/mod-installer.js` |
 | `CDDA_BOOT` | `shell/boot.js` | runtime global (registry) | `shell/profile.js`, `shell/persistence.js`, `shell/mod-installer.js` |
+| `CDDA_SHELL` | `shell/shell.js` | runtime global (registry) | `shell/boot.js`, `shell/asset-cache.js`, `shell/mod-installer.js`, `shell/error-reporting.js`, `shell/profile.js`, `shell/ime-bridge.js` |
+| `Module` | `shell/shell.js` | runtime global (Emscripten contract) | generated glue, `shell/boot.js`, `shell/error-reporting.js`, `shell/mod-installer.js`, `shell/profile.js`, `shell/persistence.js` |
 | `CDDA_ERRORS` | `shell/error-reporting.js` | runtime global (registry) | `shell/shell.js`, `shell/boot.js`, `shell/ime-bridge.js` |
 | `CDDA_MODS` | `shell/mod-installer.js` | runtime global (registry) | `shell/boot.js` |
 | `CDDA_PERSISTENCE` | `shell/persistence.js` | runtime global (registry) | `shell/shell.js`, `shell/boot.js`, `shell/mod-installer.js` |

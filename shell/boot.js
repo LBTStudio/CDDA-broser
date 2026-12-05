@@ -1,7 +1,7 @@
 // Boot orchestration, settings wiring, notices and save export. Encapsulated
 // in an IIFE registered as window.CDDA_BOOT (see SHELL_INTERFACES.md): loaded
-// after shell.js because its top-level wiring reads the canvas/settingsMenu/
-// loadingMessage constants declared there. profile.js startGame calls
+// after shell.js because its top-level wiring reads the CDDA_SHELL canvas/
+// settingsMenu/loadingMessage elements. profile.js startGame calls
 // CDDA_BOOT.boot(); persistence.js and mod-installer.js consume
 // CDDA_BOOT.noticeMessage from handlers that run after every script.
 window.CDDA_BOOT = (() => {
@@ -186,16 +186,16 @@ window.CDDA_BOOT = (() => {
       CDDA_ASSETS.pendingAssetCacheWrites.clear();
       booted = false;
       console.error(error);
-      loadingMessage.textContent =
+      CDDA_SHELL.loadingMessage.textContent =
         "読み込みに失敗しました。再読み込みしてください。 / Failed to load game data. Reload and try again.";
     }
   }
 
-  window.addEventListener("menuready", () => { loadingMessage.style.display = "none"; });
+  window.addEventListener("menuready", () => { CDDA_SHELL.loadingMessage.style.display = "none"; });
   document.getElementById("settings-gear").onclick = () => {
-    settingsMenu.style.display = settingsMenu.style.display === "none" ? "inherit" : "none";
+    CDDA_SHELL.settingsMenu.style.display = CDDA_SHELL.settingsMenu.style.display === "none" ? "inherit" : "none";
   };
-  canvas.addEventListener("click", () => { settingsMenu.style.display = "none"; });
+  CDDA_SHELL.canvas.addEventListener("click", () => { CDDA_SHELL.settingsMenu.style.display = "none"; });
   document.getElementById("toggle-fullscreen").onclick = () => {
     // screenfull comes from a CDN; a blocked/offline CDN must not turn
     // fullscreen into an uncaught error.  Fall back to the native API.
@@ -215,7 +215,7 @@ window.CDDA_BOOT = (() => {
     } catch (e) { console.warn("Fullscreen unavailable:", e); }
   };
   document.getElementById("switch-player").onclick = () => {
-    settingsMenu.style.display = "none";
+    CDDA_SHELL.settingsMenu.style.display = "none";
     if (window.game_unsaved || window.cdda_persistence_pending) {
       if (!confirm("Unsaved progress may be lost. Switch player anyway?\n（セーブしていない進行は失われる可能性があります）")) return;
     }
@@ -226,12 +226,12 @@ window.CDDA_BOOT = (() => {
     // Non-fatal notice: reuse the loading message area briefly instead of
     // hijacking the fatal-error overlay.  Overlapping notices reset the
     // timer instead of racing each other.
-    loadingMessage.textContent = message;
-    loadingMessage.style.display = "block";
+    CDDA_SHELL.loadingMessage.textContent = message;
+    CDDA_SHELL.loadingMessage.style.display = "block";
     if (noticeTimer !== null) clearTimeout(noticeTimer);
     noticeTimer = setTimeout(() => {
       noticeTimer = null;
-      if (!CDDA_ERRORS.errorShown) loadingMessage.style.display = "none";
+      if (!CDDA_ERRORS.errorShown) CDDA_SHELL.loadingMessage.style.display = "none";
     }, 6000);
   }
   document.getElementById("export-saves").onclick = async () => {

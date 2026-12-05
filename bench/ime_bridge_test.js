@@ -46,7 +46,7 @@ function environment() {
   document = Object.assign(target(), { body: target(), getElementById: () => proxy });
   document.activeElement = canvas;
   const errorsState = { errorShown: false };
-  const context = vm.createContext({ document, window, canvas, CDDA_ERRORS: errorsState,
+  const context = vm.createContext({ document, window, canvas, CDDA_ERRORS: errorsState, CDDA_SHELL: { canvas },
     setTimeout(fn) { timers.push(fn); } });
   vm.runInContext(code, context);
   return { proxy, canvas, other, window, document, context, errorsState,
@@ -122,7 +122,7 @@ async function chromiumCheck() {
     const page = await browser.newPage();
     await page.setContent('<canvas id="canvas" tabindex="0"></canvas><input id="ime-proxy"><input id="other">');
     await page.addScriptTag({ content:
-      'const canvas=document.getElementById("canvas");\nwindow.CDDA_ERRORS = { errorShown: false };\n' + code });
+      'const canvas=document.getElementById("canvas");\nwindow.CDDA_ERRORS = { errorShown: false };\nwindow.CDDA_SHELL = { canvas };\n' + code });
     await page.evaluate(() => window.CDDA_SET_TEXT_INPUT(1));
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Input.imeSetComposition', { text: 'にほん', selectionStart: 3, selectionEnd: 3 });

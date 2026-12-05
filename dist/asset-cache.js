@@ -51,7 +51,7 @@ window.CDDA_ASSETS = (() => {
         parts.push(key + " " + mb + " MB");
       }
     }
-    loadingMessage.textContent = "ダウンロード中 / Downloading: " + parts.join(" ・ ");
+    CDDA_SHELL.loadingMessage.textContent = "ダウンロード中 / Downloading: " + parts.join(" ・ ");
   }
   /* Resolved content identity per asset URL. The game runtime keys its
      persisted JSON parse cache on the data package's identity. */
