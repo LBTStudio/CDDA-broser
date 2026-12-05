@@ -103,6 +103,12 @@
          ever make loading faster, never break it. */
       const ASSET_CACHE_PREFIX = "cdda-assets-";
       const ASSET_CACHE = ASSET_CACHE_PREFIX + "v1";
+      /* The Emscripten output base name, declared once for the runtime. The
+         build declares the same names in ci/make-args.sh (CDDA_TARGET_JS /
+         CDDA_TARGET_WASM); verify-static fails unless the two agree. */
+      const ASSET_BASE = "cataclysm-tiles";
+      const ASSET_WASM = ASSET_BASE + ".wasm";
+      const ASSET_DATA = ASSET_BASE + ".data";
       const assetProgress = {};
       function showLoadProgress(label, loaded, total) {
         assetProgress[label] = { loaded: loaded, total: total };
@@ -186,7 +192,7 @@
             return await WebAssembly.instantiateStreaming(response, imports);
           } catch (e) {
             // Streaming may have consumed the body. Reacquire ONLY on failure.
-            response = await cachedAssetResponse("cataclysm-tiles.wasm", "本体");
+            response = await cachedAssetResponse(ASSET_WASM, "本体");
           }
         }
         return WebAssembly.instantiate(await response.arrayBuffer(), imports);
@@ -215,10 +221,10 @@
           /* Fetch both large assets in parallel through the persistent
              cache.  Either failing independently falls back to the stock
              loader for that asset. */
-          const dataPromise = cachedAssetResponse("cataclysm-tiles.data", "データ")
+          const dataPromise = cachedAssetResponse(ASSET_DATA, "データ")
             .then((r) => r.arrayBuffer())
             .catch((e) => { console.warn("Data cache path unavailable; stock XHR loader will run:", e); return null; });
-          const wasmPromise = cachedAssetResponse("cataclysm-tiles.wasm", "本体")
+          const wasmPromise = cachedAssetResponse(ASSET_WASM, "本体")
             .catch((e) => { console.warn("Wasm cache path unavailable; stock loader will run:", e); return null; });
           let dataBuf = await dataPromise;
           let wasmResp = await wasmPromise;
@@ -245,7 +251,7 @@
                 } catch (e) {
                   /* Last resort: bypass the cache entirely. */
                   try {
-                    const response = await fetch("cataclysm-tiles.wasm", { cache: "reload" });
+                    const response = await fetch(ASSET_WASM, { cache: "reload" });
                     if (!response.ok) throw new Error("Could not download WebAssembly");
                     const out = await WebAssembly.instantiate(await response.arrayBuffer(), imports);
                     receiveInstance(out.instance, out.module);
@@ -265,8 +271,8 @@
           /* The data pack registers its preRun callback.  It must finish
              evaluating before the game runtime starts, otherwise CDDA scans
              lang/mo before the Japanese MO catalog exists in its virtual FS. */
-          await loadScript("cataclysm-tiles.data.js");
-          await loadScript("cataclysm-tiles.js");
+          await loadScript(ASSET_DATA + ".js");
+          await loadScript(ASSET_BASE + ".js");
         } catch (error) {
           booted = false;
           console.error(error);
@@ -698,8 +704,8 @@
                fresh cache and old ones are cleaned up.  When unknown
                (stock loader path) the runtime falls back to the game
                version string. */
-            if (assetTags["cataclysm-tiles.data"]) {
-              ENV.CDDA_DATA_VERSION = assetTags["cataclysm-tiles.data"];
+            if (assetTags[ASSET_DATA]) {
+              ENV.CDDA_DATA_VERSION = assetTags[ASSET_DATA];
             }
           }
           // The XDG path is not IDBFS-mounted (only used by USE_XDG_DIR

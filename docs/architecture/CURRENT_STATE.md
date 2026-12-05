@@ -53,6 +53,7 @@ boundary is violated; a row with no enforcement is documented knowledge only.
 | Patch responsibility / overlap / order invariants | `docs/architecture/PATCH_OWNERSHIP.md` | `checkPatchManifest` |
 | Configuration keys | `docs/architecture/CONFIG_OWNERSHIP.md` | `checkConfigOwnership` |
 | Per-player save path | `shell/shell.js` (`PROFILE_DEFAULT`, `SAVE_DIR`, `profileHome`, `profileSaveRoot`) | `checkProfilePathSSOT` |
+| Emscripten asset base name | `shell/shell.js` (`ASSET_BASE`/`ASSET_WASM`/`ASSET_DATA`) mirrored against `ci/make-args.sh` (`CDDA_TARGET_JS`/`CDDA_TARGET_WASM`) | `checkAssetNameSSOT` |
 | Patch shared-file overlap | `docs/architecture/PATCH_OWNERSHIP.md` overlap table | `checkPatchOverlapMap` |
 | CI enforcement of the guards | `.github/workflows/build-and-release.yml` `plan` job | `checkVerifyStaticInCi` |
 | Shell script self-directory resolution | `ci/`, `scripts/`, `bench/` shell scripts (one `BASH_SOURCE[0]` form) | `checkSelfDirResolution` |

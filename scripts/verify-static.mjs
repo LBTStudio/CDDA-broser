@@ -790,6 +790,65 @@ function checkProfilePathSSOT() {
   ok.push(`profile save path declared once (${helperUses} helper uses, no hand-built paths)`);
 }
 
+function checkAssetNameSSOT() {
+  // The Emscripten output base name ("cataclysm-tiles") is declared by the build in
+  // ci/make-args.sh (CDDA_TARGET_JS/CDDA_TARGET_WASM) and mirrored by the runtime in
+  // shell.js. The runtime side was a bare literal at eight call sites, so renaming the
+  // target meant hunting them all — and a rename on only one side ships a page that
+  // fetches files the build never produced. Declared once here, equality enforced.
+  const jsPath = path.join(root, 'shell/shell.js');
+  const mkPath = path.join(root, 'ci/make-args.sh');
+  if (!fs.existsSync(jsPath) || !fs.existsSync(mkPath)) return;
+  const js = fs.readFileSync(jsPath, 'utf8');
+  const mk = fs.readFileSync(mkPath, 'utf8');
+  const lines = js.split(/\r?\n/);
+
+  const baseDecl = js.match(/const ASSET_BASE\s*=\s*"([^"]+)"/);
+  const wasmDecl = /const ASSET_WASM\s*=\s*ASSET_BASE\s*\+\s*"\.wasm"/.test(js);
+  const dataDecl = /const ASSET_DATA\s*=\s*ASSET_BASE\s*\+\s*"\.data"/.test(js);
+  if (!baseDecl || !wasmDecl || !dataDecl) {
+    errors.push('asset base name: shell.js must declare ASSET_BASE and derive ASSET_WASM/ASSET_DATA from it');
+    return;
+  }
+  const base = baseDecl[1];
+
+  for (const [name, floor] of [['ASSET_BASE', 3], ['ASSET_WASM', 3], ['ASSET_DATA', 3]]) {
+    const uses = (js.match(new RegExp('\\b' + name + '\\b', 'g')) || []).length;
+    if (uses < floor) {
+      errors.push(`asset base name: ${name} appears ${uses}x (floor ${floor}); the declaration exists but is not used`);
+      return;
+    }
+  }
+
+  const offenders = [];
+  let inBlockComment = false;
+  lines.forEach((line, i) => {
+    if (inBlockComment) { if (line.includes('*/')) inBlockComment = false; return; }
+    if (/^\s*\/\*/.test(line) && !line.includes('*/')) { inBlockComment = true; return; }
+    if (/^\s*(\/\/|\/\*|\*)/.test(line)) return;
+    if (/const ASSET_BASE\s*=/.test(line)) return;
+    if (line.includes(base)) {
+      offenders.push(`shell.js:${i + 1} hardcodes the asset base name (use ASSET_BASE/ASSET_WASM/ASSET_DATA)`);
+    }
+  });
+  if (offenders.length) {
+    errors.push(`asset base name violated: ${offenders.join('; ')}`);
+    return;
+  }
+
+  const targetWasm = mk.match(/CDDA_TARGET_WASM="([^"]+)"/);
+  const targetJs = mk.match(/CDDA_TARGET_JS="([^"]+)"/);
+  if (!targetWasm || !targetJs) {
+    errors.push('asset base name: ci/make-args.sh must declare CDDA_TARGET_JS and CDDA_TARGET_WASM');
+    return;
+  }
+  if (base + '.wasm' !== targetWasm[1] || base + '.js' !== targetJs[1]) {
+    errors.push(`asset base name: shell.js ASSET_BASE "${base}" disagrees with ci/make-args.sh (CDDA_TARGET_JS "${targetJs[1]}", CDDA_TARGET_WASM "${targetWasm[1]}")`);
+    return;
+  }
+  ok.push(`asset base name declared once per side and in agreement ("${base}")`);
+}
+
 function checkPatchOverlapMap() {
   // PATCH_OWNERSHIP.md's shared-file table is what tells a maintainer whether a patch can be
   // reordered or merged. It is derivable from the patches, so it should not be trusted by hand:
@@ -941,6 +1000,7 @@ checkShellStorageKeys();
 checkBridgeContract();
 checkSelfDirResolution();
 checkProfilePathSSOT();
+checkAssetNameSSOT();
 checkPatchOverlapMap();
 checkVerifyStaticInCi();
 checkPatchManifest();
