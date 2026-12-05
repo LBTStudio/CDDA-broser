@@ -34,7 +34,7 @@
           // builds); seed it here so either compile configuration starts in
           // Japanese.  The HOME path is handled by the post-mount hook above.
           const fs = Module.FS || FS;
-          migrateJapaneseDefault(fs, home + "/.config/cataclysm-dda");
+          CDDA_PERSISTENCE.migrateJapaneseDefault(fs, home + "/.config/cataclysm-dda");
         }],
         postRun: [],
         ENV: (function () {

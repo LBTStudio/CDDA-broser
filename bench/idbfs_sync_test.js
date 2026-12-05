@@ -321,7 +321,8 @@ const cases = [
     const readyStart = modInstallerJs.indexOf('function fsReady() {');
     const readyEnd = modInstallerJs.indexOf('function requestPersist()', readyStart);
     assert(begin >= 0 && readyStart >= 0 && readyEnd > readyStart);
-    const mountedSource = persistenceJs.slice(begin) + '\n' +
+    const mountedSource = persistenceJs.slice(begin, persistenceJs.indexOf('\n  return {', begin)) + '\n' +
+      'globalThis.CDDA_PERSISTENCE = { get cddaFilesystemReady() { return cddaFilesystemReady; }, set cddaFilesystemReady(v) { cddaFilesystemReady = v; } };\n' +
       modInstallerJs.slice(readyStart, readyEnd) + '\nglobalThis.testFsReady = fsReady;';
     const warning = { hidden: true, textContent: '' };
     function makeContext() {

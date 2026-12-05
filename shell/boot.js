@@ -67,7 +67,7 @@ window.CDDA_BOOT = (() => {
          Denial is fine; everything still works, just less durably. */
       // This is best-effort, but a denied request matters for save durability:
       // keep the game playable and show a persistent backup warning instead.
-      requestStorageProtection().catch(error => {
+      CDDA_PERSISTENCE.requestStorageProtection().catch(error => {
         console.warn("Could not update persistent-storage status:", error);
       });
 

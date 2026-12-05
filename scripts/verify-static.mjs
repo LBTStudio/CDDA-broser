@@ -1086,9 +1086,12 @@ function checkShellInterfaces() {
       registry: ['boot', 'booted', 'noticeMessage'],
     },
     'persistence.js': {
-      defined: ['applyWebRenderer', 'cddaFilesystemReady', 'cddaFilesystemUnavailable', 'cddaStorageProtectionGranted', 'cddaSyncFailure', 'migrateJapaneseDefault', 'requestStorageProtection', 'saveWarning', 'updateSaveWarning'],
-      public: ['cddaFilesystemReady', 'migrateJapaneseDefault', 'requestStorageProtection'],
-      window: ['CDDA_ON_IDBFS_ERROR', 'CDDA_ON_IDBFS_MOUNTED', 'CDDA_ON_IDBFS_SYNC_STATE', 'CDDA_ON_STORAGE_PERSIST'],
+      // Encapsulated in an IIFE since round 49: contract is the CDDA_PERSISTENCE
+      // registry plus the IDBFS window hooks (the bridge to the runtime).
+      defined: [],
+      public: [],
+      window: ['CDDA_ON_IDBFS_ERROR', 'CDDA_ON_IDBFS_MOUNTED', 'CDDA_ON_IDBFS_SYNC_STATE', 'CDDA_ON_STORAGE_PERSIST', 'CDDA_PERSISTENCE'],
+      registry: ['cddaFilesystemReady', 'migrateJapaneseDefault', 'requestStorageProtection'],
     },
     'mod-installer.js': {
       defined: ['fsReady', 'listInstalledMods', 'modRoot', 'removeDirRecursive', 'renderModList', 'requestPersist'],
@@ -1119,16 +1122,17 @@ function checkShellInterfaces() {
   const problems = [];
   for (const f of FILES) {
     const defined = definedOf(f);
-    total += defined.length;
     const exp = EXPECTED[f];
     for (const n of defined.filter(n => !exp.defined.includes(n))) problems.push(`${f} declares undeclared top-level ${n} (classify it in SHELL_INTERFACES.md + this guard)`);
     for (const n of exp.defined.filter(n => !defined.includes(n))) problems.push(`${f} no longer declares ${n} (interface shrank without a record)`);
     const win = windowOf(f);
     for (const n of win.filter(n => !exp.window.includes(n))) problems.push(`${f} assigns undeclared window.${n}`);
     for (const n of exp.window.filter(n => !win.includes(n))) problems.push(`${f} no longer assigns window.${n}`);
+    let regCount = 0;
     if (exp.registry) {
       const block = texts.get(f).match(/\n {2}return \{([\s\S]*?)\n {2}\};/)?.[1] ?? '';
       const keys = [...new Set(block.split(',').map(s => s.trim().replace(/^(?:get|set)\s+/, '').match(/^([A-Za-z_][A-Za-z0-9_]*)/)?.[1]).filter(Boolean))].sort();
+      regCount = keys.length;
       for (const n of keys.filter(n => !exp.registry.includes(n))) problems.push(`${f} registry exports undeclared ${n} (classify it in SHELL_INTERFACES.md + this guard)`);
       for (const n of exp.registry.filter(n => !keys.includes(n))) problems.push(`${f} registry no longer exports ${n} (interface shrank without a record)`);
     }
@@ -1136,6 +1140,7 @@ function checkShellInterfaces() {
     const pub = defined.filter(n => others.some(t => new RegExp('\\b' + n.replace(/\$/g, '\\$') + '\\b').test(t))).sort();
     for (const n of pub.filter(n => !exp.public.includes(n))) problems.push(`${f}: ${n} is now referenced from another script but is not public interface (promote it in SHELL_INTERFACES.md + this guard)`);
     for (const n of exp.public.filter(n => !pub.includes(n))) problems.push(`${f}: ${n} was public interface but is no longer referenced externally (stale declaration of contract)`);
+    total += defined.length + regCount;
   }
   if (total < 50) problems.push(`only ${total} top-level shell declarations parsed (floor 50; guard would be vacuous)`);
   if (problems.length) { errors.push(`shell interface drift: ${problems.join('; ')}`); return; }

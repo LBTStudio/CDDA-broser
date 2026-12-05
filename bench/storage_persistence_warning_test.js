@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const persistenceJs = fsNode.readFileSync(path.join(__dirname, '../shell/persistence.js'), 'utf8');
 const start = persistenceJs.indexOf('let cddaFilesystemReady = false;');
 assert(start >= 0, 'find the actual shell persistence warning logic');
-const source = persistenceJs.slice(start);
+const source = persistenceJs.slice(start, persistenceJs.indexOf('\n  return {', start));
 
 function environment(persist = () => Promise.resolve(true)) {
   const warning = { hidden: true, textContent: '' };

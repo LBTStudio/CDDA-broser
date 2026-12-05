@@ -12,7 +12,7 @@ function modRoot() {
   return profileSaveRoot(window.CDDA_PROFILE) + "/mods";
 }
 function fsReady() {
-  return !!(CDDA_BOOT.booted && window.Module && Module.FS && cddaFilesystemReady);
+  return !!(CDDA_BOOT.booted && window.Module && Module.FS && CDDA_PERSISTENCE.cddaFilesystemReady);
 }
 function requestPersist() {
   if (typeof window.setFsNeedsSync === "function") window.setFsNeedsSync();

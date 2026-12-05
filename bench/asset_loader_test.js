@@ -352,7 +352,7 @@ function environment(options = {}) {
   vm.runInContext('let booted = false;\n' +
     // The isolated cache-loader VM excludes the separate save-warning UI block.
     // Stub its side effect here; that block has its own dedicated regression test.
-    'function requestStorageProtection() { return Promise.resolve(true); }\n' + code +
+    'globalThis.CDDA_PERSISTENCE = { requestStorageProtection() { return Promise.resolve(true); } };\n' + code +
     '\nglobalThis.api = {cachedAssetResponse: CDDA_ASSETS.cachedAssetResponse, instantiateCachedWasm: CDDA_ASSETS.instantiateCachedWasm, boot, assetTags: CDDA_ASSETS.assetTags, readCompleteCachedBundle: CDDA_ASSETS.readCompleteCachedBundle, commitAssetCacheBatch: CDDA_ASSETS.commitAssetCacheBatch, get activeAssetCacheName() { return CDDA_ASSETS.activeAssetCacheName; }};', context);
   return {
     api: context.api, entries, cacheBuckets, requests, module, warnings, errors, loadingMessage, options,

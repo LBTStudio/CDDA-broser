@@ -80,13 +80,16 @@ and `noticeTimer` are file-private by construction. Window bridge:
 
 ## persistence.js — post-mount migration & save-warning state machine
 
-Public: `migrateJapaneseDefault` (called by shell.js `Module.preRun`),
-`requestStorageProtection` (called by boot.js `boot()`),
-`cddaFilesystemReady` (read by mod-installer.js `fsReady`). Internal:
-`applyWebRenderer`, `saveWarning`, `updateSaveWarning`, and the warning state
-flags. Window bridge: `window.CDDA_ON_IDBFS_MOUNTED`,
-`window.CDDA_ON_IDBFS_SYNC_STATE`, `window.CDDA_ON_IDBFS_ERROR` (called by the
-patched runtime), `window.CDDA_ON_STORAGE_PERSIST` (called by boot.js).
+Encapsulated since Round 49: the whole body runs inside an IIFE assigned to
+`window.CDDA_PERSISTENCE`, returning only `migrateJapaneseDefault` (called by
+shell.js `Module.preRun`), `requestStorageProtection` (called by boot.js
+`boot()`), and a `cddaFilesystemReady` accessor (read by mod-installer.js
+`fsReady`). `applyWebRenderer`, `saveWarning`, `updateSaveWarning` and the
+warning state flags are file-private by construction. Window bridge:
+`CDDA_PERSISTENCE` itself plus the runtime-called hooks
+`window.CDDA_ON_IDBFS_MOUNTED`, `window.CDDA_ON_IDBFS_SYNC_STATE`,
+`window.CDDA_ON_IDBFS_ERROR`, and `window.CDDA_ON_STORAGE_PERSIST` (called by
+boot.js).
 
 ## mod-installer.js — MOD ZIP installation
 
