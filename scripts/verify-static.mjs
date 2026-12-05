@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
  * Repo-local static verification baseline for CDDA-broser.
- * Checks: bash syntax (ci/scripts), Python syntax (bench/*.py), Node syntax (bench/*.js).
+ * Checks: bash syntax (ci/scripts), Python syntax (bench/*.py), Node syntax (bench/*.js, shell/*.js).
  * Designed for fast, dependency-light regression guarding; does not replace browser/CDDA-source integration tests.
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import vm from 'node:vm';
 
 const root = process.cwd();
 const errors = [];
@@ -73,7 +74,10 @@ function checkPython() {
 }
 
 function checkNode() {
-  const files = fs.readdirSync(path.join(root, 'bench')).filter(f => f.endsWith('.js') || f.endsWith('.mjs')).sort().map(f => `bench/${f}`);
+  const files = [
+    ...fs.readdirSync(path.join(root, 'bench')).filter(f => f.endsWith('.js') || f.endsWith('.mjs')).sort().map(f => `bench/${f}`),
+    ...fs.readdirSync(path.join(root, 'shell')).filter(f => f.endsWith('.js')).sort().map(f => `shell/${f}`),
+  ];
   for (const f of files) {
     const r = run(process.execPath, ['--check', f]);
     if (r.status !== 0) errors.push(`node --check ${f}\n${(r.stderr || r.stdout || '').trim()}`);
@@ -159,6 +163,18 @@ function checkShellContract() {
     return;
   }
 
+  // Script order is load-bearing since the split: profile.js must run before shell.js
+  // (its Module ENV initializer calls profileHome() at load time) and error-reporting.js
+  // last (it assigns Module.onAbort at load time). Presence alone does not prove order,
+  // so assert the exact relative sequence of the shell scripts in index.html.
+  const expectedOrder = ['profile.js', 'asset-cache.js', 'ime-bridge.js', 'shell.js', 'boot.js', 'persistence.js', 'mod-installer.js', 'error-reporting.js'];
+  const foundOrder = [...html.matchAll(/src="([a-z-]+\.js)"/g)].map(m => m[1]).filter(s => expectedOrder.includes(s));
+  if (JSON.stringify(foundOrder) !== JSON.stringify(expectedOrder)) {
+    errors.push(`shell/index.html script order is wrong: found [${foundOrder.join(', ')}], expected [${expectedOrder.join(', ')}] (load-time references between the scripts make this sequence load-bearing)`);
+  } else {
+    ok.push('shell script load order is the enforced sequence');
+  }
+
   // The shell has no bundler, no types and no module system: a renamed element id is a
   // silent null deref, and a class renamed on one side is a silent style loss. The
   // identifiers in the three files are one contract, so assert it here.
@@ -186,6 +202,37 @@ function checkShellContract() {
     errors.push(`shell scripts apply classes shell.css does not style: ${orphanClasses.map(c => '.' + c).join(', ')}`);
   }
 
+  // Classes written directly in index.html are part of the same contract (Font Awesome
+  // fa-* classes belong to the CDN stylesheet, not shell.css, so they are exempt).
+  const htmlClasses = new Set([...html.matchAll(/class="([^"]+)"/g)].flatMap(m => m[1].split(/\s+/)).filter(Boolean));
+  const unstyledHtml = [...htmlClasses].filter(c => !/^fa($|-)/.test(c) && !cssClasses.has(c));
+  if (unstyledHtml.length) {
+    errors.push(`shell/index.html applies classes shell.css does not style: ${unstyledHtml.map(c => '.' + c).join(', ')}`);
+  }
+
+  // The shell scripts share one global lexical scope in the browser, so a duplicate
+  // top-level const/let across files is a parse-time SyntaxError that silently kills
+  // the later file. Parsing the concatenation reproduces exactly that semantics.
+  try {
+    new vm.Script(jsText, { filename: 'shell-scripts-concatenated.js' });
+    ok.push('shell scripts parse as one shared scope (no duplicate lexical declarations)');
+  } catch (e) {
+    errors.push(`shell scripts do not parse as one shared scope: ${String(e.message).split('\n')[0]}`);
+  }
+
+  // Every consumer that copies shell assets into a deployable directory must copy every
+  // script index.html loads. build-local.sh was missed in rounds 31-36 and produced a
+  // dead site (seven 404s); stage-site.sh is the CI twin of the same list.
+  const coversAllScripts = (text) => text.includes('shell/*.js') || expectedOrder.every(f => text.includes(f));
+  const localBuild = fs.existsSync(path.join(root, 'scripts/build-local.sh')) ? fs.readFileSync(path.join(root, 'scripts/build-local.sh'), 'utf8') : '';
+  if (!coversAllScripts(localBuild)) {
+    errors.push('scripts/build-local.sh does not copy every shell script index.html loads (local builds ship a dead page)');
+  }
+  const stageSite = fs.existsSync(path.join(root, 'ci/stage-site.sh')) ? fs.readFileSync(path.join(root, 'ci/stage-site.sh'), 'utf8') : '';
+  if (!coversAllScripts(stageSite)) {
+    errors.push('ci/stage-site.sh does not copy every shell script index.html loads');
+  }
+
   if (!errors.length) {
     ok.push(`shell id/class contract holds (${wanted.length} ids, ${jsClasses.size} classes)`);
   }
@@ -193,18 +240,10 @@ function checkShellContract() {
 
 function checkShellStorageKeys() {
   // The cache-name constants live in asset-cache.js since the split; the literal ban
-  // scans both shell scripts so neither can reintroduce a hand-copied cache name.
+  // scans every shell script so none can reintroduce a hand-copied cache name.
   const cachePath = path.join(root, 'shell/asset-cache.js');
-  const jsPath = path.join(root, 'shell/shell.js');
-  const bootPath = path.join(root, 'shell/boot.js');
-  const profilePath = path.join(root, 'shell/profile.js');
-  const persistencePath = path.join(root, 'shell/persistence.js');
   if (!fs.existsSync(cachePath)) return;
   const cacheJs = fs.readFileSync(cachePath, 'utf8');
-  const js = fs.existsSync(jsPath) ? fs.readFileSync(jsPath, 'utf8') : '';
-  const bootJs = fs.existsSync(bootPath) ? fs.readFileSync(bootPath, 'utf8') : '';
-  const profileJs = fs.existsSync(profilePath) ? fs.readFileSync(profilePath, 'utf8') : '';
-  const persistenceJs = fs.existsSync(persistencePath) ? fs.readFileSync(persistencePath, 'utf8') : '';
 
   // Cache Storage names are versioned user-visible state: bump one and the cleanup path must still
   // find the old bucket. That only holds if the prefix is one constant, not a hand-copied literal.
@@ -256,11 +295,9 @@ function checkShellStorageKeys() {
       }
     }
   };
-  scanForCacheLiterals(cacheJs);
-  scanForCacheLiterals(js);
-  scanForCacheLiterals(bootJs);
-  scanForCacheLiterals(profileJs);
-  scanForCacheLiterals(persistenceJs);
+  for (const f of fs.readdirSync(path.join(root, 'shell')).filter(x => x.endsWith('.js')).sort()) {
+    scanForCacheLiterals(fs.readFileSync(path.join(root, 'shell', f), 'utf8'));
+  }
   if (offenders.size) {
     errors.push(`shell scripts hardcode cache-name literals instead of using ASSET_CACHE: ${[...offenders].join(', ')}`);
     return;
@@ -1074,8 +1111,10 @@ function checkVerifyStaticInCi() {
   const planIdx = yml.indexOf('\n  plan:');
   if (planIdx < 0) { errors.push('workflow has no plan job to host verify-static'); return; }
   const afterPlan = yml.slice(planIdx);
-  const nextJobRel = afterPlan.indexOf('\n  compile:');
-  const planBlock = nextJobRel < 0 ? afterPlan : afterPlan.slice(0, nextJobRel);
+  // Delimit by the next job header generically: hardcoding the next job's name would
+  // silently widen the block to the rest of the file if that job is ever renamed.
+  const nextJob = afterPlan.slice(1).match(/\n  [a-z][a-z0-9-]*:/);
+  const planBlock = nextJob ? afterPlan.slice(0, nextJob.index + 1) : afterPlan;
   if (!/scripts\/verify-static\.mjs/.test(planBlock)) {
     errors.push('verify-static is referenced in the workflow but not inside the plan job');
     return;

@@ -24,13 +24,11 @@ fi
 SHELL_DIR="$(cd "$(dirname "$SHELL_INDEX")" && pwd)"
 cp "$SHELL_INDEX" "$BUILD_DIR/index.html"
 for asset in shell.css shell.js asset-cache.js ime-bridge.js mod-installer.js error-reporting.js boot.js profile.js persistence.js; do
-  if [ -f "$SHELL_DIR/$asset" ]; then
-    cp "$SHELL_DIR/$asset" "$BUILD_DIR/$asset"
-  fi
+  cp "$SHELL_DIR/$asset" "$BUILD_DIR/$asset"
 done
-# shell.js/asset-cache.js are the only places shell code lives since the split, so require
-# them outright. The old fallback that grepped index.html is unreachable (both files are
-# tracked and always copied) and would fail if reached, because index.html holds no shell code.
+# The shell scripts are tracked and always copied, so require them outright. The old
+# fallback that grepped index.html is unreachable (the scripts are tracked and always
+# copied) and would fail if reached, because index.html holds no shell code.
 if [ ! -s "$BUILD_DIR/shell.js" ]; then
   echo "ERROR: shell.js missing from the staged bundle: $BUILD_DIR/shell.js" >&2
   exit 1
