@@ -17,7 +17,7 @@ const start = startMarker;
 const cacheCode = assetCacheJs.slice(start);
 const bootStart = shellJs.indexOf('async function boot()');
 const bootEndMarker = shellJs.indexOf('window.addEventListener("menuready"');
-const bootEnd = bootEndMarker !== -1 ? bootEndMarker : shellJs.indexOf('/* ---- Mod installer:', bootStart);
+const bootEnd = bootEndMarker !== -1 ? bootEndMarker : shellJs.indexOf('var Module =', bootStart);
 assert(start !== undefined && start >= 0, 'asset_loader_test: could not locate the ASSET_CACHE block in shell/asset-cache.js');
 assert(bootStart >= 0 && bootEnd > bootStart, 'asset_loader_test: could not locate the boot() block in shell/shell.js');
 const code = cacheCode + '\n' + shellJs.slice(bootStart, bootEnd);

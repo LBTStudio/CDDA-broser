@@ -97,7 +97,7 @@ function checkWorkflowManualSync() {
 }
 
 function checkDistSync() {
-  const files = ['index.html', 'favicon.ico', 'Terminus.ttf', 'shell.css', 'shell.js', 'asset-cache.js', 'ime-bridge.js'];
+  const files = ['index.html', 'favicon.ico', 'Terminus.ttf', 'shell.css', 'shell.js', 'asset-cache.js', 'ime-bridge.js', 'mod-installer.js'];
   for (const f of files) {
     const src = path.join(root, 'shell', f);
     const dst = path.join(root, 'dist', f);
@@ -129,9 +129,10 @@ function checkShellContract() {
   const js = path.join(root, 'shell/shell.js');
   const assetCache = path.join(root, 'shell/asset-cache.js');
   const imeBridge = path.join(root, 'shell/ime-bridge.js');
-  for (const f of [idx, css, js, assetCache, imeBridge]) if (!fs.existsSync(f)) { errors.push(`missing shell asset: ${path.relative(root, f)}`); return; }
+  const modInstaller = path.join(root, 'shell/mod-installer.js');
+  for (const f of [idx, css, js, assetCache, imeBridge, modInstaller]) if (!fs.existsSync(f)) { errors.push(`missing shell asset: ${path.relative(root, f)}`); return; }
   const html = fs.readFileSync(idx, 'utf8');
-  for (const ref of ['href="shell.css"', 'src="shell.js"', 'src="asset-cache.js"', 'src="ime-bridge.js"']) {
+  for (const ref of ['href="shell.css"', 'src="shell.js"', 'src="asset-cache.js"', 'src="ime-bridge.js"', 'src="mod-installer.js"']) {
     if (!html.includes(ref)) errors.push(`shell/index.html missing ${ref}`);
     else ok.push(`shell index references ${ref}`);
   }
@@ -157,7 +158,7 @@ function checkShellContract() {
   // The shell has no bundler, no types and no module system: a renamed element id is a
   // silent null deref, and a class renamed on one side is a silent style loss. The
   // identifiers in the three files are one contract, so assert it here.
-  const jsText = fs.readFileSync(js, 'utf8') + '\n' + fs.readFileSync(assetCache, 'utf8') + '\n' + fs.readFileSync(imeBridge, 'utf8');
+  const jsText = fs.readFileSync(js, 'utf8') + '\n' + fs.readFileSync(assetCache, 'utf8') + '\n' + fs.readFileSync(imeBridge, 'utf8') + '\n' + fs.readFileSync(modInstaller, 'utf8');
   const cssText = fs.readFileSync(css, 'utf8');
   const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]));
   const wanted = [...new Set([...jsText.matchAll(/getElementById\(\s*"([^"]+)"\s*\)/g)].map(m => m[1]))];
@@ -753,44 +754,52 @@ function checkProfilePathSSOT() {
   // places with three different defaults ("web_user", none, and a hardcoded "/home/web_user"),
   // so changing the default name or the directory layout meant finding all five. Both are now
   // declared once; this keeps a sixth copy from appearing.
-  const jsPath = path.join(root, 'shell/shell.js');
-  if (!fs.existsSync(jsPath)) return;
-  const js = fs.readFileSync(jsPath, 'utf8');
-  const lines = js.split(/\r?\n/);
+  // The declarations live in shell.js, but consumers are split across shell scripts
+  // (modRoot moved to mod-installer.js in round 33), so the ban scans both files and
+  // the use-count pools them. Only shell.js may hold the declaration literals.
+  const scanFiles = [
+    { p: path.join(root, 'shell/shell.js'), label: 'shell.js', allowDecls: true },
+    { p: path.join(root, 'shell/mod-installer.js'), label: 'shell/mod-installer.js', allowDecls: false },
+  ].filter(f => fs.existsSync(f.p));
+  if (!scanFiles.length) return;
+  const texts = scanFiles.map(f => ({ ...f, text: fs.readFileSync(f.p, 'utf8') }));
 
   const FLOOR = 4;
-  const helperUses = (js.match(/profile(?:Home|SaveRoot)\(/g) || []).length;
+  const combined = texts.map(t => t.text).join('\n');
+  const helperUses = (combined.match(/profile(?:Home|SaveRoot)\(/g) || []).length;
   if (helperUses < FLOOR) {
     errors.push(`profile path SSOT: only ${helperUses} uses of profileHome/profileSaveRoot (floor ${FLOOR})`);
     return;
   }
 
   const offenders = [];
-  let inBlockComment = false;
-  lines.forEach((line, i) => {
-    // Track block comments across lines: a doc comment mentioning the path is not a re-derivation.
-    if (inBlockComment) { if (line.includes('*/')) inBlockComment = false; return; }
-    if (/^\s*\/\*/.test(line) && !line.includes('*/')) { inBlockComment = true; return; }
-    if (/^\s*(\/\/|\/\*|\*)/.test(line)) return;
-    // Only two places may hold these literals: the constant declarations, and profileHome's own
-    // definition, which owns the "/home/" prefix. profileSaveRoot is deliberately NOT exempt, so
-    // a literal reappearing there is still caught.
-    const isConstDecl = /const (?:PROFILE_DEFAULT|SAVE_DIR)\s*=/.test(line);
-    const isHomeDef = /function profileHome\s*\(/.test(line);
-    if (isConstDecl || isHomeDef) return;
-    // Any literal "/home/" outside the helper definition is a re-derived save root.
-    if (/["'`]\/home\//.test(line)) {
-      offenders.push(`shell.js:${i + 1} builds a home path by hand (use profileHome/profileSaveRoot)`);
-    }
-    // The default profile name must live in exactly one constant.
-    if (/"web_user"/.test(line)) {
-      offenders.push(`shell.js:${i + 1} hardcodes the default profile name (use PROFILE_DEFAULT)`);
-    }
-    // The save directory name must live in exactly one constant.
-    if (/["'`][^"'`]*\/\.cataclysm-dda/.test(line)) {
-      offenders.push(`shell.js:${i + 1} hardcodes the save directory name (use SAVE_DIR)`);
-    }
-  });
+  for (const { text, label, allowDecls } of texts) {
+    let inBlockComment = false;
+    text.split(/\r?\n/).forEach((line, i) => {
+      // Track block comments across lines: a doc comment mentioning the path is not a re-derivation.
+      if (inBlockComment) { if (line.includes('*/')) inBlockComment = false; return; }
+      if (/^\s*\/\*/.test(line) && !line.includes('*/')) { inBlockComment = true; return; }
+      if (/^\s*(\/\/|\/\*|\*)/.test(line)) return;
+      // Only two places may hold these literals: the constant declarations, and profileHome's own
+      // definition, which owns the "/home/" prefix. profileSaveRoot is deliberately NOT exempt, so
+      // a literal reappearing there is still caught.
+      const isConstDecl = allowDecls && /const (?:PROFILE_DEFAULT|SAVE_DIR)\s*=/.test(line);
+      const isHomeDef = allowDecls && /function profileHome\s*\(/.test(line);
+      if (isConstDecl || isHomeDef) return;
+      // Any literal "/home/" outside the helper definition is a re-derived save root.
+      if (/["'`]\/home\//.test(line)) {
+        offenders.push(`${label}:${i + 1} builds a home path by hand (use profileHome/profileSaveRoot)`);
+      }
+      // The default profile name must live in exactly one constant.
+      if (/"web_user"/.test(line)) {
+        offenders.push(`${label}:${i + 1} hardcodes the default profile name (use PROFILE_DEFAULT)`);
+      }
+      // The save directory name must live in exactly one constant.
+      if (/["'`][^"'`]*\/\.cataclysm-dda/.test(line)) {
+        offenders.push(`${label}:${i + 1} hardcodes the save directory name (use SAVE_DIR)`);
+      }
+    });
+  }
 
   if (offenders.length) {
     errors.push(`profile path SSOT violated: ${offenders.join('; ')}`);
