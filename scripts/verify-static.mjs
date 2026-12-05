@@ -1010,9 +1010,10 @@ function checkBenchTierAccounting() {
   // record. Two legitimate classes exist: sources the runner builds, and one-off
   // measurement sources that FACTS.md names as the code behind a recorded result
   // (activity_profiler_logic.cpp, input_queue_*.c, progress_refresh_rate.c).
-  // yield_input_latency.c is the one named exception (D-029): not in the case list
-  // and not named in FACTS.md either — only its raw log header names it.
-  const EXCEPTIONS = new Set(['yield_input_latency.c']);
+  // There is no exception set: the former sole exception, yield_input_latency.c,
+  // was deleted in round 40 (never wired into any runner or FACTS entry; its raw
+  // log is retained and the source remains in git history — see D-029).
+  const EXCEPTIONS = new Set([]);
   const factsPath = path.join(root, 'docs/measurements/FACTS.md');
   const facts = fs.existsSync(factsPath) ? fs.readFileSync(factsPath, 'utf8') : '';
   const srcFiles = benchFiles.filter(f => /\.(c|cpp)$/.test(f));
