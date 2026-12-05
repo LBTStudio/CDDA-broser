@@ -38,7 +38,7 @@ owner — the map cannot silently rot.
 
 | Key | Authoritative source | Kind | Consumed by |
 |---|---|---|---|
-| `CDDA_PROFILE` | `shell/shell.js` | runtime global | `shell/shell.js` |
+| `CDDA_PROFILE` | `shell/profile.js` | runtime global | `shell/shell.js`, `shell/boot.js`, `shell/mod-installer.js` |
 | `CDDA_DATA_VERSION` | `shell/shell.js` | runtime env | `shell/shell.js`, patched C++ cache keys |
 
 ## Shell ↔ C++ bridge contract
@@ -48,13 +48,13 @@ the call. `ci/apply-patches.sh` greps for both sides after patching, so a rename
 
 | Key | Authoritative source | Emitted by |
 |---|---|---|
-| `CDDA_ON_IDBFS_MOUNTED` | `shell/shell.js` | patched `src/main.cpp` |
-| `CDDA_ON_IDBFS_SYNC_STATE` | `shell/shell.js` | patched `src/main.cpp` |
-| `CDDA_ON_IDBFS_ERROR` | `shell/shell.js` | patched `src/main.cpp` |
-| `setFsNeedsSync` | patched `src/main.cpp` (defines) | called from `shell/shell.js` |
-| `CDDA_SET_TEXT_INPUT` | `shell/shell.js` | patched `src/sdltiles.cpp` |
-| `cdda_web_wants_ime` | `shell/shell.js` | patched `src/sdltiles.cpp` |
-| `cddaImeState` | `shell/shell.js` (defines) | read by patched `src/sdltiles.cpp` IME bridge |
+| `CDDA_ON_IDBFS_MOUNTED` | `shell/persistence.js` | patched `src/main.cpp` |
+| `CDDA_ON_IDBFS_SYNC_STATE` | `shell/persistence.js` | patched `src/main.cpp` |
+| `CDDA_ON_IDBFS_ERROR` | `shell/persistence.js` | patched `src/main.cpp` |
+| `setFsNeedsSync` | patched `src/main.cpp` (defines) | called from `shell/mod-installer.js` |
+| `CDDA_SET_TEXT_INPUT` | `shell/ime-bridge.js` | patched `src/sdltiles.cpp` |
+| `cdda_web_wants_ime` | patched `src/sdltiles.cpp` (defines) | patched C++ text-input notification |
+| `cddaImeState` | `shell/ime-bridge.js` (defines) | read by patched `src/sdltiles.cpp` IME bridge |
 
 ## Notes
 

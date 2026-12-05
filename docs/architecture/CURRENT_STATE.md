@@ -19,7 +19,7 @@ flowchart LR
     C[ci/*.sh]
     A[.github/actions/*]
     W[.github/workflows/build-and-release.yml]
-    S[shell/index.html + shell.css + asset-cache.js + ime-bridge.js + shell.js + boot.js + mod-installer.js + error-reporting.js]
+    S[shell/index.html + shell.css + profile.js + asset-cache.js + ime-bridge.js + shell.js + boot.js + persistence.js + mod-installer.js + error-reporting.js]
     M[mods/]
   end
   U[Upstream CDDA 0.I] -->|prepare-cdda-source| Build
@@ -52,7 +52,7 @@ boundary is violated; a row with no enforcement is documented knowledge only.
 | Patch apply order | `ci/apply-patches.sh` `PATCHES` | `checkPatchManifest` |
 | Patch responsibility / overlap / order invariants | `docs/architecture/PATCH_OWNERSHIP.md` | `checkPatchManifest` |
 | Configuration keys | `docs/architecture/CONFIG_OWNERSHIP.md` | `checkConfigOwnership` |
-| Per-player save path | `shell/shell.js` (`PROFILE_DEFAULT`, `SAVE_DIR`, `profileHome`, `profileSaveRoot`) | `checkProfilePathSSOT` |
+| Per-player save path | `shell/profile.js` (`PROFILE_DEFAULT`, `SAVE_DIR`, `profileHome`, `profileSaveRoot`) | `checkProfilePathSSOT` |
 | Emscripten asset base name | `shell/asset-cache.js` (`ASSET_BASE`/`ASSET_WASM`/`ASSET_DATA`) mirrored against `ci/make-args.sh` (`CDDA_TARGET_JS`/`_WASM`/`_DATA`/`_DATA_JS`), consumed by `shell/shell.js` (boot), `ci/prepare-data.sh`, `ci/prepare-bundle.sh`, `ci/stage-site.sh` | `checkAssetNameSSOT` |
 | Bench tier accounting | `bench/run-tests.sh` (run/skip lists) + `bench/run-all.sh` (`BROWSER_BENCHES`) vs the files in `bench/` | `checkBenchTierAccounting` |
 | Patch shared-file overlap | `docs/architecture/PATCH_OWNERSHIP.md` overlap table | `checkPatchOverlapMap` |
@@ -61,7 +61,7 @@ boundary is violated; a row with no enforcement is documented knowledge only.
 | CDDA source-tree precondition | `ci/require-cdda-source.sh` | `checkCddaSourcePrecondition` |
 | Build progress rendering | `ci/progress.sh` | `checkConfigOwnership` (`PROGRESS_INPLACE`) |
 | Asset cache name | `shell/asset-cache.js` (`ASSET_CACHE`/`ASSET_CACHE_PREFIX`) | `checkShellStorageKeys` |
-| Runtime shell (profile UI, boot/settings/export, asset cache, mods, IME, errors) | `shell/shell.js` + `shell/boot.js` + `shell/asset-cache.js` + `shell/ime-bridge.js` + `shell/mod-installer.js` + `shell/error-reporting.js` + `shell/shell.css` + `shell/index.html` | `checkShellContract`, `checkDistSync` |
+| Runtime shell (profile UI, boot/settings/export, asset cache, mods, IME, errors) | `shell/shell.js` + `shell/profile.js` + `shell/boot.js` + `shell/persistence.js` + `shell/asset-cache.js` + `shell/ime-bridge.js` + `shell/mod-installer.js` + `shell/error-reporting.js` + `shell/shell.css` + `shell/index.html` | `checkShellContract`, `checkDistSync` |
 | Shell ↔ C++ bridge names | `docs/architecture/CONFIG_OWNERSHIP.md` bridge table | `checkConfigOwnership`, `checkBridgeContract` |
 | Site staging contract | `ci/stage-site.sh` | `checkShellContract` |
 | Browser-side tracked snapshot | `dist/` (generated from `shell/`) | `checkDistSync` |
@@ -96,7 +96,7 @@ workflow, because a standalone entrypoint cannot read workflow YAML; its upstrea
 
 | State | Owner | Persistence | Compatibility constraint |
 |---|---|---|---|
-| Profile name / profile list | `shell/shell.js` (`cdda_web_profiles`, `cdda_web_last_profile`) | localStorage | Keys are user-visible state; renaming loses profiles. |
+| Profile name / profile list | `shell/profile.js` (`cdda_web_profiles`, `cdda_web_last_profile`) | localStorage | Keys are user-visible state; renaming loses profiles. |
 | Game saves/config/mods | Upstream CDDA in IDBFS under `$HOME/.cataclysm-dda` | IndexedDB via Emscripten IDBFS | Shell sets `HOME`; patches own mount/sync. |
 | Asset cache | `shell/asset-cache.js` (`cdda-assets-v1`) | Cache Storage | Must degrade safely offline; cache name is a version. |
 | Build outputs | CI artifacts / `build/` / `site/` | ephemeral | Contract enforced by `ci/prepare-bundle.sh` + `ci/stage-site.sh`. |

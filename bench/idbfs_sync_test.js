@@ -162,15 +162,14 @@ const cases = [
   }],
   ['actual shell keeps failure visible and clears it only on recovery', async () => {
     const html = fs.readFileSync(path.join(__dirname, '../shell/index.html'), 'utf8');
-    // shell.js is one of the shell scripts (asset-cache/ime-bridge/mod-installer are separate
-    // files); this slice lives in shell.js, and index.html carries no shell code of its own.
-    const shellJs = fs.readFileSync(path.join(__dirname, '../shell/shell.js'), 'utf8');
+    // The save-warning hooks live in shell/persistence.js since the round-36 split;
+    // index.html carries no shell code of its own.
+    const persistenceJs = fs.readFileSync(path.join(__dirname, '../shell/persistence.js'), 'utf8');
     assert(html.includes('id="save-warning" role="status" aria-live="polite" hidden'));
-    const begin = shellJs.indexOf('      const saveWarning =');
-    const finish = shellJs.indexOf('      var Module =', begin);
-    assert(begin >= 0 && finish > begin);
+    const begin = persistenceJs.indexOf('const saveWarning =');
+    assert(begin >= 0, 'idbfs_sync_test: could not locate const saveWarning in shell/persistence.js');
     const warning = { hidden: true, textContent: '' }, window = {};
-    vm.runInNewContext(shellJs.slice(begin, finish), { window,
+    vm.runInNewContext(persistenceJs.slice(begin), { window,
       document: { getElementById: () => warning }, console: { warn() {} }, noticeMessage() {} });
     window.CDDA_ON_IDBFS_SYNC_STATE(true, '<script>unsafe</script>');
     assert.equal(warning.hidden, false);

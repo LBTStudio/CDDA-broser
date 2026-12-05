@@ -97,7 +97,7 @@ function checkWorkflowManualSync() {
 }
 
 function checkDistSync() {
-  const files = ['index.html', 'favicon.ico', 'Terminus.ttf', 'shell.css', 'shell.js', 'asset-cache.js', 'ime-bridge.js', 'mod-installer.js', 'error-reporting.js', 'boot.js'];
+  const files = ['index.html', 'favicon.ico', 'Terminus.ttf', 'shell.css', 'shell.js', 'asset-cache.js', 'ime-bridge.js', 'mod-installer.js', 'error-reporting.js', 'boot.js', 'profile.js', 'persistence.js'];
   for (const f of files) {
     const src = path.join(root, 'shell', f);
     const dst = path.join(root, 'dist', f);
@@ -132,9 +132,11 @@ function checkShellContract() {
   const modInstaller = path.join(root, 'shell/mod-installer.js');
   const errorReporting = path.join(root, 'shell/error-reporting.js');
   const boot = path.join(root, 'shell/boot.js');
-  for (const f of [idx, css, js, assetCache, imeBridge, modInstaller, errorReporting, boot]) if (!fs.existsSync(f)) { errors.push(`missing shell asset: ${path.relative(root, f)}`); return; }
+  const profile = path.join(root, 'shell/profile.js');
+  const persistence = path.join(root, 'shell/persistence.js');
+  for (const f of [idx, css, js, assetCache, imeBridge, modInstaller, errorReporting, boot, profile, persistence]) if (!fs.existsSync(f)) { errors.push(`missing shell asset: ${path.relative(root, f)}`); return; }
   const html = fs.readFileSync(idx, 'utf8');
-  for (const ref of ['href="shell.css"', 'src="shell.js"', 'src="asset-cache.js"', 'src="ime-bridge.js"', 'src="mod-installer.js"', 'src="error-reporting.js"', 'src="boot.js"']) {
+  for (const ref of ['href="shell.css"', 'src="shell.js"', 'src="asset-cache.js"', 'src="ime-bridge.js"', 'src="mod-installer.js"', 'src="error-reporting.js"', 'src="boot.js"', 'src="profile.js"', 'src="persistence.js"']) {
     if (!html.includes(ref)) errors.push(`shell/index.html missing ${ref}`);
     else ok.push(`shell index references ${ref}`);
   }
@@ -160,7 +162,7 @@ function checkShellContract() {
   // The shell has no bundler, no types and no module system: a renamed element id is a
   // silent null deref, and a class renamed on one side is a silent style loss. The
   // identifiers in the three files are one contract, so assert it here.
-  const jsText = fs.readFileSync(js, 'utf8') + '\n' + fs.readFileSync(assetCache, 'utf8') + '\n' + fs.readFileSync(imeBridge, 'utf8') + '\n' + fs.readFileSync(modInstaller, 'utf8') + '\n' + fs.readFileSync(errorReporting, 'utf8') + '\n' + fs.readFileSync(boot, 'utf8');
+  const jsText = fs.readFileSync(js, 'utf8') + '\n' + fs.readFileSync(assetCache, 'utf8') + '\n' + fs.readFileSync(imeBridge, 'utf8') + '\n' + fs.readFileSync(modInstaller, 'utf8') + '\n' + fs.readFileSync(errorReporting, 'utf8') + '\n' + fs.readFileSync(boot, 'utf8') + '\n' + fs.readFileSync(profile, 'utf8') + '\n' + fs.readFileSync(persistence, 'utf8');
   const cssText = fs.readFileSync(css, 'utf8');
   const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]));
   const wanted = [...new Set([...jsText.matchAll(/getElementById\(\s*"([^"]+)"\s*\)/g)].map(m => m[1]))];
@@ -195,10 +197,14 @@ function checkShellStorageKeys() {
   const cachePath = path.join(root, 'shell/asset-cache.js');
   const jsPath = path.join(root, 'shell/shell.js');
   const bootPath = path.join(root, 'shell/boot.js');
+  const profilePath = path.join(root, 'shell/profile.js');
+  const persistencePath = path.join(root, 'shell/persistence.js');
   if (!fs.existsSync(cachePath)) return;
   const cacheJs = fs.readFileSync(cachePath, 'utf8');
   const js = fs.existsSync(jsPath) ? fs.readFileSync(jsPath, 'utf8') : '';
   const bootJs = fs.existsSync(bootPath) ? fs.readFileSync(bootPath, 'utf8') : '';
+  const profileJs = fs.existsSync(profilePath) ? fs.readFileSync(profilePath, 'utf8') : '';
+  const persistenceJs = fs.existsSync(persistencePath) ? fs.readFileSync(persistencePath, 'utf8') : '';
 
   // Cache Storage names are versioned user-visible state: bump one and the cleanup path must still
   // find the old bucket. That only holds if the prefix is one constant, not a hand-copied literal.
@@ -253,6 +259,8 @@ function checkShellStorageKeys() {
   scanForCacheLiterals(cacheJs);
   scanForCacheLiterals(js);
   scanForCacheLiterals(bootJs);
+  scanForCacheLiterals(profileJs);
+  scanForCacheLiterals(persistenceJs);
   if (offenders.size) {
     errors.push(`shell scripts hardcode cache-name literals instead of using ASSET_CACHE: ${[...offenders].join(', ')}`);
     return;
@@ -759,13 +767,16 @@ function checkProfilePathSSOT() {
   // places with three different defaults ("web_user", none, and a hardcoded "/home/web_user"),
   // so changing the default name or the directory layout meant finding all five. Both are now
   // declared once; this keeps a sixth copy from appearing.
-  // The declarations live in shell.js, but consumers are split across shell scripts
-  // (modRoot moved to mod-installer.js in round 33), so the ban scans both files and
-  // the use-count pools them. Only shell.js may hold the declaration literals.
+  // The declarations live in profile.js since round 36, but consumers are split across
+  // shell scripts (modRoot in mod-installer.js, export in boot.js, Module ENV in
+  // shell.js), so the ban scans them all and the use-count pools them. Only profile.js
+  // may hold the declaration literals.
   const scanFiles = [
-    { p: path.join(root, 'shell/shell.js'), label: 'shell.js', allowDecls: true },
+    { p: path.join(root, 'shell/profile.js'), label: 'shell/profile.js', allowDecls: true },
+    { p: path.join(root, 'shell/shell.js'), label: 'shell.js', allowDecls: false },
     { p: path.join(root, 'shell/mod-installer.js'), label: 'shell/mod-installer.js', allowDecls: false },
     { p: path.join(root, 'shell/boot.js'), label: 'shell/boot.js', allowDecls: false },
+    { p: path.join(root, 'shell/persistence.js'), label: 'shell/persistence.js', allowDecls: false },
   ].filter(f => fs.existsSync(f.p));
   if (!scanFiles.length) return;
   const texts = scanFiles.map(f => ({ ...f, text: fs.readFileSync(f.p, 'utf8') }));
