@@ -1,0 +1,234 @@
+diff --git a/src/active_item_cache.cpp b/src/active_item_cache.cpp
+index a906c78..a07d1c3 100644
+--- a/src/active_item_cache.cpp
++++ b/src/active_item_cache.cpp
+@@ -9,10 +9,21 @@
+ #include "item_pocket.h"
+ #include "safe_reference.h"
+ 
++item_reference::item_reference( point_rel_ms location, safe_reference<item> item_ref,
++                                item *parent, const std::vector<item_pocket const *> &pocket_chain ) :
++    location( location ), item_ref( std::move( item_ref ) ), parent( parent ),
++    pocket_chain_( pocket_chain.empty() ? nullptr :
++                   std::make_shared<const std::vector<item_pocket const *>>( pocket_chain ) )
++{
++}
++
+ float item_reference::spoil_multiplier() const
+ {
++    if( !pocket_chain_ ) {
++        return 1.0F;
++    }
+     return std::accumulate(
+-               pocket_chain.begin(), pocket_chain.end(), 1.0F,
++               pocket_chain_->begin(), pocket_chain_->end(), 1.0F,
+     []( float a, item_pocket const * pk ) {
+         return a * pk->spoil_multiplier();
+     } );
+@@ -20,8 +31,11 @@ float item_reference::spoil_multiplier() const
+ 
+ bool item_reference::has_watertight_container() const
+ {
++    if( !pocket_chain_ ) {
++        return false;
++    }
+     return std::any_of(
+-               pocket_chain.begin(), pocket_chain.end(),
++               pocket_chain_->begin(), pocket_chain_->end(),
+     []( item_pocket const * pk ) {
+         return pk->can_contain_liquid( false );
+     } );
+@@ -108,7 +122,11 @@ std::vector<item_reference> active_item_cache::get_for_processing()
+     std::vector<item_reference> items_to_process;
+     items_to_process.reserve( std::accumulate( active_items.begin(), active_items.end(), std::size_t{ 0 },
+     []( size_t prev, const auto & kv ) {
+-        return prev + kv.second.size() / static_cast<size_t>( kv.first );
++        const size_t count = kv.second.size();
++        const size_t quota = count / static_cast<size_t>( kv.first );
++        // The loop below includes quota == 0: retain that upstream scheduling
++        // exactly, but reserve enough space to avoid growing a second time.
++        return prev + quota + static_cast<size_t>( quota < count );
+     } ) );
+     for( std::pair<const int, std::list<item_reference>> &kv : active_items ) {
+         // Rely on iteration logic to make sure the number is sane.
+diff --git a/src/active_item_cache.h b/src/active_item_cache.h
+index 911bc09..0191d17 100644
+--- a/src/active_item_cache.h
++++ b/src/active_item_cache.h
+@@ -4,6 +4,7 @@
+ 
+ #include <cstddef>
+ #include <list>
++#include <memory>
+ #include <unordered_map>
+ #include <vector>
+ 
+@@ -20,10 +21,18 @@ struct item_reference {
+     safe_reference<item> item_ref;
+     // parent invalidating would also invalidate item_ref so it's safe to use a raw pointers here
+     item *parent = nullptr;
+-    std::vector<item_pocket const *> pocket_chain;
++    item_reference() = default;
++    item_reference( point_rel_ms location, safe_reference<item> item_ref, item *parent,
++                    const std::vector<item_pocket const *> &pocket_chain );
+ 
+     float spoil_multiplier() const;
+     bool has_watertight_container() const;
++
++    private:
++        // Only the ordered pointer list is immutable. Pocket state is read live.
++        // Copies of processing snapshots share the list, not ownership of items
++        // or pockets. An empty chain needs no allocation.
++        std::shared_ptr<const std::vector<item_pocket const *>> pocket_chain_;
+ };
+ 
+ enum class special_item_type : int {
+diff --git a/src/creature_tracker.cpp b/src/creature_tracker.cpp
+index d9f99be..0bce9d6 100644
+--- a/src/creature_tracker.cpp
++++ b/src/creature_tracker.cpp
+@@ -92,11 +92,24 @@ bool creature_tracker::add( const shared_ptr_fast<monster> &critter_ptr )
+         return false;
+     }
+ 
++    monsters_snapshot_.reset();
+     monsters_list.emplace_back( critter_ptr );
+     monsters_by_location[critter.pos_abs()] = critter_ptr;
+     return true;
+ }
+ 
++shared_ptr_fast<const creature_tracker::monster_snapshot>
++creature_tracker::get_monsters_snapshot() const
++{
++    if( !monsters_snapshot_ ) {
++        // Publish only after successful construction. Never mutate a published
++        // vector: nested iteration must retain its original membership/order.
++        monsters_snapshot_ = make_shared_fast<monster_snapshot>( monsters_list.begin(),
++                             monsters_list.end() );
++    }
++    return monsters_snapshot_;
++}
++
+ size_t creature_tracker::size() const
+ {
+     return monsters_list.size();
+@@ -176,11 +189,13 @@ void creature_tracker::remove( const monster &critter )
+ 
+     remove_from_location_map( critter );
+     removed_this_turn_.emplace( *iter );
++    monsters_snapshot_.reset();
+     monsters_list.erase( iter );
+ }
+ 
+ void creature_tracker::clear()
+ {
++    monsters_snapshot_.reset();
+     monsters_list.clear();
+     monsters_by_location.clear();
+     removed_this_turn_.clear();
+@@ -290,6 +305,7 @@ void creature_tracker::remove_dead()
+         monster *const critter = iter->get();
+         if( critter->is_dead() ) {
+             remove_from_location_map( *critter );
++            monsters_snapshot_.reset();
+             iter = monsters_list.erase( iter );
+         } else {
+             ++iter;
+diff --git a/src/creature_tracker.h b/src/creature_tracker.h
+index c846655..3b4a087 100644
+--- a/src/creature_tracker.h
++++ b/src/creature_tracker.h
+@@ -123,6 +123,11 @@ class creature_tracker
+             return monsters_list;
+         }
+ 
++        // Immutable membership/order only. Monsters remain weakly referenced;
++        // liveness and all mutable monster state are checked by the iterator.
++        using monster_snapshot = std::vector<weak_ptr_fast<monster>>;
++        shared_ptr_fast<const monster_snapshot> get_monsters_snapshot() const;
++
+         void serialize( JsonOut &jsout ) const;
+         void deserialize( const JsonArray &ja );
+ 
+@@ -146,6 +151,9 @@ class creature_tracker
+ 
+         std::list<shared_ptr_fast<npc>> active_npc; // NOLINT(cata-serialize)
+         std::vector<shared_ptr_fast<monster>> monsters_list;
++        // One cached generation; active ranges may retain older generations.
++        // Invalidate on EVERY membership change, including deserialize/clear.
++        mutable shared_ptr_fast<const monster_snapshot> monsters_snapshot_; // NOLINT(cata-serialize)
+         // NOLINTNEXTLINE(cata-serialize)
+         std::unordered_map<tripoint_abs_ms, shared_ptr_fast<monster>> monsters_by_location;
+ 
+diff --git a/src/game.cpp b/src/game.cpp
+index e6095f5..3bde567 100644
+--- a/src/game.cpp
++++ b/src/game.cpp
+@@ -13659,10 +13659,9 @@ bool game::non_dead_range<Creature>::iterator::valid()
+     return true; // must be the avatar
+ }
+ 
+-game::monster_range::monster_range( game &game_ref )
++game::monster_range::monster_range( game &game_ref ) :
++    snapshot( game_ref.critter_tracker->get_monsters_snapshot() )
+ {
+-    const auto &monsters = game_ref.critter_tracker->get_monsters_list();
+-    items.insert( items.end(), monsters.begin(), monsters.end() );
+ }
+ 
+ game::Creature_range::Creature_range( game &game_ref ) : u( &game_ref.u, []( Character * ) { } )
+diff --git a/src/game.h b/src/game.h
+index 4086877..a38c298 100644
+--- a/src/game.h
++++ b/src/game.h
+@@ -444,12 +444,12 @@ class game
+                     private:
+                         bool valid();
+                     public:
+-                        std::vector<weak_ptr_fast<T>> &items;
+-                        typename std::vector<weak_ptr_fast<T>>::iterator iter;
++                        const std::vector<weak_ptr_fast<T>> &items;
++                        typename std::vector<weak_ptr_fast<T>>::const_iterator iter;
+                         shared_ptr_fast<T> current;
+ 
+-                        iterator( std::vector<weak_ptr_fast<T>> &i,
+-                                  const typename std::vector<weak_ptr_fast<T>>::iterator t ) : items( i ), iter( t ) {
++                        iterator( const std::vector<weak_ptr_fast<T>> &i,
++                                  const typename std::vector<weak_ptr_fast<T>>::const_iterator t ) : items( i ), iter( t ) {
+                             while( iter != items.end() && !valid() ) {
+                                 ++iter;
+                             }
+@@ -486,8 +486,21 @@ class game
+ 
+         class monster_range : public non_dead_range<monster>
+         {
++            private:
++                // Hide the mutable base storage: this range uses an immutable
++                // weak snapshot, not a borrowed tracker vector or owning copy.
++                using non_dead_range<monster>::items;
++                using non_dead_range<monster>::push_back;
++                shared_ptr_fast<const std::vector<weak_ptr_fast<monster>>> snapshot;
++
+             public:
+                 explicit monster_range( game &game_ref );
++                iterator begin() {
++                    return iterator( *snapshot, snapshot->begin() );
++                }
++                iterator end() {
++                    return iterator( *snapshot, snapshot->end() );
++                }
+         };
+ 
+         class npc_range : public non_dead_range<npc>
+diff --git a/src/savegame.cpp b/src/savegame.cpp
+index 839ccd3..2fcc324 100644
+--- a/src/savegame.cpp
++++ b/src/savegame.cpp
+@@ -1821,6 +1821,7 @@ void faction_manager::deserialize( const JsonValue &jv )
+ 
+ void creature_tracker::deserialize( const JsonArray &ja )
+ {
++    monsters_snapshot_.reset();
+     monsters_list.clear();
+     monsters_by_location.clear();
+     for( JsonValue jv : ja ) {

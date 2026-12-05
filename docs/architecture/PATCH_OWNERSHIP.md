@@ -19,15 +19,14 @@ missing patch, or when the documented order invariants below are violated.
 | 7 | `input-queue` | 20.9 KB | 1 | no | Ordered input queue so keystrokes are not dropped |
 | 8 | `activity-perf` | 22.9 KB | 3 | no | Chunked multi-turn activity progress |
 | 9 | `runtime-efficiency` | 45.1 KB | 15 | no | Safe runtime efficiency; supersedes unsafe F-20 throttle |
-| 10 | `monster-snapshot` | 5.3 KB | 5 | no | Eliminate redundant creature scans; share immutable weak snapshots |
-| 11 | `item-snapshot` | 3.3 KB | 2 | no | Share immutable item ancestry; preserve active-item scheduling |
-| 12 | `gear-guide` | 22.4 KB | 3 | no | Clothing advisor reachable and conservative |
-| 13 | `browser-runtime` | 12.8 KB | 7 | no | Prevent mouse movement from bypassing activity pacing |
-| 14 | `mapbuffer-fixed-arrays` | 2.4 KB | 1 | no | Fixed arrays for four-submap save setup |
-| 15 | `visible-creature-position-cache` | 1.6 KB | 1 | no | Cache positions during visible-creature filtering |
-| 16 | `large-entity-churn` | 5.2 KB | 2 | no | Reduce cost of large monster/object churn |
-| 17 | `target-view-controls` | 2.4 KB | 2 | no | Restore targeting view; enable keyboard panning |
-| 18 | `treatment-highlight` | 2.2 KB | 3 | no | Amber selection background for the treatment body-part menu only; on main it was applied by a special-cased block after the manifest loop, folded into the manifest at the end in Round 43 |
+| 10 | `snapshot-sharing` | 9.3 KB | 7 | no | Eliminate redundant creature scans and share immutable item ancestry/snapshots; merged from monster-snapshot + item-snapshot in Round 45 — final tree byte-identical to the two-patch sequence |
+| 11 | `gear-guide` | 22.4 KB | 3 | no | Clothing advisor reachable and conservative |
+| 12 | `browser-runtime` | 12.8 KB | 7 | no | Prevent mouse movement from bypassing activity pacing |
+| 13 | `mapbuffer-fixed-arrays` | 2.4 KB | 1 | no | Fixed arrays for four-submap save setup |
+| 14 | `visible-creature-position-cache` | 1.6 KB | 1 | no | Cache positions during visible-creature filtering |
+| 15 | `large-entity-churn` | 5.2 KB | 2 | no | Reduce cost of large monster/object churn |
+| 16 | `target-view-controls` | 2.4 KB | 2 | no | Restore targeting view; enable keyboard panning |
+| 17 | `treatment-highlight` | 2.2 KB | 3 | no | Amber selection background for the treatment body-part menu only; on main it was applied by a special-cased block after the manifest loop, folded into the manifest at the end in Round 43 |
 
 ## Order invariants (load-bearing, asserted by CI)
 
@@ -53,9 +52,9 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/cata_web_yield.cpp` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime` |
 | `src/cata_web_yield.h` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime` |
 | `src/character.cpp` | `runtime-efficiency` → `visible-creature-position-cache` |
-| `src/creature_tracker.cpp` | `monster-snapshot` → `large-entity-churn` |
+| `src/creature_tracker.cpp` | `snapshot-sharing` → `large-entity-churn` |
 | `src/do_turn.cpp` | `activity-and-ime` → `activity-perf` → `runtime-efficiency` → `browser-runtime` |
-| `src/game.cpp` | `world-yield` → `activity-and-ime` → `runtime-efficiency` → `monster-snapshot` |
+| `src/game.cpp` | `world-yield` → `activity-and-ime` → `runtime-efficiency` → `snapshot-sharing` |
 | `src/init.cpp` | `init-yield` → `activity-and-ime` |
 | `src/input_context.cpp` | `world-yield` → `activity-and-ime` |
 | `src/input_popup.cpp` | `activity-and-ime` → `runtime-efficiency` |
@@ -71,9 +70,10 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 
 | Candidate | Verdict | Reasoning |
 |---|---|---|
-| Any single patch folded into another | **No, blocked** | Patches are line-anchored against pristine upstream CDDA 0.I. Merging changes hunk offsets for every later patch and cannot be verified without a full emsdk build. The patch *order* already provides the coupling that a merge would add. |
+| Any single patch folded into another | **No, blocked** | Patches are line-anchored against pristine upstream CDDA 0.I. Merging changes hunk offsets for every later patch and cannot be verified without a full emsdk build. The patch *order* already provides the coupling that a merge would add. Proven exceptions are the consecutive same-concern pairs merged in Rounds 42/45, each with byte-identical-tree proof plus CI re-validation; anything else stays separate. |
 | `loader-yield` / `mod-finalize-yield` merged | **Done (Round 42)** | Both only touched `src/init.cpp`, sat consecutively in the manifest (positions 2–3), and shared one concern (init yielding). Merged into `init-yield` at position 2; proven by applying on a pristine 0.I tree — the final tree is byte-identical to the original two-patch sequence, and all later patches still apply. Compile re-validation via CI dispatch. |
 | `activity-perf` + `runtime-efficiency` merged | **No** | `runtime-efficiency` explicitly records that it supersedes F-20's unsafe throttle; keeping them separate preserves that history and lets the unsafe variant be diffed away. |
+| `monster-snapshot` / `item-snapshot` merged | **Done (Round 45)** | Consecutive positions, one concern (immutable snapshot sharing for creatures/items). Merged into `snapshot-sharing`; proven byte-identical final tree on a pristine 0.I checkout including the source-anchored steps, then CI re-validated. |
 
 ## Blocked work (needs build verification)
 
@@ -84,4 +84,6 @@ members are separated responsibilities (world yield, IME scopes, input queue, ru
 whose layering is documented in the invariants above; merging them would recreate the coupling the
 order already expresses, at ~133 KB of review surface. The manifest union with main's nine additional
 patches (18 total, treatment-highlight folded in from its special-cased block) was validated by
-applying the full merged manifest on a pristine 0.I tree in Round 43.
+applying the full merged manifest on a pristine 0.I tree in Round 43. `monster-snapshot` +
+`item-snapshot` were merged the same way in Round 45 (consecutive positions, one concern:
+immutable snapshot sharing; byte-identical final tree, CI re-validated).

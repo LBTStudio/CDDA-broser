@@ -48,8 +48,7 @@ activity-and-ime
 input-queue
 activity-perf
 runtime-efficiency
-monster-snapshot
-item-snapshot
+snapshot-sharing
 gear-guide
 browser-runtime
 mapbuffer-fixed-arrays
