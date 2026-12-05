@@ -49,6 +49,7 @@ echo "=================================================================="
 # ---- CDDA ソース不要 ------------------------------------------------
 run_case "asset_loader_test.js" node asset_loader_test.js
 run_case "ime_bridge_test.js" node ime_bridge_test.js
+run_case "verify-negative-tests.mjs" node ../scripts/verify-negative-tests.mjs
 
 # ---- パッチ適用済み CDDA ソースが必要 --------------------------------
 if [ -n "$CDDA_SRC" ]; then
