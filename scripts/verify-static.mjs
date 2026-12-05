@@ -1044,6 +1044,93 @@ function checkBenchTierAccounting() {
   ok.push(`bench tiers fully accounted (${testFiles.length} tests, ${entries.length} browser benches, ${srcFiles.length} sources)`);
 }
 
+function checkShellInterfaces() {
+  // The eight shell scripts share one global lexical scope, so every top-level
+  // declaration is effectively exported. That makes the per-file declaration lists
+  // the module interfaces: a name referenced from another file is public contract,
+  // a name referenced only at home is internal. This guard pins both sets (and the
+  // window.* bridge assignments) so interfaces change deliberately, in code and in
+  // docs/architecture/SHELL_INTERFACES.md, never by drift. Cross-file duplicates are
+  // already impossible (checkShellContract parses the concatenation as one scope);
+  // this guard covers the classification dimension that parse cannot see.
+  const FILES = ['profile.js', 'asset-cache.js', 'ime-bridge.js', 'shell.js', 'boot.js', 'persistence.js', 'mod-installer.js', 'error-reporting.js'];
+  const EXPECTED = {
+    'profile.js': {
+      defined: ['LS_LAST', 'LS_PROFILES', 'PROFILE_DEFAULT', 'SAVE_DIR', 'acquireProfileTabLock', 'activitySpeed', 'getLastProfile', 'getProfiles', 'prefersWebGL', 'profileHome', 'profileInput', 'profileLaunchPending', 'profileList', 'profileSaveRoot', 'profileScreen', 'profileStart', 'renderProfileChips', 'rendererMode', 'sanitize', 'savedActivitySpeed', 'savedRenderer', 'setLastProfile', 'setProfiles', 'startGame'],
+      public: ['PROFILE_DEFAULT', 'profileHome', 'profileSaveRoot', 'rendererMode', 'startGame'],
+      window: ['CDDA_ACTIVITY_FAST', 'CDDA_PROFILE'],
+    },
+    'asset-cache.js': {
+      defined: ['ASSET_ACTIVE_KEY', 'ASSET_BUNDLE_COMPLETE', 'ASSET_BUNDLE_PREFIX', 'ASSET_BASE', 'ASSET_CACHE_V1', 'ASSET_DATA', 'ASSET_DATA_JS', 'ASSET_META_CACHE', 'ASSET_WASM', 'BOOT_ASSET_URLS', 'LEGACY_ASSET_BUNDLE_COMPLETE', 'LEGACY_ASSET_CACHE', 'UTILITY_SCRIPT_CACHE', 'activeAssetCacheName', 'assetCacheBatchActive', 'assetCacheFallbackUsed', 'assetProgress', 'assetReadCache', 'assetTags', 'cachedAssetResponse', 'commitAssetCacheBatch', 'ensureUtilityLibrary', 'getUtilityScriptText', 'instantiateCachedWasm', 'pendingAssetCacheWrites', 'precacheUtilityScripts', 'readBundleFromCache', 'readCompleteCachedBundle', 'showLoadProgress', 'utilityLibraryLoads', 'utilityScriptUrls', 'utilityTextLoads'],
+      public: ['ASSET_BASE', 'ASSET_CACHE_V1', 'ASSET_DATA', 'ASSET_DATA_JS', 'ASSET_WASM', 'BOOT_ASSET_URLS', 'assetCacheBatchActive', 'assetCacheFallbackUsed', 'assetTags', 'cachedAssetResponse', 'commitAssetCacheBatch', 'ensureUtilityLibrary', 'instantiateCachedWasm', 'pendingAssetCacheWrites', 'precacheUtilityScripts', 'readCompleteCachedBundle'],
+      window: [],
+    },
+    'ime-bridge.js': {
+      defined: ['imeComposing', 'imeProxy', 'imeRefocus', 'imeSwallowKey', 'imeWanted'],
+      public: [],
+      window: ['CDDA_SET_TEXT_INPUT', 'cddaImeState'],
+    },
+    'shell.js': {
+      defined: ['Module', 'canvas', 'loadingMessage', 'settingsMenu'],
+      public: ['Module', 'canvas', 'loadingMessage', 'settingsMenu'],
+      window: [],
+    },
+    'boot.js': {
+      defined: ['boot', 'booted', 'loadScript', 'loadScriptDirect', 'noticeMessage', 'noticeTimer'],
+      public: ['boot', 'booted', 'noticeMessage'],
+      window: [],
+    },
+    'persistence.js': {
+      defined: ['applyWebRenderer', 'cddaFilesystemReady', 'cddaFilesystemUnavailable', 'cddaStorageProtectionGranted', 'cddaSyncFailure', 'migrateJapaneseDefault', 'requestStorageProtection', 'saveWarning', 'updateSaveWarning'],
+      public: ['cddaFilesystemReady', 'migrateJapaneseDefault', 'requestStorageProtection'],
+      window: ['CDDA_ON_IDBFS_ERROR', 'CDDA_ON_IDBFS_MOUNTED', 'CDDA_ON_IDBFS_SYNC_STATE', 'CDDA_ON_STORAGE_PERSIST'],
+    },
+    'mod-installer.js': {
+      defined: ['fsReady', 'listInstalledMods', 'modRoot', 'removeDirRecursive', 'renderModList', 'requestPersist'],
+      public: ['fsReady'],
+      window: [],
+    },
+    'error-reporting.js': {
+      defined: ['errorDetail', 'errorHint', 'errorOverlay', 'errorShown', 'showFatalError'],
+      public: ['errorShown', 'showFatalError'],
+      window: ['onbeforeunload', 'onerror'],
+    },
+  };
+
+  const texts = new Map();
+  for (const f of FILES) {
+    const p = path.join(root, 'shell', f);
+    if (!fs.existsSync(p)) { errors.push(`shell interface: missing shell/${f}`); return; }
+    texts.set(f, fs.readFileSync(p, 'utf8'));
+  }
+  const definedOf = (f) => {
+    const indent = f === 'shell.js' ? 6 : 0;
+    const re = new RegExp('^' + ' '.repeat(indent) + '(?:const|let|var|function|async function)\\s+([A-Za-z_$][\\w$]*)', 'gm');
+    return [...new Set([...texts.get(f).matchAll(re)].map(m => m[1]))].sort();
+  };
+  const windowOf = (f) => [...new Set([...texts.get(f).matchAll(/window\.([A-Za-z_$][\w$]*)\s*=(?!=)/g)].map(m => m[1]))].sort();
+
+  let total = 0;
+  const problems = [];
+  for (const f of FILES) {
+    const defined = definedOf(f);
+    total += defined.length;
+    const exp = EXPECTED[f];
+    for (const n of defined.filter(n => !exp.defined.includes(n))) problems.push(`${f} declares undeclared top-level ${n} (classify it in SHELL_INTERFACES.md + this guard)`);
+    for (const n of exp.defined.filter(n => !defined.includes(n))) problems.push(`${f} no longer declares ${n} (interface shrank without a record)`);
+    const win = windowOf(f);
+    for (const n of win.filter(n => !exp.window.includes(n))) problems.push(`${f} assigns undeclared window.${n}`);
+    for (const n of exp.window.filter(n => !win.includes(n))) problems.push(`${f} no longer assigns window.${n}`);
+    const others = FILES.filter(o => o !== f).map(o => texts.get(o));
+    const pub = defined.filter(n => others.some(t => new RegExp('\\b' + n.replace(/\$/g, '\\$') + '\\b').test(t))).sort();
+    for (const n of pub.filter(n => !exp.public.includes(n))) problems.push(`${f}: ${n} is now referenced from another script but is not public interface (promote it in SHELL_INTERFACES.md + this guard)`);
+    for (const n of exp.public.filter(n => !pub.includes(n))) problems.push(`${f}: ${n} was public interface but is no longer referenced externally (stale declaration of contract)`);
+  }
+  if (total < 50) problems.push(`only ${total} top-level shell declarations parsed (floor 50; guard would be vacuous)`);
+  if (problems.length) { errors.push(`shell interface drift: ${problems.join('; ')}`); return; }
+  ok.push(`shell script interfaces match SHELL_INTERFACES.md (${total} top-level names classified)`);
+}
+
 function checkPatchOverlapMap() {
   // PATCH_OWNERSHIP.md's shared-file table is what tells a maintainer whether a patch can be
   // reordered or merged. It is derivable from the patches, so it should not be trusted by hand:
@@ -1199,6 +1286,7 @@ checkSelfDirResolution();
 checkProfilePathSSOT();
 checkAssetNameSSOT();
 checkBenchTierAccounting();
+checkShellInterfaces();
 checkPatchOverlapMap();
 checkVerifyStaticInCi();
 checkPatchManifest();

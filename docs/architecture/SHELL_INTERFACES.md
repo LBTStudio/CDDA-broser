@@ -1,0 +1,95 @@
+# Shell Script Interfaces
+
+The eight shell scripts are classic scripts sharing one global lexical scope:
+every top-level `const`/`let`/`var`/`function` is visible to every other file.
+That makes the declaration lists below the module interfaces. A name referenced
+from another file is **public** contract; a name referenced only in its own
+file is **internal** (still global by scope mechanics, but no other file may
+depend on it). `window.*` assignments are the bridge to the C++ runtime and
+to each other.
+
+**Enforcement**: `checkShellInterfaces` in `scripts/verify-static.mjs` re-derives
+all three sets from the sources and fails on any drift — an unclassified new
+top-level name, a vanished one, an internal name becoming cross-referenced, a
+public name losing its external reference, or a `window.*` assignment appearing
+or disappearing. Changing an interface means updating this document and the
+guard's expected sets in the same commit. Duplicate names across files are
+already impossible: `checkShellContract` parses the concatenation as one scope.
+
+Load order (also asserted by the guard): `profile.js` → `asset-cache.js` →
+`ime-bridge.js` → `shell.js` → `boot.js` → `persistence.js` →
+`mod-installer.js` → `error-reporting.js`.
+
+## profile.js — player profiles & startup preferences
+
+Public: `PROFILE_DEFAULT`, `profileHome`, `profileSaveRoot`, `rendererMode`
+(read by persistence.js for the post-mount renderer choice), `startGame`.
+`window.CDDA_PROFILE` and `window.CDDA_ACTIVITY_FAST` are assigned
+here. Internal: LS keys, `SAVE_DIR`, profile list storage/canonicalization
+(`sanitize`, `getProfiles`, `setProfiles`, `getLastProfile`, `setLastProfile`,
+`renderProfileChips`), the per-tab lock (`acquireProfileTabLock`,
+`profileLaunchPending`), the WebGL probe (`prefersWebGL`, `savedRenderer`), and
+the private element consts.
+
+Note: classification is mechanical — any textual reference from another script
+(comments included) makes a name public. `startGame` qualifies through boot.js's
+header comment; that is intentional conservatism, not a runtime dependency.
+
+## asset-cache.js — atomic release bundle cache & utility libraries
+
+Public: `ASSET_BASE`, `ASSET_DATA`, `ASSET_WASM`, `ASSET_DATA_JS`,
+`ASSET_CACHE_V1`, `BOOT_ASSET_URLS`, `assetTags`, `cachedAssetResponse`,
+`readCompleteCachedBundle`, `commitAssetCacheBatch`, `instantiateCachedWasm`,
+`ensureUtilityLibrary`, `precacheUtilityScripts`, and the batch state shared
+with boot.js (`assetCacheBatchActive`, `assetCacheFallbackUsed`,
+`pendingAssetCacheWrites`). Internal: bundle naming constants
+(`ASSET_BUNDLE_PREFIX`, `ASSET_META_CACHE`, `LEGACY_*`), progress display
+(`showLoadProgress`, `assetProgress`), bundle read/validate helpers
+(`readBundleFromCache`), and the utility-script loader internals
+(`getUtilityScriptText`, `utilityTextLoads`, `utilityLibraryLoads`,
+`utilityScriptUrls`, `UTILITY_SCRIPT_CACHE`, `activeAssetCacheName`,
+`assetReadCache`). Assigns no `window.*`.
+
+## ime-bridge.js — Japanese input bridge
+
+Public: none (by design — the C++ runtime reaches it only through the window
+bridge). Internal: `imeProxy`, `imeWanted`, `imeComposing`, `imeRefocus`,
+`imeSwallowKey`. Window bridge: `window.cddaImeState` (drained by the patched
+runtime), `window.CDDA_SET_TEXT_INPUT` (called by the patched runtime).
+
+## shell.js — shared element consts & the Module definition
+
+Public: `canvas`, `loadingMessage`, `settingsMenu`, `Module`. This file is the
+Emscripten configuration surface plus the three element handles every other
+script shares. Assigns no `window.*` at top level (Module's own properties are
+the contract with the generated runtime, not window assignments).
+
+## boot.js — boot orchestration, settings, notices, save export
+
+Public: `boot` (called by profile.js `startGame`), `booted` (read by
+mod-installer.js `fsReady`), `noticeMessage` (called by persistence.js and
+mod-installer.js). Internal: `loadScript`, `loadScriptDirect`, `noticeTimer`.
+Assigns no `window.*`.
+
+## persistence.js — post-mount migration & save-warning state machine
+
+Public: `migrateJapaneseDefault` (called by shell.js `Module.preRun`),
+`requestStorageProtection` (called by boot.js `boot()`),
+`cddaFilesystemReady` (read by mod-installer.js `fsReady`). Internal:
+`applyWebRenderer`, `saveWarning`, `updateSaveWarning`, and the warning state
+flags. Window bridge: `window.CDDA_ON_IDBFS_MOUNTED`,
+`window.CDDA_ON_IDBFS_SYNC_STATE`, `window.CDDA_ON_IDBFS_ERROR` (called by the
+patched runtime), `window.CDDA_ON_STORAGE_PERSIST` (called by boot.js).
+
+## mod-installer.js — MOD ZIP installation
+
+Public: `fsReady` (called by boot.js save export). Internal: `modRoot`,
+`listInstalledMods`, `removeDirRecursive`, `renderModList`, `requestPersist`.
+Assigns no `window.*`.
+
+## error-reporting.js — fatal error overlay & global handlers
+
+Public: `showFatalError` (called by shell.js and boot.js), `errorShown` (read
+by ime-bridge.js handlers and boot.js `noticeMessage`). Internal: the overlay
+element consts. Window bridge: `window.onerror`, `window.onbeforeunload`
+(handlers the browser runtime invokes).

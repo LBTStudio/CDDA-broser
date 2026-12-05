@@ -178,6 +178,9 @@ const CASES = [
   { guard: 'checkPatchManifest', label: 'patch dropped from the manifest',
     setup() { mutate('ci/apply-patches.sh', t => dropLines(t, l => l.trim() === 'mo-reader')); },
     needle: 'exists but is not applied by ci/apply-patches.sh' },
+  { guard: 'checkShellInterfaces', label: 'undeclared top-level global in boot.js',
+    setup() { mutate('shell/boot.js', t => t + '\nconst probeNewGlobal = 1;\n'); syncDist('shell/boot.js'); },
+    needle: 'undeclared top-level probeNewGlobal' },
 ];
 
 // ---------- coverage self-check ----------
