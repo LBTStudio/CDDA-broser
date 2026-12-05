@@ -111,6 +111,15 @@
 - Verification: exercised the real code paths against a stubbed `playwright-core` (the dependency is not installed locally, before or after this change) — filtered output, `--all` output, timeout with the last-lines dump, timeout under `--all`, and the missing-argument usage path all match the previous behaviour. `node --check` and `bash -n bench/run-all.sh` pass.
 - Guard: `verify-static` `checkBenchRunnerSingle` fails when more than one `bench/run-bench*.js` exists or when `run-all.sh` references a deleted runner. Negative tests: resurrecting the duplicate → FAIL; pointing `run-all.sh` at `run-bench-all.js` → FAIL (2/2).
 
+### Round 38 — Patch set validated against a real 0.I tree; one malformed patch repaired
+- Status: done (apply-level validation; compile-level still blocked on emsdk)
+- Method: sparse clone (`--depth 1 --filter=blob:none --sparse`, `src/` only — patches touch nothing else) of upstream tag `0.I` (27939e2) into the temp dir, then the real `ci/apply-patches.sh` against `patches/`.
+- Finding: the seventh patch (idbfs-debounce) is malformed in the committed blob — four in-hunk blank context lines are empty instead of a single space, so `git apply` rejects it ("corrupt patch at line 6"). Identical blob at base `edadcc9`; the other nine patches carry the space and apply. Repaired mechanically (hunk-aware scan of all 10 patches; only this file had defects) — content lines unchanged, canonical unified-diff form.
+- Result: after repair, all 10 patches apply in manifest order on the pristine 0.I tree and the script's post-patch grep verifications pass; execution stops only at its python3 steps (local Git Bash has no `python3`/`g++`; with a shim it next stops on cp932 decode / missing g++ — environmental, recorded honestly).
+- First execution of a previously blocked test: `node bench/idbfs_sync_test.js <patched tree>` → **12/12 scenarios PASS**, including the Round 36 persistence.js slice case. asset-loader/IME suites pass as before; `verify-static` PASS (92 checks) after the patch repair.
+- Not validated (unchanged boundary): C++ compilation and patch merging (needs emsdk), `prepare-data.sh` (needs emsdk file_packager), the three python g++ tiers. T8/D-007 updated: apply-order is now proven on the real tree; compile-level merge safety remains the blocked remainder.
+- Note: trailing-whitespace warnings during apply are the local CRLF checkout of patch files (index blobs are LF); not present on Linux CI.
+
 ### Round 37 — Independent review of Rounds 0–36: one false alarm, one dead local build, four unenforced invariants
 - Status: done (review-driven fixes; emsdk/D-029 items unchanged and still blocked)
 - Method: independent read-only reviewer subagent over `edadcc9..HEAD` (reconstructed the diff via reflog/index + file comparison), followed by first-hand verification of every finding against git objects before acting.
