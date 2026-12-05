@@ -23,7 +23,7 @@ fi
 
 SHELL_DIR="$(cd "$(dirname "$SHELL_INDEX")" && pwd)"
 cp "$SHELL_INDEX" "$BUILD_DIR/index.html"
-for asset in shell.css shell.js asset-cache.js; do
+for asset in shell.css shell.js asset-cache.js ime-bridge.js; do
   if [ -f "$SHELL_DIR/$asset" ]; then
     cp "$SHELL_DIR/$asset" "$BUILD_DIR/$asset"
   fi
@@ -39,10 +39,14 @@ if [ ! -s "$BUILD_DIR/asset-cache.js" ]; then
   echo "ERROR: asset-cache.js missing from the staged bundle: $BUILD_DIR/asset-cache.js" >&2
   exit 1
 fi
+if [ ! -s "$BUILD_DIR/ime-bridge.js" ]; then
+  echo "ERROR: ime-bridge.js missing from the staged bundle: $BUILD_DIR/ime-bridge.js" >&2
+  exit 1
+fi
 # Guard: required shell hooks remain present in staged bundle.
 grep -q "showLoadProgress" "$BUILD_DIR/asset-cache.js"
-grep -q "compositionstart" "$BUILD_DIR/shell.js"
-grep -q "compositionupdate" "$BUILD_DIR/shell.js"
+grep -q "compositionstart" "$BUILD_DIR/ime-bridge.js"
+grep -q "compositionupdate" "$BUILD_DIR/ime-bridge.js"
 echo "独自 index.html への差し替えを確認しました"
 
 rm -rf "$SITE_DIR"

@@ -97,7 +97,7 @@ function checkWorkflowManualSync() {
 }
 
 function checkDistSync() {
-  const files = ['index.html', 'favicon.ico', 'Terminus.ttf', 'shell.css', 'shell.js', 'asset-cache.js'];
+  const files = ['index.html', 'favicon.ico', 'Terminus.ttf', 'shell.css', 'shell.js', 'asset-cache.js', 'ime-bridge.js'];
   for (const f of files) {
     const src = path.join(root, 'shell', f);
     const dst = path.join(root, 'dist', f);
@@ -128,9 +128,10 @@ function checkShellContract() {
   const css = path.join(root, 'shell/shell.css');
   const js = path.join(root, 'shell/shell.js');
   const assetCache = path.join(root, 'shell/asset-cache.js');
-  for (const f of [idx, css, js, assetCache]) if (!fs.existsSync(f)) { errors.push(`missing shell asset: ${path.relative(root, f)}`); return; }
+  const imeBridge = path.join(root, 'shell/ime-bridge.js');
+  for (const f of [idx, css, js, assetCache, imeBridge]) if (!fs.existsSync(f)) { errors.push(`missing shell asset: ${path.relative(root, f)}`); return; }
   const html = fs.readFileSync(idx, 'utf8');
-  for (const ref of ['href="shell.css"', 'src="shell.js"', 'src="asset-cache.js"']) {
+  for (const ref of ['href="shell.css"', 'src="shell.js"', 'src="asset-cache.js"', 'src="ime-bridge.js"']) {
     if (!html.includes(ref)) errors.push(`shell/index.html missing ${ref}`);
     else ok.push(`shell index references ${ref}`);
   }
@@ -156,7 +157,7 @@ function checkShellContract() {
   // The shell has no bundler, no types and no module system: a renamed element id is a
   // silent null deref, and a class renamed on one side is a silent style loss. The
   // identifiers in the three files are one contract, so assert it here.
-  const jsText = fs.readFileSync(js, 'utf8') + '\n' + fs.readFileSync(assetCache, 'utf8');
+  const jsText = fs.readFileSync(js, 'utf8') + '\n' + fs.readFileSync(assetCache, 'utf8') + '\n' + fs.readFileSync(imeBridge, 'utf8');
   const cssText = fs.readFileSync(css, 'utf8');
   const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]));
   const wanted = [...new Set([...jsText.matchAll(/getElementById\(\s*"([^"]+)"\s*\)/g)].map(m => m[1]))];

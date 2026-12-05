@@ -6,16 +6,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-// shell.js is the single script source since the round-9 split; index.html no longer carries the
-// IME bridge, so there is no second place to read it from.
-const shellJs = fs.readFileSync(path.join(__dirname, '../shell/shell.js'), 'utf8');
-const start = shellJs.indexOf('      window.cddaImeState =');
-const end = shellJs.indexOf('      var Module =', start);
+// The IME bridge lives in shell/ime-bridge.js since the round-32 split (loaded
+// before shell.js); index.html carries no bridge code of its own.
+const imeJs = fs.readFileSync(path.join(__dirname, '../shell/ime-bridge.js'), 'utf8');
+const start = imeJs.indexOf('window.cddaImeState =');
 // Fail with a diagnostic if the region cannot be located; a stale marker otherwise yields a
 // silently truncated (or empty) slice that only the next assertion happens to notice.
-assert(start >= 0, 'ime_bridge_test: could not locate window.cddaImeState in shell/shell.js');
-assert(end > start, 'ime_bridge_test: could not locate the end of the IME block in shell/shell.js');
-const code = shellJs.slice(start, end);
+assert(start >= 0, 'ime_bridge_test: could not locate window.cddaImeState in shell/ime-bridge.js');
+const code = imeJs.slice(start);
 assert(code.includes('function imeSwallowKey'));
 
 function environment() {
