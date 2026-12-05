@@ -58,10 +58,12 @@ settable batch-state shared with boot.js). Window bridge: `CDDA_ASSETS` itself.
 
 ## ime-bridge.js — Japanese input bridge
 
-Public: none (by design — the C++ runtime reaches it only through the window
-bridge). Internal: `imeProxy`, `imeWanted`, `imeComposing`, `imeRefocus`,
-`imeSwallowKey`. Window bridge: `window.cddaImeState` (drained by the patched
-runtime), `window.CDDA_SET_TEXT_INPUT` (called by the patched runtime).
+Encapsulated since Round 50: the whole body runs in a bare IIFE exposing no
+lexical names at all (there is not even a registry object). The only surface
+is the window bridge: `window.cddaImeState` (drained by the patched runtime)
+and `window.CDDA_SET_TEXT_INPUT` (called by the patched runtime). Everything
+else (`imeProxy`, `imeWanted`, `imeComposing`, `imeRefocus`, `imeSwallowKey`)
+is file-private by construction.
 
 ## shell.js — shared element consts & the Module definition
 

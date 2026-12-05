@@ -13,7 +13,7 @@ const start = imeJs.indexOf('window.cddaImeState =');
 // Fail with a diagnostic if the region cannot be located; a stale marker otherwise yields a
 // silently truncated (or empty) slice that only the next assertion happens to notice.
 assert(start >= 0, 'ime_bridge_test: could not locate window.cddaImeState in shell/ime-bridge.js');
-const code = imeJs.slice(start);
+const code = imeJs.slice(start, imeJs.indexOf('\n})();', start));
 assert(code.includes('function imeSwallowKey'));
 
 function environment() {

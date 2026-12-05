@@ -1069,7 +1069,9 @@ function checkShellInterfaces() {
       registry: ['ASSET_BASE', 'ASSET_CACHE_V1', 'ASSET_DATA', 'ASSET_DATA_JS', 'ASSET_WASM', 'BOOT_ASSET_URLS', 'activeAssetCacheName', 'assetCacheBatchActive', 'assetCacheFallbackUsed', 'assetTags', 'cachedAssetResponse', 'commitAssetCacheBatch', 'ensureUtilityLibrary', 'instantiateCachedWasm', 'pendingAssetCacheWrites', 'precacheUtilityScripts', 'readCompleteCachedBundle'],
     },
     'ime-bridge.js': {
-      defined: ['imeComposing', 'imeProxy', 'imeRefocus', 'imeSwallowKey', 'imeWanted'],
+      // Encapsulated in a bare IIFE since round 50: no lexical exports at all;
+      // the window bridge below is the entire surface.
+      defined: [],
       public: [],
       window: ['CDDA_SET_TEXT_INPUT', 'cddaImeState'],
     },
