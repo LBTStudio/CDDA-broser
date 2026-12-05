@@ -97,7 +97,7 @@ function checkWorkflowManualSync() {
 }
 
 function checkDistSync() {
-  const files = ['index.html', 'favicon.ico', 'Terminus.ttf', 'shell.css', 'shell.js', 'asset-cache.js', 'ime-bridge.js', 'mod-installer.js', 'error-reporting.js'];
+  const files = ['index.html', 'favicon.ico', 'Terminus.ttf', 'shell.css', 'shell.js', 'asset-cache.js', 'ime-bridge.js', 'mod-installer.js', 'error-reporting.js', 'boot.js'];
   for (const f of files) {
     const src = path.join(root, 'shell', f);
     const dst = path.join(root, 'dist', f);
@@ -131,9 +131,10 @@ function checkShellContract() {
   const imeBridge = path.join(root, 'shell/ime-bridge.js');
   const modInstaller = path.join(root, 'shell/mod-installer.js');
   const errorReporting = path.join(root, 'shell/error-reporting.js');
-  for (const f of [idx, css, js, assetCache, imeBridge, modInstaller, errorReporting]) if (!fs.existsSync(f)) { errors.push(`missing shell asset: ${path.relative(root, f)}`); return; }
+  const boot = path.join(root, 'shell/boot.js');
+  for (const f of [idx, css, js, assetCache, imeBridge, modInstaller, errorReporting, boot]) if (!fs.existsSync(f)) { errors.push(`missing shell asset: ${path.relative(root, f)}`); return; }
   const html = fs.readFileSync(idx, 'utf8');
-  for (const ref of ['href="shell.css"', 'src="shell.js"', 'src="asset-cache.js"', 'src="ime-bridge.js"', 'src="mod-installer.js"', 'src="error-reporting.js"']) {
+  for (const ref of ['href="shell.css"', 'src="shell.js"', 'src="asset-cache.js"', 'src="ime-bridge.js"', 'src="mod-installer.js"', 'src="error-reporting.js"', 'src="boot.js"']) {
     if (!html.includes(ref)) errors.push(`shell/index.html missing ${ref}`);
     else ok.push(`shell index references ${ref}`);
   }
@@ -159,7 +160,7 @@ function checkShellContract() {
   // The shell has no bundler, no types and no module system: a renamed element id is a
   // silent null deref, and a class renamed on one side is a silent style loss. The
   // identifiers in the three files are one contract, so assert it here.
-  const jsText = fs.readFileSync(js, 'utf8') + '\n' + fs.readFileSync(assetCache, 'utf8') + '\n' + fs.readFileSync(imeBridge, 'utf8') + '\n' + fs.readFileSync(modInstaller, 'utf8') + '\n' + fs.readFileSync(errorReporting, 'utf8');
+  const jsText = fs.readFileSync(js, 'utf8') + '\n' + fs.readFileSync(assetCache, 'utf8') + '\n' + fs.readFileSync(imeBridge, 'utf8') + '\n' + fs.readFileSync(modInstaller, 'utf8') + '\n' + fs.readFileSync(errorReporting, 'utf8') + '\n' + fs.readFileSync(boot, 'utf8');
   const cssText = fs.readFileSync(css, 'utf8');
   const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]));
   const wanted = [...new Set([...jsText.matchAll(/getElementById\(\s*"([^"]+)"\s*\)/g)].map(m => m[1]))];
@@ -193,9 +194,11 @@ function checkShellStorageKeys() {
   // scans both shell scripts so neither can reintroduce a hand-copied cache name.
   const cachePath = path.join(root, 'shell/asset-cache.js');
   const jsPath = path.join(root, 'shell/shell.js');
+  const bootPath = path.join(root, 'shell/boot.js');
   if (!fs.existsSync(cachePath)) return;
   const cacheJs = fs.readFileSync(cachePath, 'utf8');
   const js = fs.existsSync(jsPath) ? fs.readFileSync(jsPath, 'utf8') : '';
+  const bootJs = fs.existsSync(bootPath) ? fs.readFileSync(bootPath, 'utf8') : '';
 
   // Cache Storage names are versioned user-visible state: bump one and the cleanup path must still
   // find the old bucket. That only holds if the prefix is one constant, not a hand-copied literal.
@@ -249,6 +252,7 @@ function checkShellStorageKeys() {
   };
   scanForCacheLiterals(cacheJs);
   scanForCacheLiterals(js);
+  scanForCacheLiterals(bootJs);
   if (offenders.size) {
     errors.push(`shell scripts hardcode cache-name literals instead of using ASSET_CACHE: ${[...offenders].join(', ')}`);
     return;
@@ -761,6 +765,7 @@ function checkProfilePathSSOT() {
   const scanFiles = [
     { p: path.join(root, 'shell/shell.js'), label: 'shell.js', allowDecls: true },
     { p: path.join(root, 'shell/mod-installer.js'), label: 'shell/mod-installer.js', allowDecls: false },
+    { p: path.join(root, 'shell/boot.js'), label: 'shell/boot.js', allowDecls: false },
   ].filter(f => fs.existsSync(f.p));
   if (!scanFiles.length) return;
   const texts = scanFiles.map(f => ({ ...f, text: fs.readFileSync(f.p, 'utf8') }));
@@ -820,11 +825,13 @@ function checkAssetNameSSOT() {
   // every asset token in the workflow must be one of the four derived names.
   const cachePath = path.join(root, 'shell/asset-cache.js');
   const jsPath = path.join(root, 'shell/shell.js');
+  const bootPath = path.join(root, 'shell/boot.js');
   const mkPath = path.join(root, 'ci/make-args.sh');
   if (!fs.existsSync(cachePath) || !fs.existsSync(mkPath)) return;
   const cacheJs = fs.readFileSync(cachePath, 'utf8');
   const js = fs.existsSync(jsPath) ? fs.readFileSync(jsPath, 'utf8') : '';
-  const combined = cacheJs + '\n' + js;
+  const bootJs = fs.existsSync(bootPath) ? fs.readFileSync(bootPath, 'utf8') : '';
+  const combined = cacheJs + '\n' + js + '\n' + bootJs;
   const mk = fs.readFileSync(mkPath, 'utf8');
 
   const baseDecl = cacheJs.match(/const ASSET_BASE\s*=\s*"([^"]+)"/);
@@ -845,7 +852,7 @@ function checkAssetNameSSOT() {
   }
 
   const offenders = [];
-  for (const [text, label, allowDecl] of [[cacheJs, 'shell/asset-cache.js', true], [js, 'shell/shell.js', false]]) {
+  for (const [text, label, allowDecl] of [[cacheJs, 'shell/asset-cache.js', true], [js, 'shell/shell.js', false], [bootJs, 'shell/boot.js', false]]) {
     let inBlockComment = false;
     text.split(/\r?\n/).forEach((line, i) => {
       if (inBlockComment) { if (line.includes('*/')) inBlockComment = false; return; }

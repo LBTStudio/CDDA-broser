@@ -23,7 +23,7 @@ fi
 
 SHELL_DIR="$(cd "$(dirname "$SHELL_INDEX")" && pwd)"
 cp "$SHELL_INDEX" "$BUILD_DIR/index.html"
-for asset in shell.css shell.js asset-cache.js ime-bridge.js mod-installer.js error-reporting.js; do
+for asset in shell.css shell.js asset-cache.js ime-bridge.js mod-installer.js error-reporting.js boot.js; do
   if [ -f "$SHELL_DIR/$asset" ]; then
     cp "$SHELL_DIR/$asset" "$BUILD_DIR/$asset"
   fi
@@ -49,6 +49,10 @@ if [ ! -s "$BUILD_DIR/mod-installer.js" ]; then
 fi
 if [ ! -s "$BUILD_DIR/error-reporting.js" ]; then
   echo "ERROR: error-reporting.js missing from the staged bundle: $BUILD_DIR/error-reporting.js" >&2
+  exit 1
+fi
+if [ ! -s "$BUILD_DIR/boot.js" ]; then
+  echo "ERROR: boot.js missing from the staged bundle: $BUILD_DIR/boot.js" >&2
   exit 1
 fi
 # Guard: required shell hooks remain present in staged bundle.

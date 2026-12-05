@@ -4,23 +4,23 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-// The loader lives in shell/asset-cache.js (loaded before shell.js); boot() stayed in
-// shell.js. The test evaluates both regions together in load order, anchored on markers
-// so a missing region fails loudly instead of slicing from -1.
+// The loader lives in shell/asset-cache.js (loaded first) and boot() in shell/boot.js
+// (loaded after shell.js). The test evaluates both regions together in load order,
+// anchored on markers so a missing region fails loudly instead of slicing from -1.
 const assetCacheJs = fs.readFileSync(path.join(__dirname, '../shell/asset-cache.js'), 'utf8');
-const shellJs = fs.readFileSync(path.join(__dirname, '../shell/shell.js'), 'utf8');
+const bootJs = fs.readFileSync(path.join(__dirname, '../shell/boot.js'), 'utf8');
 const startMarker = ['const ASSET_CACHE_PREFIX =', 'const ASSET_CACHE =']
   .map(m => assetCacheJs.indexOf(m))
   .filter(i => i !== -1)
   .sort((a, b) => a - b)[0];
 const start = startMarker;
 const cacheCode = assetCacheJs.slice(start);
-const bootStart = shellJs.indexOf('async function boot()');
-const bootEndMarker = shellJs.indexOf('window.addEventListener("menuready"');
-const bootEnd = bootEndMarker !== -1 ? bootEndMarker : shellJs.indexOf('var Module =', bootStart);
+const bootStart = bootJs.indexOf('async function boot()');
+const bootEndMarker = bootJs.indexOf('window.addEventListener("menuready"');
+const bootEnd = bootEndMarker !== -1 ? bootEndMarker : bootJs.indexOf('document.getElementById("settings-gear")', bootStart);
 assert(start !== undefined && start >= 0, 'asset_loader_test: could not locate the ASSET_CACHE block in shell/asset-cache.js');
-assert(bootStart >= 0 && bootEnd > bootStart, 'asset_loader_test: could not locate the boot() block in shell/shell.js');
-const code = cacheCode + '\n' + shellJs.slice(bootStart, bootEnd);
+assert(bootStart >= 0 && bootEnd > bootStart, 'asset_loader_test: could not locate the boot() block in shell/boot.js');
+const code = cacheCode + '\n' + bootJs.slice(bootStart, bootEnd);
 assert(code.includes('async function instantiateCachedWasm'));
 assert(code.includes('async function boot()'));
 const wasmBytes = Uint8Array.from([0, 97, 115, 109, 1, 0, 0, 0]);
