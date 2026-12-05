@@ -1061,9 +1061,12 @@ function checkShellInterfaces() {
       window: ['CDDA_ACTIVITY_FAST', 'CDDA_PROFILE'],
     },
     'asset-cache.js': {
-      defined: ['ASSET_ACTIVE_KEY', 'ASSET_BUNDLE_COMPLETE', 'ASSET_BUNDLE_PREFIX', 'ASSET_BASE', 'ASSET_CACHE_V1', 'ASSET_DATA', 'ASSET_DATA_JS', 'ASSET_META_CACHE', 'ASSET_WASM', 'BOOT_ASSET_URLS', 'LEGACY_ASSET_BUNDLE_COMPLETE', 'LEGACY_ASSET_CACHE', 'UTILITY_SCRIPT_CACHE', 'activeAssetCacheName', 'assetCacheBatchActive', 'assetCacheFallbackUsed', 'assetProgress', 'assetReadCache', 'assetTags', 'cachedAssetResponse', 'commitAssetCacheBatch', 'ensureUtilityLibrary', 'getUtilityScriptText', 'instantiateCachedWasm', 'pendingAssetCacheWrites', 'precacheUtilityScripts', 'readBundleFromCache', 'readCompleteCachedBundle', 'showLoadProgress', 'utilityLibraryLoads', 'utilityScriptUrls', 'utilityTextLoads'],
-      public: ['ASSET_BASE', 'ASSET_CACHE_V1', 'ASSET_DATA', 'ASSET_DATA_JS', 'ASSET_WASM', 'BOOT_ASSET_URLS', 'assetCacheBatchActive', 'assetCacheFallbackUsed', 'assetTags', 'cachedAssetResponse', 'commitAssetCacheBatch', 'ensureUtilityLibrary', 'instantiateCachedWasm', 'pendingAssetCacheWrites', 'precacheUtilityScripts', 'readCompleteCachedBundle'],
-      window: [],
+      // Encapsulated in an IIFE since round 47: no top-level lexical declarations
+      // remain; the public surface is the CDDA_ASSETS registry object.
+      defined: [],
+      public: [],
+      window: ['CDDA_ASSETS'],
+      registry: ['ASSET_BASE', 'ASSET_CACHE_V1', 'ASSET_DATA', 'ASSET_DATA_JS', 'ASSET_WASM', 'BOOT_ASSET_URLS', 'activeAssetCacheName', 'assetCacheBatchActive', 'assetCacheFallbackUsed', 'assetTags', 'cachedAssetResponse', 'commitAssetCacheBatch', 'ensureUtilityLibrary', 'instantiateCachedWasm', 'pendingAssetCacheWrites', 'precacheUtilityScripts', 'readCompleteCachedBundle'],
     },
     'ime-bridge.js': {
       defined: ['imeComposing', 'imeProxy', 'imeRefocus', 'imeSwallowKey', 'imeWanted'],
@@ -1121,6 +1124,12 @@ function checkShellInterfaces() {
     const win = windowOf(f);
     for (const n of win.filter(n => !exp.window.includes(n))) problems.push(`${f} assigns undeclared window.${n}`);
     for (const n of exp.window.filter(n => !win.includes(n))) problems.push(`${f} no longer assigns window.${n}`);
+    if (exp.registry) {
+      const block = texts.get(f).match(/\n {2}return \{([\s\S]*?)\n {2}\};/)?.[1] ?? '';
+      const keys = [...new Set(block.split(',').map(s => s.trim().replace(/^(?:get|set)\s+/, '').match(/^([A-Za-z_][A-Za-z0-9_]*)/)?.[1]).filter(Boolean))].sort();
+      for (const n of keys.filter(n => !exp.registry.includes(n))) problems.push(`${f} registry exports undeclared ${n} (classify it in SHELL_INTERFACES.md + this guard)`);
+      for (const n of exp.registry.filter(n => !keys.includes(n))) problems.push(`${f} registry no longer exports ${n} (interface shrank without a record)`);
+    }
     const others = FILES.filter(o => o !== f).map(o => texts.get(o));
     const pub = defined.filter(n => others.some(t => new RegExp('\\b' + n.replace(/\$/g, '\\$') + '\\b').test(t))).sort();
     for (const n of pub.filter(n => !exp.public.includes(n))) problems.push(`${f}: ${n} is now referenced from another script but is not public interface (promote it in SHELL_INTERFACES.md + this guard)`);

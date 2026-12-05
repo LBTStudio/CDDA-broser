@@ -26,8 +26,8 @@
                fresh cache and old ones are cleaned up.  When unknown
                (stock loader path) the runtime falls back to the game
                version string. */
-            if (assetTags[ASSET_DATA]) {
-              ENV.CDDA_DATA_VERSION = assetTags[ASSET_DATA];
+            if (CDDA_ASSETS.assetTags[CDDA_ASSETS.ASSET_DATA]) {
+              ENV.CDDA_DATA_VERSION = CDDA_ASSETS.assetTags[CDDA_ASSETS.ASSET_DATA];
             }
           }
           // The XDG path is not IDBFS-mounted (only used by USE_XDG_DIR

@@ -19,7 +19,7 @@ const bootEndMarker = bootJs.indexOf('window.addEventListener("menuready"');
 const bootEnd = bootEndMarker !== -1 ? bootEndMarker : bootJs.indexOf('document.getElementById("settings-gear")', bootStart);
 assert(cacheStart >= 0, 'asset_loader_test: could not locate the LEGACY_ASSET_CACHE block in shell/asset-cache.js');
 assert(bootStart >= 0 && bootEnd > bootStart, 'asset_loader_test: could not locate the boot() block in shell/boot.js');
-const code = assetCacheJs.slice(cacheStart) + '\n' + bootJs.slice(bootStart, bootEnd);
+const code = assetCacheJs + '\n' + bootJs.slice(bootStart, bootEnd);
 assert(code.includes('async function instantiateCachedWasm'));
 assert(code.includes('async function boot()'));
 
@@ -63,11 +63,11 @@ async function testPersistentScriptLoader() {
     Blob, URL: fakeURL, document,
     Module: { getPreloadedPackage() {}, instantiateWasm() {} },
     console: { warn() {} },
-    async cachedAssetResponse(url, label) {
+    CDDA_ASSETS: { async cachedAssetResponse(url, label) {
       cacheCalls.push({ url, label });
       if (forceCacheFailure) throw new Error('offline cache miss');
       return { text: async () => 'globalThis.loadedScripts = (globalThis.loadedScripts || []).concat(' + JSON.stringify(url) + ');' };
-    },
+    } },
   });
   vm.runInContext(loaderSource, context);
   await context.loadScript('cataclysm-tiles.data.js');
@@ -348,11 +348,12 @@ function environment(options = {}) {
     },
     async loadScriptDirect(name) { return context.loadScript(name); },
   });
+  context.window = context;
   vm.runInContext('let booted = false;\n' +
     // The isolated cache-loader VM excludes the separate save-warning UI block.
     // Stub its side effect here; that block has its own dedicated regression test.
     'function requestStorageProtection() { return Promise.resolve(true); }\n' + code +
-    '\nglobalThis.api = {cachedAssetResponse, instantiateCachedWasm, boot, assetTags, readCompleteCachedBundle, commitAssetCacheBatch, get activeAssetCacheName() { return activeAssetCacheName; }};', context);
+    '\nglobalThis.api = {cachedAssetResponse: CDDA_ASSETS.cachedAssetResponse, instantiateCachedWasm: CDDA_ASSETS.instantiateCachedWasm, boot, assetTags: CDDA_ASSETS.assetTags, readCompleteCachedBundle: CDDA_ASSETS.readCompleteCachedBundle, commitAssetCacheBatch: CDDA_ASSETS.commitAssetCacheBatch, get activeAssetCacheName() { return CDDA_ASSETS.activeAssetCacheName; }};', context);
   return {
     api: context.api, entries, cacheBuckets, requests, module, warnings, errors, loadingMessage, options,
     offline() { offline = true; }, failCache() { cacheFailure = true; },

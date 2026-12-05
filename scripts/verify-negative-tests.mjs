@@ -161,7 +161,7 @@ const CASES = [
   { guard: 'checkAssetNameSSOT', label: 'asset base name literal in boot.js fetch',
     setup() {
       mutate('shell/boot.js', t => replaceOnce(t,
-        'fetch(ASSET_WASM, { cache: "reload" })',
+        'fetch(CDDA_ASSETS.ASSET_WASM, { cache: "reload" })',
         'fetch("cataclysm-tiles.wasm", { cache: "reload" })'));
       syncDist('shell/boot.js');
     },

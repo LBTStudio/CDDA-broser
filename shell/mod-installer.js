@@ -96,7 +96,7 @@ document.getElementById("install-mod").onclick = async () => {
     return;
   }
   try {
-    await ensureUtilityLibrary("vendor/jszip-3.10.1.min.js", "JSZip");
+    await CDDA_ASSETS.ensureUtilityLibrary("vendor/jszip-3.10.1.min.js", "JSZip");
     document.getElementById("mod-zip-input").click();
   } catch (error) {
     noticeMessage("ZIP展開ライブラリを利用できません。オンラインで一度読み込むか、ブラウザ保存領域を確認してください。 / ZIP library unavailable; connect once to cache it or check browser storage.");

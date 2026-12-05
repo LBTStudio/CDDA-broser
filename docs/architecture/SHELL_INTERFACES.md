@@ -37,18 +37,24 @@ header comment; that is intentional conservatism, not a runtime dependency.
 
 ## asset-cache.js — atomic release bundle cache & utility libraries
 
-Public: `ASSET_BASE`, `ASSET_DATA`, `ASSET_WASM`, `ASSET_DATA_JS`,
-`ASSET_CACHE_V1`, `BOOT_ASSET_URLS`, `assetTags`, `cachedAssetResponse`,
-`readCompleteCachedBundle`, `commitAssetCacheBatch`, `instantiateCachedWasm`,
-`ensureUtilityLibrary`, `precacheUtilityScripts`, and the batch state shared
-with boot.js (`assetCacheBatchActive`, `assetCacheFallbackUsed`,
-`pendingAssetCacheWrites`). Internal: bundle naming constants
-(`ASSET_BUNDLE_PREFIX`, `ASSET_META_CACHE`, `LEGACY_*`), progress display
-(`showLoadProgress`, `assetProgress`), bundle read/validate helpers
-(`readBundleFromCache`), and the utility-script loader internals
-(`getUtilityScriptText`, `utilityTextLoads`, `utilityLibraryLoads`,
-`utilityScriptUrls`, `UTILITY_SCRIPT_CACHE`, `activeAssetCacheName`,
-`assetReadCache`). Assigns no `window.*`.
+## asset-cache.js — atomic release bundle cache & utility libraries
+
+Encapsulated since Round 47: the whole body runs inside an IIFE assigned to
+`window.CDDA_ASSETS`, so nothing leaks into the shared lexical scope except
+the registry object. The public interface is exactly the registry members
+below; every other name in the file (bundle naming constants, progress
+display, bundle read/validate helpers, utility-loader internals, batch
+state variables) is file-private by construction, not just by convention.
+`activeAssetCacheName` is exposed read-only for asset_loader_test
+introspection; no shell caller depends on it.
+
+Registry (public): `ASSET_BASE`, `ASSET_CACHE_V1`, `ASSET_DATA`,
+`ASSET_DATA_JS`, `ASSET_WASM`, `BOOT_ASSET_URLS`, `assetTags`,
+`cachedAssetResponse`, `commitAssetCacheBatch`, `ensureUtilityLibrary`,
+`instantiateCachedWasm`, `pendingAssetCacheWrites`, `precacheUtilityScripts`,
+`readCompleteCachedBundle`, plus accessors `assetCacheBatchActive`,
+`assetCacheFallbackUsed`, `activeAssetCacheName` (the two booleans are
+settable batch-state shared with boot.js). Window bridge: `CDDA_ASSETS` itself.
 
 ## ime-bridge.js — Japanese input bridge
 

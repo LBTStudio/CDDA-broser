@@ -54,7 +54,7 @@ for (const required of [
 const assetCacheJs = fs.readFileSync(path.join(root, 'shell/asset-cache.js'), 'utf8');
 const helperStart = assetCacheJs.indexOf('/* JSZip/FileSaver power user-initiated');
 assert(helperStart >= 0, 'locate the real persistent utility loader');
-const helperSource = assetCacheJs.slice(helperStart);
+const helperSource = assetCacheJs;
 assert(helperSource.includes('caches.open(UTILITY_SCRIPT_CACHE)'));
 assert(helperSource.includes('cache.put(url'));
 assert(helperSource.includes('new Blob([source]'));
@@ -148,7 +148,7 @@ async function makeEnvironment({ offline = false, cacheAvailable = true, bucket 
     },
   });
   context.window = context;
-  vm.runInContext(helperSource + '\nglobalThis.testApi = { ensureUtilityLibrary, precacheUtilityScripts, getUtilityScriptText };', context);
+  vm.runInContext(helperSource + '\nglobalThis.testApi = { ensureUtilityLibrary: CDDA_ASSETS.ensureUtilityLibrary, precacheUtilityScripts: CDDA_ASSETS.precacheUtilityScripts };', context);
   return {
     context, bucket, objectUrls, revoked, errors,
     fetchCalls: () => fetchCalls,

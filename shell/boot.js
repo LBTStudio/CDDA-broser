@@ -32,7 +32,7 @@ async function loadScript(src, responseOverride = null, strictCachedBundle = fal
   const label = isDataLoader ? "データローダー" : "JavaScript本体";
   let objectUrl = "";
   try {
-    const response = responseOverride || await cachedAssetResponse(src, label);
+    const response = responseOverride || await CDDA_ASSETS.cachedAssetResponse(src, label);
     const source = await response.text();
     objectUrl = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
     await new Promise((resolve, reject) => {
@@ -58,7 +58,7 @@ async function boot() {
   booted = true;
   // Warm persistent copies without making startup depend on these optional
   // utilities. First-time offline visits still get the explicit UI error.
-  precacheUtilityScripts().catch(error => console.warn("Utility pre-cache failed:", error));
+  CDDA_ASSETS.precacheUtilityScripts().catch(error => console.warn("Utility pre-cache failed:", error));
   try {
     /* Ask the browser to shield our storage bucket from eviction.
        This protects the cached assets above AND the IDBFS save data.
@@ -72,51 +72,51 @@ async function boot() {
     /* Do not delete rollback data before a replacement snapshot has
        actually been committed. v1 has no completeness marker and is
        never eligible for offline fallback. */
-    try { await caches.delete(ASSET_CACHE_V1); } catch (e) { /* optional */ }
-    const previouslyCompleteBundle = await readCompleteCachedBundle();
+    try { await caches.delete(CDDA_ASSETS.ASSET_CACHE_V1); } catch (e) { /* optional */ }
+    const previouslyCompleteBundle = await CDDA_ASSETS.readCompleteCachedBundle();
 
     /* Select the four runtime assets as one release. A failed request
        must never combine a stale cached file with a fresh file from a
        newer deployment. Cache writes remain staged until every resource
        has either validated (200/304) successfully. */
-    assetCacheBatchActive = true;
-    assetCacheFallbackUsed = false;
-    pendingAssetCacheWrites.clear();
+    CDDA_ASSETS.assetCacheBatchActive = true;
+    CDDA_ASSETS.assetCacheFallbackUsed = false;
+    CDDA_ASSETS.pendingAssetCacheWrites.clear();
     const candidateResults = await Promise.all([
-      cachedAssetResponse(ASSET_DATA, "データ")
+      CDDA_ASSETS.cachedAssetResponse(CDDA_ASSETS.ASSET_DATA, "データ")
         .catch(error => { console.warn("Data cache path unavailable:", error); return null; }),
-      cachedAssetResponse(ASSET_WASM, "本体")
+      CDDA_ASSETS.cachedAssetResponse(CDDA_ASSETS.ASSET_WASM, "本体")
         .catch(error => { console.warn("Wasm cache path unavailable:", error); return null; }),
-      cachedAssetResponse(ASSET_DATA_JS, "データローダー")
+      CDDA_ASSETS.cachedAssetResponse(CDDA_ASSETS.ASSET_DATA_JS, "データローダー")
         .catch(error => { console.warn("Data loader cache path unavailable:", error); return null; }),
-      cachedAssetResponse(ASSET_BASE + ".js", "JavaScript本体")
+      CDDA_ASSETS.cachedAssetResponse(CDDA_ASSETS.ASSET_BASE + ".js", "JavaScript本体")
         .catch(error => { console.warn("JavaScript cache path unavailable:", error); return null; }),
     ]);
 
     let assetResponses = candidateResults;
-    let useCachedAssets = assetResponses.every(Boolean) && !assetCacheFallbackUsed;
+    let useCachedAssets = assetResponses.every(Boolean) && !CDDA_ASSETS.assetCacheFallbackUsed;
     let usedPreviousCompleteBundle = false;
 
     if (!useCachedAssets) {
       // Ignore every candidate fetched during a partial network failure.
       // Only an explicitly completed cache bundle is safe for fallback.
-      pendingAssetCacheWrites.clear();
+      CDDA_ASSETS.pendingAssetCacheWrites.clear();
       if (previouslyCompleteBundle) {
-        assetResponses = BOOT_ASSET_URLS.map(url => previouslyCompleteBundle.assets[url]);
+        assetResponses = CDDA_ASSETS.BOOT_ASSET_URLS.map(url => previouslyCompleteBundle.assets[url]);
         useCachedAssets = true;
         usedPreviousCompleteBundle = true;
-        assetTags[ASSET_DATA] =
+        CDDA_ASSETS.assetTags[CDDA_ASSETS.ASSET_DATA] =
           assetResponses[0].headers.get("x-cdda-etag") || "";
       } else {
         assetResponses = [null, null, null, null];
         useCachedAssets = false;
       }
     } else {
-      await commitAssetCacheBatch();
+      await CDDA_ASSETS.commitAssetCacheBatch();
     }
 
-    assetCacheBatchActive = false;
-    pendingAssetCacheWrites.clear();
+    CDDA_ASSETS.assetCacheBatchActive = false;
+    CDDA_ASSETS.pendingAssetCacheWrites.clear();
 
     let dataBuf = null;
     let wasmResp = null;
@@ -137,7 +137,7 @@ async function boot() {
           try {
             const response = wasmResp;
             wasmResp = null;
-            const out = await instantiateCachedWasm(response, imports);
+            const out = await CDDA_ASSETS.instantiateCachedWasm(response, imports);
             receiveInstance(out.instance, out.module);
           } catch (e) {
             /* Last resort: retry only the same asset release. Fetching
@@ -148,7 +148,7 @@ async function boot() {
               if (!selectedWasmTag) {
                 throw new Error("Cannot safely retry WebAssembly without a release ETag");
               }
-              const response = await fetch(ASSET_WASM, { cache: "reload" });
+              const response = await fetch(CDDA_ASSETS.ASSET_WASM, { cache: "reload" });
               if (!response.ok) throw new Error("Could not download WebAssembly");
               const fetchedTag = response.headers.get("ETag") || "";
               if (fetchedTag !== selectedWasmTag) {
@@ -168,20 +168,20 @@ async function boot() {
         return {};
       };
       /* The data pack must register preRun before the game runtime starts. */
-      await loadScript(ASSET_DATA_JS, assetResponses[2], usedPreviousCompleteBundle);
-      await loadScript(ASSET_BASE + ".js", assetResponses[3], usedPreviousCompleteBundle);
+      await loadScript(CDDA_ASSETS.ASSET_DATA_JS, assetResponses[2], usedPreviousCompleteBundle);
+      await loadScript(CDDA_ASSETS.ASSET_BASE + ".js", assetResponses[3], usedPreviousCompleteBundle);
     } else {
       // No coherent persistent bundle exists. Let the stock loader fetch
       // all resources by their original URL, or show its regular failure
       // if the browser is genuinely offline.
       delete Module.getPreloadedPackage;
       delete Module.instantiateWasm;
-      await loadScriptDirect(ASSET_DATA_JS);
-      await loadScriptDirect(ASSET_BASE + ".js");
+      await loadScriptDirect(CDDA_ASSETS.ASSET_DATA_JS);
+      await loadScriptDirect(CDDA_ASSETS.ASSET_BASE + ".js");
     }
   } catch (error) {
-    assetCacheBatchActive = false;
-    pendingAssetCacheWrites.clear();
+    CDDA_ASSETS.assetCacheBatchActive = false;
+    CDDA_ASSETS.pendingAssetCacheWrites.clear();
     booted = false;
     console.error(error);
     loadingMessage.textContent =
@@ -239,8 +239,8 @@ document.getElementById("export-saves").onclick = async () => {
   }
   try {
     await Promise.all([
-      ensureUtilityLibrary("vendor/jszip-3.10.1.min.js", "JSZip"),
-      ensureUtilityLibrary("vendor/FileSaver-2.0.0.min.js", "saveAs"),
+      CDDA_ASSETS.ensureUtilityLibrary("vendor/jszip-3.10.1.min.js", "JSZip"),
+      CDDA_ASSETS.ensureUtilityLibrary("vendor/FileSaver-2.0.0.min.js", "saveAs"),
     ]);
     const zip = new JSZip();
     function isRealDir(p) { return p !== "." && p !== ".."; }
