@@ -3,7 +3,7 @@ diff --git a/src/main.cpp b/src/main.cpp
 +++ b/src/main.cpp
 @@ -573,42 +573,153 @@
  }  // namespace
-
+ 
  #if defined(EMSCRIPTEN)
 -EM_ASYNC_JS( void, mount_idbfs, (), {
 -    console.log( "Mounting IDBFS for persistence..." );
@@ -103,7 +103,7 @@ diff --git a/src/main.cpp b/src/main.cpp
          fsNeedsSync = true;
 +        scheduleFsSync();
      };
-
+ 
 -    function syncFs()
 +    // Best effort only: a discarded page cannot await IndexedDB completion.
 +    // Also flush on return to a tab whose timers were suspended by ChromeOS.
@@ -182,7 +182,7 @@ diff --git a/src/main.cpp b/src/main.cpp
  #endif
 @@ -633,7 +744,15 @@
  #endif
-
+ 
  #if defined(EMSCRIPTEN)
 -    mount_idbfs();
 +    {
@@ -195,5 +195,5 @@ diff --git a/src/main.cpp b/src/main.cpp
 +        mount_idbfs( idbfs_dir.c_str() );
 +    }
  #endif
-
+ 
      on_out_of_scope json_member_reporting_guard{ [] {
