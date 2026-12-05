@@ -53,7 +53,7 @@ boundary is violated; a row with no enforcement is documented knowledge only.
 | Patch responsibility / overlap / order invariants | `docs/architecture/PATCH_OWNERSHIP.md` | `checkPatchManifest` |
 | Configuration keys | `docs/architecture/CONFIG_OWNERSHIP.md` | `checkConfigOwnership` |
 | Per-player save path | `shell/profile.js` (`PROFILE_DEFAULT`, `SAVE_DIR`, `profileHome`, `profileSaveRoot`) | `checkProfilePathSSOT` |
-| Shell script interfaces | `docs/architecture/SHELL_INTERFACES.md` + top-level declarations in `shell/*.js` | `checkShellInterfaces` |
+| Shell script interfaces | `docs/architecture/SHELL_INTERFACES.md` + `window.CDDA_*` registries in `shell/*.js` (8/8 domains encapsulated since Round 54; `window.Module` is the one intentional global) | `checkShellInterfaces` |
 | Emscripten asset base name | `shell/asset-cache.js` (`ASSET_BASE`/`ASSET_WASM`/`ASSET_DATA`) mirrored against `ci/make-args.sh` (`CDDA_TARGET_JS`/`_WASM`/`_DATA`/`_DATA_JS`), consumed by `shell/shell.js` (boot), `ci/prepare-data.sh`, `ci/prepare-bundle.sh`, `ci/stage-site.sh` | `checkAssetNameSSOT` |
 | Bench tier accounting | `bench/run-tests.sh` (run/skip lists) + `bench/run-all.sh` (`BROWSER_BENCHES`) vs the files in `bench/` | `checkBenchTierAccounting` |
 | Patch shared-file overlap | `docs/architecture/PATCH_OWNERSHIP.md` overlap table | `checkPatchOverlapMap` |
