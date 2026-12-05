@@ -1,7 +1,7 @@
 // Boot orchestration, settings wiring, notices and save export. Encapsulated
 // in an IIFE registered as window.CDDA_BOOT (see SHELL_INTERFACES.md): loaded
 // after shell.js because its top-level wiring reads the canvas/settingsMenu/
-// loadingMessage constants declared there. startGame() in profile.js calls
+// loadingMessage constants declared there. profile.js startGame calls
 // CDDA_BOOT.boot(); persistence.js and mod-installer.js consume
 // CDDA_BOOT.noticeMessage from handlers that run after every script.
 window.CDDA_BOOT = (() => {
@@ -256,7 +256,7 @@ window.CDDA_BOOT = (() => {
           else if (FS.isFile(stat.mode)) zip.file(ezp, FS.readFile(efs, { encoding: "binary" }));
         }
       }
-      const saveRoot = profileSaveRoot(window.CDDA_PROFILE);
+      const saveRoot = CDDA_PROFILES.profileSaveRoot(window.CDDA_PROFILE);
       recurse(saveRoot, "");
       saveAs(await zip.generateAsync({ type: "blob" }), "saves-" + (window.CDDA_PROFILE || "default") + ".zip");
     } catch (error) {

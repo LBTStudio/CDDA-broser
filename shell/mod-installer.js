@@ -3,7 +3,7 @@
 // returning only fsReady (consumed by boot.js save export). modRoot,
 // listInstalledMods, removeDirRecursive, renderModList and requestPersist
 // are file-private by construction. Loaded after shell.js; it consumes
-// profileSaveRoot (profile.js), booted/noticeMessage (boot.js) and the game
+// CDDA_PROFILES.profileSaveRoot (profile.js), CDDA_BOOT accessors and the game
 // FS via Module.FS once the game has booted.
 window.CDDA_MODS = (() => {
   /* ---- Mod installer: drop a mod zip in, no rebuild needed ----
@@ -14,7 +14,7 @@ window.CDDA_MODS = (() => {
      scans that directory at startup, so newly installed mods appear
      in the world's mod list after one reload. */
   function modRoot() {
-    return profileSaveRoot(window.CDDA_PROFILE) + "/mods";
+    return CDDA_PROFILES.profileSaveRoot(window.CDDA_PROFILE) + "/mods";
   }
   function fsReady() {
     return !!(CDDA_BOOT.booted && window.Module && Module.FS && CDDA_PERSISTENCE.cddaFilesystemReady);

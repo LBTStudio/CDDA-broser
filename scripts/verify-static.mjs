@@ -1056,9 +1056,11 @@ function checkShellInterfaces() {
   const FILES = ['profile.js', 'asset-cache.js', 'ime-bridge.js', 'shell.js', 'boot.js', 'persistence.js', 'mod-installer.js', 'error-reporting.js'];
   const EXPECTED = {
     'profile.js': {
-      defined: ['LS_LAST', 'LS_PROFILES', 'PROFILE_DEFAULT', 'SAVE_DIR', 'acquireProfileTabLock', 'activitySpeed', 'getLastProfile', 'getProfiles', 'prefersWebGL', 'profileHome', 'profileInput', 'profileLaunchPending', 'profileList', 'profileSaveRoot', 'profileScreen', 'profileStart', 'renderProfileChips', 'rendererMode', 'sanitize', 'savedActivitySpeed', 'savedRenderer', 'setLastProfile', 'setProfiles', 'startGame'],
-      public: ['PROFILE_DEFAULT', 'profileHome', 'profileSaveRoot', 'rendererMode', 'startGame'],
-      window: ['CDDA_ACTIVITY_FAST', 'CDDA_PROFILE'],
+      // Encapsulated in an IIFE since round 53: contract is the CDDA_PROFILES registry.
+      defined: [],
+      public: [],
+      window: ['CDDA_ACTIVITY_FAST', 'CDDA_PROFILE', 'CDDA_PROFILES'],
+      registry: ['PROFILE_DEFAULT', 'profileHome', 'profileSaveRoot', 'rendererMode'],
     },
     'asset-cache.js': {
       // Encapsulated in an IIFE since round 47: no top-level lexical declarations
@@ -1148,7 +1150,10 @@ function checkShellInterfaces() {
     for (const n of exp.public.filter(n => !pub.includes(n))) problems.push(`${f}: ${n} was public interface but is no longer referenced externally (stale declaration of contract)`);
     total += defined.length + regCount;
   }
-  if (total < 50) problems.push(`only ${total} top-level shell declarations parsed (floor 50; guard would be vacuous)`);
+  // Floor counts declarations + registry keys; encapsulation legitimately
+  // shrinks the former (7 of 8 files now export via registries), so the
+  // floor tracks the classified surface, not raw declarations.
+  if (total < 30) problems.push(`only ${total} top-level shell declarations parsed (floor 30; guard would be vacuous)`);
   if (problems.length) { errors.push(`shell interface drift: ${problems.join('; ')}`); return; }
   ok.push(`shell script interfaces match SHELL_INTERFACES.md (${total} top-level names classified)`);
 }

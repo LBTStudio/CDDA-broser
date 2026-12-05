@@ -9,8 +9,8 @@
          persistence.js (loaded after boot.js). */
       var Module = {
         preRun: [function () {
-          const profile = window.CDDA_PROFILE || PROFILE_DEFAULT;
-          const home = profileHome(profile);
+          const profile = window.CDDA_PROFILE || CDDA_PROFILES.PROFILE_DEFAULT;
+          const home = CDDA_PROFILES.profileHome(profile);
           // Emscripten's generated runtime keeps its actual getenv() state in
           // the live global ENV object; Module.ENV is not imported into it.
           // Set this during preRun, before CDDA initializes PATH_INFO and
@@ -39,7 +39,7 @@
         postRun: [],
         ENV: (function () {
           const env = {};
-          if (window.CDDA_PROFILE) env.HOME = profileHome(window.CDDA_PROFILE);
+          if (window.CDDA_PROFILE) env.HOME = CDDA_PROFILES.profileHome(window.CDDA_PROFILE);
           return env;
         })(),
         canvas: (function () {

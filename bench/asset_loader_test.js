@@ -227,7 +227,7 @@ function rendererFixture(initial) {
   const failed = rendererFixture([]);
   failed.fs.writeFile = () => { throw new Error('quota'); };
   assert.equal(rendererContext.applyWebRenderer(failed.fs, config, 'opengles2'), false);
-  assert(persistenceJs.includes('const rendererChanged = applyWebRenderer(fs, configDir, rendererMode.value);'));
+  assert(persistenceJs.includes('const rendererChanged = applyWebRenderer(fs, configDir, CDDA_PROFILES.rendererMode.value);'));
   assert(persistenceJs.includes('return languageChanged || rendererChanged;'));
   console.log('PASS renderer: WebGL/software/game selection, no-op saves, profile isolation, malformed options and write failure');
 }

@@ -94,7 +94,7 @@ window.CDDA_PERSISTENCE = (() => {
     const configDir = mountPoint + "/config";
     try {
       const languageChanged = migrateJapaneseDefault(fs, configDir);
-      const rendererChanged = applyWebRenderer(fs, configDir, rendererMode.value);
+      const rendererChanged = applyWebRenderer(fs, configDir, CDDA_PROFILES.rendererMode.value);
       return languageChanged || rendererChanged;
     } finally {
       cddaFilesystemReady = true;

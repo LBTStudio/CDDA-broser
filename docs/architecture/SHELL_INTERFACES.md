@@ -22,18 +22,18 @@ Load order (also asserted by the guard): `profile.js` → `asset-cache.js` →
 
 ## profile.js — player profiles & startup preferences
 
-Public: `PROFILE_DEFAULT`, `profileHome`, `profileSaveRoot`, `rendererMode`
-(read by persistence.js for the post-mount renderer choice), `startGame`.
-`window.CDDA_PROFILE` and `window.CDDA_ACTIVITY_FAST` are assigned
-here. Internal: LS keys, `SAVE_DIR`, profile list storage/canonicalization
+Encapsulated since Round 53: the whole body runs inside an IIFE assigned to
+`window.CDDA_PROFILES`, returning only `PROFILE_DEFAULT`, `profileHome`,
+`profileSaveRoot` and the `rendererMode` element (read by persistence.js for
+the post-mount renderer choice). `startGame` is file-private — measured to
+have no external caller (its former "public" classification came only from a
+boot.js header comment). `window.CDDA_PROFILE` and
+`window.CDDA_ACTIVITY_FAST` remain the window bridge. Internal by
+construction: LS keys, `SAVE_DIR`, profile list storage/canonicalization
 (`sanitize`, `getProfiles`, `setProfiles`, `getLastProfile`, `setLastProfile`,
 `renderProfileChips`), the per-tab lock (`acquireProfileTabLock`,
 `profileLaunchPending`), the WebGL probe (`prefersWebGL`, `savedRenderer`), and
 the private element consts.
-
-Note: classification is mechanical — any textual reference from another script
-(comments included) makes a name public. `startGame` qualifies through boot.js's
-header comment; that is intentional conservatism, not a runtime dependency.
 
 ## asset-cache.js — atomic release bundle cache & utility libraries
 

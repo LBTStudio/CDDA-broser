@@ -153,7 +153,7 @@ const CASES = [
   { guard: 'checkProfilePathSSOT', label: 'hand-built save path in boot.js export',
     setup() {
       mutate('shell/boot.js', t => replaceOnce(t,
-        'const saveRoot = profileSaveRoot(window.CDDA_PROFILE);',
+        'const saveRoot = CDDA_PROFILES.profileSaveRoot(window.CDDA_PROFILE);',
         'const saveRoot = "/home/" + (window.CDDA_PROFILE || "web_user") + "/.cataclysm-dda";'));
       syncDist('shell/boot.js');
     },

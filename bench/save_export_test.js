@@ -80,7 +80,9 @@ const context = {
   CDDA_BOOT: { noticeMessage(message) { notices.push(message); } },
   console: { warn() {}, error() {} },
 };
-vm.runInNewContext(profileHelpers + '\n' + source, context);
+vm.runInNewContext(profileHelpers, context);
+context.CDDA_PROFILES = { profileSaveRoot: context.profileSaveRoot };
+vm.runInNewContext(source, context);
 
 (async () => {
   await button.onclick();

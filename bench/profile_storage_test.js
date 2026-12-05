@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const profileJs = fsNode.readFileSync(path.join(__dirname, '../shell/profile.js'), 'utf8');
 const start = profileJs.indexOf('/* Per-player save isolation:');
 assert(start >= 0, 'find actual profile storage code');
-const source = profileJs.slice(start);
+const source = profileJs.slice(start, profileJs.indexOf('\n  return {', start));
 
 function element() {
   return {

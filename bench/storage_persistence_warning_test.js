@@ -20,7 +20,7 @@ function environment(persist = () => Promise.resolve(true)) {
       assert.equal(id, 'save-warning');
       return warning;
     } },
-    rendererMode: { value: 'game' },
+    CDDA_PROFILES: { rendererMode: { value: 'game' } },
     migrateJapaneseDefault: () => false,
     applyWebRenderer: () => false,
     CDDA_BOOT: { noticeMessage(message) { notices.push(message); } },
