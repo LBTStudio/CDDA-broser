@@ -61,7 +61,7 @@ boundary is violated; a row with no enforcement is documented knowledge only.
 | CDDA source-tree precondition | `ci/require-cdda-source.sh` | `checkCddaSourcePrecondition` |
 | Build progress rendering | `ci/progress.sh` | `checkConfigOwnership` (`PROGRESS_INPLACE`) |
 | Asset cache name | `shell/asset-cache.js` (`ASSET_CACHE`/`ASSET_CACHE_PREFIX`) | `checkShellStorageKeys` |
-| Runtime shell (profile UI, asset cache, mods, IME, errors) | `shell/shell.js` + `shell/asset-cache.js` + `shell/ime-bridge.js` + `shell/mod-installer.js` + `shell/shell.css` + `shell/index.html` | `checkShellContract`, `checkDistSync` |
+| Runtime shell (profile UI, asset cache, mods, IME, errors) | `shell/shell.js` + `shell/asset-cache.js` + `shell/ime-bridge.js` + `shell/mod-installer.js` + `shell/error-reporting.js` + `shell/shell.css` + `shell/index.html` | `checkShellContract`, `checkDistSync` |
 | Shell ↔ C++ bridge names | `docs/architecture/CONFIG_OWNERSHIP.md` bridge table | `checkConfigOwnership`, `checkBridgeContract` |
 | Site staging contract | `ci/stage-site.sh` | `checkShellContract` |
 | Browser-side tracked snapshot | `dist/` (generated from `shell/`) | `checkDistSync` |
