@@ -33,7 +33,7 @@ link_job = workflow.split("  link:\n", 1)[1].split("  # ========================
 ordered_steps = [
     "      - name: Download all shard objects",
     "      - name: Verify object layout",
-    "      - name: Setup emsdk",
+    "      - name: Setup web toolchain",
     "      - name: Fingerprint complete link inputs",
     "      - name: Restore wasm link cache",
     "      - name: Link WebAssembly (if not cached)",
