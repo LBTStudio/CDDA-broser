@@ -8,8 +8,6 @@
     <link rel="stylesheet" href="shell.css" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.2.1/css/all.min.css" integrity="sha512-MV7K8+y+gLIBoVD59lQIYicR65iaqukzvf/nwasF0nqhPay5w/9lJmVM2hMDcnK1OnMGCdVK+iQrJ7lzPJQd1w==" crossorigin="anonymous" referrerpolicy="no-referrer" />
     <script defer src="https://cdnjs.cloudflare.com/ajax/libs/screenfull.js/5.2.0/screenfull.min.js" integrity="sha512-GoG2/bE6QSPKSrjuoII6iPL2ODnwUJvFgysFYLTW2ltpx6G5nj+mYvhPq5rLPZby0rdMFU2fo4BMlWND7+QZ5g==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha512-XMVd28F1oH/O71fzwBnV7HucLxVwtxf26XV8P4wPk26EDxuGZ91N8bsOttmnomcCD3CS5ZMRL50H0GgOHvegtg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.0/FileSaver.min.js" integrity="sha512-csNcFYJniKjJxRWRV1R7fvnXrycHP6qDR21mgz1ZP55xY5d+aHLfo9/FcGDQLfn2IfngbAHd8LdfsagcCqgTcQ==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
     <link rel="shortcut icon" href="favicon.ico" />
     <meta property="og:title" content="Cataclysm: Dark Days Ahead" />
     <meta property="og:description" content="A port of Cataclysm: Dark Days Ahead for the browser." />
@@ -20,6 +18,15 @@
       <div class="sub">Who is playing? / プレイヤー名を入力してください</div>
       <input id="profile-input" maxlength="24" placeholder="player name" autocomplete="off" />
       <button id="profile-start">&#9654; Start / 開始</button>
+      <div style="margin: 14px 0; font-size: 15px; line-height: 1.7;">
+        <label for="renderer-mode">描画方式 / Graphics</label>
+        <select id="renderer-mode" style="max-width: 100%; padding: 6px;">
+          <option value="opengles2">WebGL描画</option>
+          <option value="software">互換描画（ソフトウェア）</option>
+          <option value="game">ゲーム内の設定を使用</option>
+        </select>
+        <div style="font-size: 12px; opacity: 0.8;">WebGLはWasm側のメモリ負荷を軽減します。速度は端末によって異なります。表示が乱れる場合は互換描画を選んでください。進行・難易度は変わりません。</div>
+      </div>
       <div id="profile-list"></div>
       <div id="profile-note">
         Save data is stored separately per player name, in this browser, on this device.<br />
@@ -41,6 +48,14 @@
       </div>
       <div style="margin-bottom: 10px">
         <div id="manage-mods" class="menu-button"><i class="fa-solid fa-list-check"></i><span style="margin-left: 0.7em">Manage Mods</span></div>
+      </div>
+      <div style="margin-bottom: 14px; max-width: 340px; font: 14px/1.5 sans-serif;">
+        <label for="activity-speed">長時間作業 / Activity speed</label>
+        <select id="activity-speed" style="display: block; width: 100%; margin: 6px 0;">
+          <option value="fast">加速（全ターンを計算・待機なし）</option>
+          <option value="normal">通常（約20ターン/秒まで）</option>
+        </select>
+        <small>読書・製作・待機・睡眠などに適用。途中で変更できます。敵AI・危険検知・経験値は省略しません。重い場面の処理速度を保証する設定ではありません。</small>
       </div>
       <div style="margin-bottom: 10px">
         <div id="switch-player" class="menu-button"><i class="fa-solid fa-user"></i><span style="margin-left: 0.7em">Switch Player</span></div>

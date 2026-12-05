@@ -7,6 +7,7 @@ set -euo pipefail
 CDDA_TAG="${CDDA_TAG:-0.I}"
 CDDA_UPSTREAM_REPO="${CDDA_UPSTREAM_REPO:-CleverRaven/Cataclysm-DDA}"
 EMSDK_VERSION="${EMSDK_VERSION:-3.1.51}"
+WRAPPER_ROOT="$( cd "$( dirname "${BASH_SOURCE[0]}" )/.." && pwd )"
 WORKDIR="${WORKDIR:-$PWD/cdda-web-workdir}"
 # BASH_SOURCE, not "$0": "$0" is the caller's path when this file is sourced.
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
@@ -32,5 +33,14 @@ make -j"$(nproc)" "${CDDA_MAKE_ARGS[@]}" "$CDDA_TARGET_JS"
 
 bash build-scripts/prepare-web.sh
 cp "$REPO_ROOT/shell/index.html" "$REPO_ROOT/shell/shell.css" "$REPO_ROOT"/shell/*.js build/
+mkdir -p build/vendor
+cp "$REPO_ROOT/shell/vendor/jszip-3.10.1.min.js" build/vendor/
+cp "$REPO_ROOT/shell/vendor/FileSaver-2.0.0.min.js" build/vendor/
+cp "$REPO_ROOT/shell/vendor/THIRD-PARTY-LICENSES.md" build/vendor/
+test -s build/index.html
+test -s build/vendor/jszip-3.10.1.min.js
+test -s build/vendor/FileSaver-2.0.0.min.js
+test -s build/vendor/THIRD-PARTY-LICENSES.md
 
 echo "Done. Static site in: $(pwd)/build"
+echo "Per-player saves, save export, and MOD ZIP tools use the wrapper's custom shell and same-origin vendor libraries."

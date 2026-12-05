@@ -26,6 +26,9 @@ cp "$SHELL_INDEX" "$BUILD_DIR/index.html"
 for asset in shell.css shell.js asset-cache.js ime-bridge.js mod-installer.js error-reporting.js boot.js profile.js persistence.js; do
   cp "$SHELL_DIR/$asset" "$BUILD_DIR/$asset"
 done
+cp -R "$SHELL_DIR/vendor" "$BUILD_DIR/vendor"
+test -s "$BUILD_DIR/vendor/jszip-3.10.1.min.js"
+test -s "$BUILD_DIR/vendor/FileSaver-2.0.0.min.js"
 # The shell scripts are tracked and always copied, so require them outright. The old
 # fallback that grepped index.html is unreachable (the scripts are tracked and always
 # copied) and would fail if reached, because index.html holds no shell code.

@@ -4,7 +4,7 @@
 // noticeMessage/booted are consumed by the IDBFS hooks and mod-installer.js
 // inside handlers that run after every script.
 let booted = false;
-function loadScript(src) {
+function loadScriptDirect(src) {
   return new Promise((resolve, reject) => {
     const script = document.createElement("script");
     script.src = src;
@@ -14,49 +14,124 @@ function loadScript(src) {
   });
 }
 
+/* The binary assets use Cache Storage, but an ordinary <script src>
+   only consults the short-lived HTTP cache. Load the two generated JS
+   companions through the same persistent cache, then execute the bytes
+   from a temporary Blob URL. Their remaining binary/package lookups are
+   supplied by Module.instantiateWasm / getPreloadedPackage below.
+   Keep the normal URL loader as a CSP/storage fallback. */
+async function loadScript(src, responseOverride = null, strictCachedBundle = false) {
+  const isDataLoader = src.endsWith(".data.js");
+  const hasPreloadedPayload = isDataLoader
+    ? typeof Module !== "undefined" && typeof Module.getPreloadedPackage === "function"
+    : typeof Module !== "undefined" && typeof Module.instantiateWasm === "function";
+  // The generated loaders derive sibling paths from document.currentScript.
+  // Blob URLs are safe only when their payload overrides are installed;
+  // otherwise preserve the original URL for the stock Emscripten loader.
+  if (!hasPreloadedPayload) return loadScriptDirect(src);
+  const label = isDataLoader ? "データローダー" : "JavaScript本体";
+  let objectUrl = "";
+  try {
+    const response = responseOverride || await cachedAssetResponse(src, label);
+    const source = await response.text();
+    objectUrl = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+    await new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = objectUrl;
+      script.onload = resolve;
+      script.onerror = () => reject(new Error("Could not execute cached script " + src));
+      document.body.appendChild(script);
+    });
+  } catch (error) {
+    // When a response is pinned to a coherent four-file bundle, never
+    // fetch a mutable sibling URL after a Blob execution failure. That
+    // URL may now serve a different release from the selected WASM/data.
+    if (strictCachedBundle || responseOverride) throw error;
+    console.warn("Cached script path unavailable; trying normal script request:", src, error);
+    await loadScriptDirect(src);
+  } finally {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  }
+}
 async function boot() {
   if (booted) return;
   booted = true;
+  // Warm persistent copies without making startup depend on these optional
+  // utilities. First-time offline visits still get the explicit UI error.
+  precacheUtilityScripts().catch(error => console.warn("Utility pre-cache failed:", error));
   try {
     /* Ask the browser to shield our storage bucket from eviction.
        This protects the cached assets above AND the IDBFS save data.
        Denial is fine; everything still works, just less durably. */
-    try {
-      if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
-    } catch (e) { /* optional */ }
+    // This is best-effort, but a denied request matters for save durability:
+    // keep the game playable and show a persistent backup warning instead.
+    requestStorageProtection().catch(error => {
+      console.warn("Could not update persistent-storage status:", error);
+    });
 
-    /* Drop cache buckets from older shell versions so a naming bump
-       never strands ~200MB of unreachable data on a small disk. */
-    try {
-      const names = await caches.keys();
-      for (const name of names) {
-        if (name.indexOf(ASSET_CACHE_PREFIX) === 0 && name !== ASSET_CACHE) await caches.delete(name);
+    /* Do not delete rollback data before a replacement snapshot has
+       actually been committed. v1 has no completeness marker and is
+       never eligible for offline fallback. */
+    try { await caches.delete(ASSET_CACHE_V1); } catch (e) { /* optional */ }
+    const previouslyCompleteBundle = await readCompleteCachedBundle();
+
+    /* Select the four runtime assets as one release. A failed request
+       must never combine a stale cached file with a fresh file from a
+       newer deployment. Cache writes remain staged until every resource
+       has either validated (200/304) successfully. */
+    assetCacheBatchActive = true;
+    assetCacheFallbackUsed = false;
+    pendingAssetCacheWrites.clear();
+    const candidateResults = await Promise.all([
+      cachedAssetResponse(ASSET_DATA, "データ")
+        .catch(error => { console.warn("Data cache path unavailable:", error); return null; }),
+      cachedAssetResponse(ASSET_WASM, "本体")
+        .catch(error => { console.warn("Wasm cache path unavailable:", error); return null; }),
+      cachedAssetResponse(ASSET_DATA_JS, "データローダー")
+        .catch(error => { console.warn("Data loader cache path unavailable:", error); return null; }),
+      cachedAssetResponse(ASSET_BASE + ".js", "JavaScript本体")
+        .catch(error => { console.warn("JavaScript cache path unavailable:", error); return null; }),
+    ]);
+
+    let assetResponses = candidateResults;
+    let useCachedAssets = assetResponses.every(Boolean) && !assetCacheFallbackUsed;
+    let usedPreviousCompleteBundle = false;
+
+    if (!useCachedAssets) {
+      // Ignore every candidate fetched during a partial network failure.
+      // Only an explicitly completed cache bundle is safe for fallback.
+      pendingAssetCacheWrites.clear();
+      if (previouslyCompleteBundle) {
+        assetResponses = BOOT_ASSET_URLS.map(url => previouslyCompleteBundle.assets[url]);
+        useCachedAssets = true;
+        usedPreviousCompleteBundle = true;
+        assetTags[ASSET_DATA] =
+          assetResponses[0].headers.get("x-cdda-etag") || "";
+      } else {
+        assetResponses = [null, null, null, null];
+        useCachedAssets = false;
       }
-    } catch (e) { /* optional */ }
+    } else {
+      await commitAssetCacheBatch();
+    }
 
-    /* Fetch both large assets in parallel through the persistent
-       cache.  Either failing independently falls back to the stock
-       loader for that asset. */
-    const dataPromise = cachedAssetResponse(ASSET_DATA, "データ")
-      .then((r) => r.arrayBuffer())
-      .catch((e) => { console.warn("Data cache path unavailable; stock XHR loader will run:", e); return null; });
-    const wasmPromise = cachedAssetResponse(ASSET_WASM, "本体")
-      .catch((e) => { console.warn("Wasm cache path unavailable; stock loader will run:", e); return null; });
-    let dataBuf = await dataPromise;
-    let wasmResp = await wasmPromise;
+    assetCacheBatchActive = false;
+    pendingAssetCacheWrites.clear();
 
-    if (dataBuf) {
+    let dataBuf = null;
+    let wasmResp = null;
+    if (useCachedAssets) {
+      dataBuf = await assetResponses[0].arrayBuffer();
+      wasmResp = assetResponses[1];
+      const selectedWasmTag = wasmResp.headers.get("x-cdda-etag") || "";
       /* file_packager's generated loader asks this hook for the
-         package before falling back to its own XHR.  Hand the buffer
-         over exactly once and drop our reference so the ~85MB is not
-         retained twice. */
+         package before falling back to its own XHR. Hand over the
+         buffer once and release our reference after consumption. */
       Module.getPreloadedPackage = function () {
         const buf = dataBuf;
         dataBuf = null;
         return buf;
       };
-    }
-    if (wasmResp) {
       Module.instantiateWasm = function (imports, receiveInstance) {
         (async () => {
           try {
@@ -65,10 +140,20 @@ async function boot() {
             const out = await instantiateCachedWasm(response, imports);
             receiveInstance(out.instance, out.module);
           } catch (e) {
-            /* Last resort: bypass the cache entirely. */
+            /* Last resort: retry only the same asset release. Fetching
+               an arbitrary current URL here could pair a newer wasm with
+               older cached data/JS after a partial deployment or offline
+               fallback. Without a stable ETag, fail closed. */
             try {
+              if (!selectedWasmTag) {
+                throw new Error("Cannot safely retry WebAssembly without a release ETag");
+              }
               const response = await fetch(ASSET_WASM, { cache: "reload" });
               if (!response.ok) throw new Error("Could not download WebAssembly");
+              const fetchedTag = response.headers.get("ETag") || "";
+              if (fetchedTag !== selectedWasmTag) {
+                throw new Error("Refusing WebAssembly from a different asset release");
+              }
               const out = await WebAssembly.instantiate(await response.arrayBuffer(), imports);
               receiveInstance(out.instance, out.module);
             } catch (e2) {
@@ -82,14 +167,21 @@ async function boot() {
         })();
         return {};
       };
+      /* The data pack must register preRun before the game runtime starts. */
+      await loadScript(ASSET_DATA_JS, assetResponses[2], usedPreviousCompleteBundle);
+      await loadScript(ASSET_BASE + ".js", assetResponses[3], usedPreviousCompleteBundle);
+    } else {
+      // No coherent persistent bundle exists. Let the stock loader fetch
+      // all resources by their original URL, or show its regular failure
+      // if the browser is genuinely offline.
+      delete Module.getPreloadedPackage;
+      delete Module.instantiateWasm;
+      await loadScriptDirect(ASSET_DATA_JS);
+      await loadScriptDirect(ASSET_BASE + ".js");
     }
-
-    /* The data pack registers its preRun callback.  It must finish
-       evaluating before the game runtime starts, otherwise CDDA scans
-       lang/mo before the Japanese MO catalog exists in its virtual FS. */
-    await loadScript(ASSET_DATA + ".js");
-    await loadScript(ASSET_BASE + ".js");
   } catch (error) {
+    assetCacheBatchActive = false;
+    pendingAssetCacheWrites.clear();
     booted = false;
     console.error(error);
     loadingMessage.textContent =
@@ -122,7 +214,7 @@ document.getElementById("toggle-fullscreen").onclick = () => {
 };
 document.getElementById("switch-player").onclick = () => {
   settingsMenu.style.display = "none";
-  if (window.game_unsaved) {
+  if (window.game_unsaved || window.cdda_persistence_pending) {
     if (!confirm("Unsaved progress may be lost. Switch player anyway?\n（セーブしていない進行は失われる可能性があります）")) return;
   }
   location.reload();
@@ -141,23 +233,22 @@ function noticeMessage(message) {
   }, 6000);
 }
 document.getElementById("export-saves").onclick = async () => {
-  // Guard the CDN dependencies and the pre-boot state so a menu click
-  // can never surface as a fatal-looking uncaught error.
-  if (typeof JSZip === "undefined" || typeof saveAs === "undefined") {
-    noticeMessage("エクスポート用ライブラリを読み込めていません。接続を確認して再読み込みしてください。 / Export libraries did not load. Reload and try again.");
-    return;
-  }
-  if (!window.Module || !Module.FS || !booted) {
-    noticeMessage("ゲーム起動後にお使いください。 / Start the game first, then export.");
+  if (!fsReady()) {
+    noticeMessage("セーブ領域の復元が終わってからエクスポートしてください。 / Wait until the save filesystem has finished loading, then export.");
     return;
   }
   try {
+    await Promise.all([
+      ensureUtilityLibrary("vendor/jszip-3.10.1.min.js", "JSZip"),
+      ensureUtilityLibrary("vendor/FileSaver-2.0.0.min.js", "saveAs"),
+    ]);
     const zip = new JSZip();
     function isRealDir(p) { return p !== "." && p !== ".."; }
     function recurse(fs_path, zip_path) {
       const entries = Module.FS.readdir(fs_path).filter(isRealDir);
       for (const entry of entries) {
-        const efs = fs_path + "/" + entry, ezp = zip_path + "/" + entry;
+        const efs = fs_path + "/" + entry;
+        const ezp = zip_path ? zip_path + "/" + entry : entry;
         const stat = FS.stat(efs);
         if (FS.isDir(stat.mode)) recurse(efs, ezp);
         else if (FS.isFile(stat.mode)) zip.file(ezp, FS.readFile(efs, { encoding: "binary" }));

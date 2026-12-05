@@ -101,7 +101,7 @@ function checkWorkflowManualSync() {
 }
 
 function checkDistSync() {
-  const files = ['index.html', 'favicon.ico', 'Terminus.ttf', 'shell.css', 'shell.js', 'asset-cache.js', 'ime-bridge.js', 'mod-installer.js', 'error-reporting.js', 'boot.js', 'profile.js', 'persistence.js'];
+  const files = ['index.html', 'favicon.ico', 'Terminus.ttf', 'shell.css', 'shell.js', 'asset-cache.js', 'ime-bridge.js', 'mod-installer.js', 'error-reporting.js', 'boot.js', 'profile.js', 'persistence.js', 'vendor/jszip-3.10.1.min.js', 'vendor/FileSaver-2.0.0.min.js', 'vendor/THIRD-PARTY-LICENSES.md', 'vendor/README.md'];
   for (const f of files) {
     const src = path.join(root, 'shell', f);
     const dst = path.join(root, 'dist', f);
@@ -245,40 +245,31 @@ function checkShellStorageKeys() {
   if (!fs.existsSync(cachePath)) return;
   const cacheJs = fs.readFileSync(cachePath, 'utf8');
 
-  // Cache Storage names are versioned user-visible state: bump one and the cleanup path must still
-  // find the old bucket. That only holds if the prefix is one constant, not a hand-copied literal.
-  const declared = new Map();
-  for (const m of cacheJs.matchAll(/const (ASSET_CACHE\w*)\s*=\s*([^;]+);/g)) {
-    declared.set(m[1], m[2].trim());
+  // Cache Storage names are versioned user-visible state: bump one and the cleanup/
+  // rollback paths must still find the old buckets. That only holds if every cache
+  // name family is declared once as a constant in asset-cache.js (bundle-v3 scheme
+  // since the round-43 merge), not hand-copied as literals.
+  const declaredValues = new Set();
+  const declaredNames = new Set();
+  for (const m of cacheJs.matchAll(/const ([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([^"]+)"/g)) {
+    if (m[2].startsWith('cdda-')) { declaredValues.add(m[2]); declaredNames.add(m[1]); }
   }
-  if (!declared.has('ASSET_CACHE')) return;
-
-  // Resolve the constant's literal value so a renamed prefix is still detected.
-  const resolve = (expr) => {
-    const parts = expr.split('+').map(s => s.trim());
-    let out = '';
-    for (const p of parts) {
-      const lit = p.match(/^"([^"]*)"$/);
-      if (lit) { out += lit[1]; continue; }
-      const ref = declared.get(p);
-      if (ref === undefined) return null;
-      const inner = resolve(ref);
-      if (inner === null) return null;
-      out += inner;
-    }
-    return out;
-  };
-  const assetCache = resolve(declared.get('ASSET_CACHE'));
-  if (!assetCache) {
-    errors.push('shell/asset-cache.js: ASSET_CACHE is not a resolvable string constant');
+  if (declaredValues.size < 4) {
+    errors.push(`shell/asset-cache.js: only ${declaredValues.size} declared cdda-* cache constants parsed (floor 4; guard would be vacuous)`);
     return;
   }
+  for (const required of ['ASSET_BUNDLE_PREFIX', 'ASSET_META_CACHE']) {
+    if (!declaredNames.has(required)) {
+      errors.push(`shell/asset-cache.js: ${required} is not declared (bundle cache scheme anchor missing)`);
+      return;
+    }
+  }
 
-  // Any occurrence of the cache name family that is not the definition of a constant is a
-  // hand-copied literal: that is the precise bug class (an inline "cdda-assets-" that silently
-  // stops matching when ASSET_CACHE_PREFIX is renamed).
+  // Any cdda-* cache-name literal that is not a declared constant's own declaration
+  // line is a hand-copied literal: that is the precise bug class (an inline
+  // "cdda-assets-v1" that silently stops matching when the constant is renamed).
   const offenders = new Set();
-  const scanForCacheLiterals = (text) => {
+  const scanForCacheLiterals = (text, isDeclFile) => {
     let inBlockComment = false;
     for (const line of text.split(/\r?\n/)) {
       if (inBlockComment) {
@@ -286,23 +277,23 @@ function checkShellStorageKeys() {
         continue;
       }
       if (line.includes('/*') && !line.includes('*/')) { inBlockComment = true; continue; }
-      const isAssetCacheConst = /^\s*const\s+ASSET_CACHE(_[A-Z0-9_]+)?\s*=\s*"/.test(line);
+      const isConstDecl = isDeclFile && /^\s*const\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*"/.test(line);
       for (const m of line.matchAll(/"([a-z][a-z0-9_-]{3,})"/g)) {
         const lit = m[1];
-        if (!lit.startsWith('cdda-assets')) continue;
-        if (isAssetCacheConst) continue;
+        if (!lit.startsWith('cdda-')) continue;
+        if (isConstDecl && declaredValues.has(lit)) continue;
         offenders.add(lit);
       }
     }
   };
   for (const f of fs.readdirSync(path.join(root, 'shell')).filter(x => x.endsWith('.js')).sort()) {
-    scanForCacheLiterals(fs.readFileSync(path.join(root, 'shell', f), 'utf8'));
+    scanForCacheLiterals(fs.readFileSync(path.join(root, 'shell', f), 'utf8'), f === 'asset-cache.js');
   }
   if (offenders.size) {
-    errors.push(`shell scripts hardcode cache-name literals instead of using ASSET_CACHE: ${[...offenders].join(', ')}`);
+    errors.push(`shell scripts hardcode cache-name literals instead of using the declared cache constants: ${[...offenders].join(', ')}`);
     return;
   }
-  ok.push(`shell cache name is one constant (${assetCache})`);
+  ok.push(`shell cache names are declared once (${[...declaredValues].sort().join(', ')})`);
 }
 
 function checkCompositeActions() {
@@ -470,13 +461,26 @@ function checkUpstreamRevisionSSOT() {
       const t = line.trim();
       if (t.startsWith('#')) continue;
       if (/^CDDA_UPSTREAM_REPO=/.test(t)) continue;
-      if (/CleverRaven\/Cataclysm-DDA/.test(line) && !f.endsWith(wf)) {
+      if (/CleverRaven\/Cataclysm-DDA/.test(line) && !f.endsWith(wf) && !/^\s*CDDA_UPSTREAM_REPO\s*:/.test(line)) {
         errors.push(`upstream repo hardcoded in ${f} — use CDDA_UPSTREAM_REPO: ${t}`);
       }
       if (/^\s*(ref|--branch)\s*:?\s*["']?0\.I["']?\s*$/.test(line) || /--branch\s+["']?0\.I["']?/.test(line)) {
         errors.push(`upstream ref hardcoded in ${f} — use CDDA_UPSTREAM_REF: ${t}`);
       }
     }
+  }
+  // A second workflow may declare the same upstream identity in its own env block
+  // (runtime-regression.yml); that is a second declaration site, so equality with
+  // build-and-release.yml is enforced instead of banning the literal outright.
+  const rrPath = path.join(root, '.github/workflows/runtime-regression.yml');
+  if (fs.existsSync(rrPath)) {
+    const rrText = fs.readFileSync(rrPath, 'utf8');
+    const rrRepo = rrText.match(/^\s*CDDA_UPSTREAM_REPO:\s*(\S+)\s*$/m);
+    const rrRef = rrText.match(/^\s*CDDA_UPSTREAM_REF:\s*(\S+)\s*$/m);
+    const wfRepo = wfText.match(/^\s*CDDA_UPSTREAM_REPO:\s*(\S+)\s*$/m);
+    const wfRefNow = wfText.match(/^\s*CDDA_UPSTREAM_REF:\s*(\S+)\s*$/m);
+    if (rrRepo && wfRepo && rrRepo[1] !== wfRepo[1]) errors.push(`upstream repo drifted: runtime-regression.yml CDDA_UPSTREAM_REPO=${rrRepo[1]} vs build-and-release.yml=${wfRepo[1]}`);
+    if (rrRef && wfRefNow && rrRef[1] !== wfRefNow[1]) errors.push(`upstream ref drifted: runtime-regression.yml CDDA_UPSTREAM_REF=${rrRef[1]} vs build-and-release.yml=${wfRefNow[1]}`);
   }
   if (!errors.length) ok.push('upstream revision declared once (CDDA_UPSTREAM_REPO/REF)');
 }
@@ -1076,7 +1080,7 @@ function checkPatchOverlapMap() {
   if (start < 0 || end < 0) { errors.push('PATCH_OWNERSHIP.md: shared-file overlap section not found'); return; }
   const rows = new Map();
   for (const line of text.slice(start, end).split(/\r?\n/)) {
-    const r = line.match(/^\|\s*`(src\/[^`]+)`\s*\|\s*(.+?)\s*\|$/);
+    const r = line.match(/^\|\s*`([^`]+)`\s*\|\s*(.+?)\s*\|$/);
     if (r) rows.set(r[1], r[2].split('→').map(s => s.trim().replace(/`/g, '')));
   }
 

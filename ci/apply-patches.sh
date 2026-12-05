@@ -24,6 +24,7 @@ set -euo pipefail
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 
 PATCH_DIR="${1:-../patches}"
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 
 . "$SCRIPT_DIR/require-cdda-source.sh"
 cdda_require_source Makefile src
@@ -47,6 +48,15 @@ activity-and-ime
 input-queue
 activity-perf
 runtime-efficiency
+monster-snapshot
+item-snapshot
+gear-guide
+browser-runtime
+mapbuffer-fixed-arrays
+visible-creature-position-cache
+large-entity-churn
+target-view-controls
+treatment-highlight
 "
 
 for name in $PATCHES; do
@@ -58,7 +68,43 @@ for name in $PATCHES; do
     echo "[PATCH] $name"
     git apply --check "$f"
     git apply "$f"
+    if [ "$name" = "runtime-efficiency" ]; then
+        echo "[PATCH] nearby-items-hash (source-anchored)"
+        python3 "$SCRIPT_DIR/apply_nearby_items_hash.py" "$PWD/src/game.cpp"
+    fi
 done
+
+grep -q 'bmenu.neutral_selection_background = true;' src/character_body.cpp
+
+echo "[PATCH] stable-dead-monster-compaction (source-anchored)"
+python3 "$SCRIPT_DIR/compact_dead_monsters.py" "$PWD/src/creature_tracker.cpp"
+
+echo "[PATCH] skip-empty-monster-death-sweep (source-anchored)"
+python3 "$SCRIPT_DIR/skip_empty_monster_death_sweep.py" "$PWD/src/creature_tracker.cpp"
+
+echo "[PATCH] vectorize-large-vehicle-submaps (source-anchored)"
+python3 "$SCRIPT_DIR/optimize_vehicle_submap_collection.py" "$PWD/src/map.cpp"
+
+echo "[PATCH] vehicle-turn-worklist (source-anchored)"
+python3 "$SCRIPT_DIR/optimize_vehicle_turn_worklist.py" "$PWD/src/map.cpp"
+
+echo "[PATCH] vehicle-move-render-batch (source-anchored)"
+python3 "$SCRIPT_DIR/optimize_vehicle_move_render_batch.py" "$PWD/src/map.cpp"
+
+echo "[PATCH] vehicle-collision-buffer (source-anchored)"
+python3 "$SCRIPT_DIR/optimize_vehicle_collision_buffer.py" "$PWD/src/vehicle_move.cpp"
+
+echo "[PATCH] fire-neighbor-stack-buffer (source-anchored)"
+python3 "$SCRIPT_DIR/optimize_fire_neighbor_buffer.py" "$PWD/src/map_field.cpp"
+
+echo "[PATCH] gas-spread-stack-buffers (source-anchored)"
+python3 "$SCRIPT_DIR/optimize_gas_spread_buffers.py" "$PWD/src/map_field.cpp"
+
+echo "[PATCH] reuse-wind-blocker-neighbors (source-anchored)"
+python3 "$SCRIPT_DIR/optimize_wind_blocker_neighbor_reuse.py" "$PWD/src/map_field.cpp"
+
+echo "[PATCH] mon-info-hotloop (source-anchored)"
+python3 "$SCRIPT_DIR/optimize_mon_info_hotloop.py" "$PWD/src/game.cpp"
 
 git diff --check
 
@@ -86,6 +132,10 @@ grep -q "pagehide"                                 src/main.cpp
 grep -q "CDDA_SET_TEXT_INPUT"                      src/sdltiles.cpp
 grep -q "cdda_web_wants_ime"                       src/sdltiles.cpp
 grep -q "cddaImeState"                             src/sdltiles.cpp
+grep -q "for_each_unique_vehicle_turn_work_item" src/map.cpp
+grep -Fq "get_vehicle_zones( int zlev, bool refresh_cache = true )" src/map.h
+grep -Fq "if( rebuild && refresh_cache )" src/map.cpp
+grep -Fq "get_vehicle_zones( here.get_abs_sub().z(), /* refresh_cache = */ false )" src/clzones.cpp
 grep -q "web_data_cache_root"                      src/json_loader.cpp
 grep -q "assume_immutable_root"                    src/flexbuffer_cache.cpp
 
@@ -271,10 +321,45 @@ fi
 # Existing Actions jobs already call this script; no workflow changes needed.
 # Dependencies: Python 3, g++ (C++17), Node.js 22 (available on ubuntu-latest).
 python3 "$SCRIPT_DIR/../bench/runtime_efficiency_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/nearby_items_hash_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/mapbuffer_fixed_array_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/visible_creature_position_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/mon_info_hotloop_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/large_entity_churn_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/vehicle_turn_worklist_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/vehicle_zone_cache_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/vehicle_zone_cache_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/vehicle_move_render_batch_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/vehicle_collision_buffer_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/fire_neighbor_buffer_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/gas_spread_buffer_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/wind_blocker_neighbor_reuse_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/monster_scan_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/monster_snapshot_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/monster_remove_dead_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/monster_death_sweep_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/item_snapshot_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/sleep_save_test.py" "$PWD"
 python3 "$SCRIPT_DIR/../bench/input_utf8_test.py" "$PWD"
 python3 "$SCRIPT_DIR/../bench/key_repeat_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/gear_guide_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/treatment_highlight_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/martial_arts_keybinding_test.py" "$PWD"
+python3 "$SCRIPT_DIR/../bench/target_view_controls_test.py" "$PWD"
 node "$SCRIPT_DIR/../bench/asset_loader_test.js"
 node "$SCRIPT_DIR/../bench/ime_bridge_test.js"
+node "$SCRIPT_DIR/../bench/ime_commit_chunk_test.js" "$PWD"
 node "$SCRIPT_DIR/../bench/idbfs_sync_test.js" "$PWD"
+node "$SCRIPT_DIR/../bench/config_migration_test.js"
+node "$SCRIPT_DIR/../bench/storage_persistence_warning_test.js"
+node "$SCRIPT_DIR/../bench/profile_storage_test.js"
+node "$SCRIPT_DIR/../bench/mod_zip_test.js"
+node "$SCRIPT_DIR/../bench/activity_pacing_wakeup_test.js"
+node "$SCRIPT_DIR/../bench/offline_dependency_test.js"
+node "$SCRIPT_DIR/../bench/save_export_test.js"
+bash "$SCRIPT_DIR/../bench/run_all_status_test.sh"
+python3 "$SCRIPT_DIR/../bench/link_cache_fingerprint_test.py"
+python3 "$SCRIPT_DIR/../bench/workflow_safety_test.py"
+node "$SCRIPT_DIR/../bench/browser_health_test.mjs"
 
-echo "[VERIFY] OK: 全 10 パッチとランタイム・IME・保存回帰テストが合格"
+echo "[VERIFY] OK: パッチ適用・照準視点復元・視点キー割り当て・車両ターンworklist・ランタイム・IME・保存・MOD ZIP資源制限・活動ペーシング・オフライン依存・ベンチ終了状態・リンクキャッシュ・ワークフロー同期/公開ガードの回帰テストが合格"

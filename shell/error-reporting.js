@@ -23,6 +23,10 @@ function showFatalError(kind, detail) {
       "メモリ不足の可能性があります。他のタブやアプリを閉じてから再読み込みしてください。<br />" +
       "Likely out of memory. Close other tabs/apps, then reload.";
   }
+  if (/WebGL|renderer|rendering|display buffer|GL context/i.test(kind + " " + text)) {
+    hint = "描画の初期化または継続に失敗しました。可能ならExport Savesでバックアップし、再読み込み後の開始画面で「互換描画」を選んでください。未保存の変更は再読み込みで失われます。<br />" +
+      "Graphics failed. Export saves if possible, then choose software graphics on the start screen after reloading. Unsaved progress will be lost on reload.";
+  }
   errorHint.innerHTML = hint;
   errorDetail.textContent = kind + "\n" + text;
   errorOverlay.style.display = "block";
@@ -42,4 +46,4 @@ window.addEventListener("unhandledrejection", (e) => {
 Module.onAbort = function (what) {
   showFatalError("Runtime abort", what);
 };
-window.onbeforeunload = (e) => { if (window.game_unsaved) e.preventDefault(); };
+window.onbeforeunload = (e) => { if (window.game_unsaved || window.cdda_persistence_pending) { e.preventDefault(); e.returnValue = true; } };

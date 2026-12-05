@@ -3,17 +3,10 @@
       const settingsMenu = document.getElementById("settings-menu");
       /* Player profiles live in profile.js (loaded first): the LS keys, the
          save-root helpers and the profile picker UI. */
-      /* Boot orchestration, the menuready/settings wiring, notices and save
-         export live in boot.js (loaded after this file); startGame() above
-         calls boot() from there. */
+      /* Boot orchestration, the menuready/settings wiring, notices, utility
+         libraries and save export live in boot.js (loaded after this file). */
       /* Language-default migration and the IDBFS persistence hooks live in
          persistence.js (loaded after boot.js). */
-      /* The mod installer lives in mod-installer.js (loaded after this file);
-         it consumes profileSaveRoot, booted, settingsMenu and noticeMessage
-         from here, and the game FS via Module.FS once booted. */
-      /* The Japanese (IME) input bridge lives in ime-bridge.js (loaded before
-         this file); the game runtime reaches it via window.CDDA_SET_TEXT_INPUT
-         and drains window.cddaImeState. */
       var Module = {
         preRun: [function () {
           const profile = window.CDDA_PROFILE || PROFILE_DEFAULT;

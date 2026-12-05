@@ -1,0 +1,42 @@
+name: CDDA Web Runtime Regression
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cdda-runtime-regression-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CDDA_UPSTREAM_REPO: CleverRaven/Cataclysm-DDA
+  CDDA_UPSTREAM_REF: 0.I
+
+jobs:
+  regression:
+    name: Patch and runtime regression tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout wrapper repository
+        uses: actions/checkout@v4
+
+      - name: Checkout upstream CDDA 0.I
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.CDDA_UPSTREAM_REPO }}
+          ref: ${{ env.CDDA_UPSTREAM_REF }}
+          path: cdda
+          fetch-depth: 1
+
+      - name: Apply web patches and run regression suite
+        working-directory: cdda
+        run: bash ../ci/apply-patches.sh ../patches

@@ -12,6 +12,10 @@ owner — the map cannot silently rot.
 | Key | Authoritative source | Kind | Consumed by |
 |---|---|---|---|
 | `CDDA_RUNTIME_BACKEND` | `.github/workflows/build-and-release.yml` | workflow env | `ci/tune-makefile.sh`, `setup-toolchain` action |
+| `CDDA_BASE_URL` | `.github/workflows/browser-measurement.yml` | workflow env | same workflow (artifact base URL) |
+| `CDDA_SCENARIO` | `.github/workflows/browser-measurement.yml` | workflow input env | same workflow (scenario selection) |
+| `CDDA_RENDERER` | `.github/workflows/browser-measurement.yml` | workflow input env | same workflow (renderer selection) |
+| `CDDA_POPULATION` | `.github/workflows/browser-measurement.yml` | workflow input env | same workflow (monster population) |
 | `CDDA_UPSTREAM_REPO` | `.github/workflows/build-and-release.yml` | upstream repository | `prepare-cdda-source` action |
 | `CDDA_UPSTREAM_REF` | `.github/workflows/build-and-release.yml` | upstream git ref (bump here only) | `prepare-cdda-source` action |
 | `CDDA_EMSDK_VERSION` | `.github/workflows/build-and-release.yml` | workflow env | `setup-toolchain` action, plan cache key |
@@ -40,6 +44,8 @@ owner — the map cannot silently rot.
 |---|---|---|---|
 | `CDDA_PROFILE` | `shell/profile.js` | runtime global | `shell/shell.js`, `shell/boot.js`, `shell/mod-installer.js` |
 | `CDDA_DATA_VERSION` | `shell/shell.js` | runtime env | `shell/shell.js`, patched C++ cache keys |
+| `CDDA_ON_STORAGE_PERSIST` | `shell/persistence.js` | runtime global | `shell/boot.js` |
+| `CDDA_ACTIVITY_FAST` | `shell/profile.js` | runtime global | patched C++ (browser-runtime patch) |
 
 ## Shell ↔ C++ bridge contract
 

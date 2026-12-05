@@ -99,9 +99,12 @@ const CASES = [
     needle: 'must point to' },
   { guard: 'checkShellContract', label: 'shell.js/boot.js script tags swapped',
     setup() {
-      const shellTag = '    <script type="text/javascript" src="shell.js" defer></script>\n';
-      const bootTag = '    <script type="text/javascript" src="boot.js" defer></script>\n';
-      mutate('shell/index.html', t => replaceOnce(t, shellTag + bootTag, bootTag + shellTag));
+      const shellTag = '    <script type="text/javascript" src="shell.js" defer></script>';
+      const bootTag = '    <script type="text/javascript" src="boot.js" defer></script>';
+      mutate('shell/index.html', t => {
+        if (!t.includes(shellTag) || !t.includes(bootTag)) throw new Error('script tags not found');
+        return t.replace(shellTag, '@@BOOT@@').replace(bootTag, shellTag).replace('@@BOOT@@', bootTag);
+      });
       syncDist('shell/index.html');
     },
     needle: 'script order is wrong' },

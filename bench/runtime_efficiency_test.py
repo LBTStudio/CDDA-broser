@@ -58,6 +58,13 @@ for before, after in [('g->cleanup_dead();', 'for( npc &guy'),
 old_progress = function(old_activity, 'std::optional<std::string> player_activity::get_progress_message(')
 new_progress = function(new_activity, 'std::optional<std::string> player_activity::get_progress_message(')
 assert old_progress[old_progress.index('    std::string extra_info;'):] == new_progress[new_progress.index('    std::string extra_info;'):]
+assert 'completed * 1000' not in new_progress and '"Progress"' not in new_progress
+# Display additions must not change reading work, XP, RNG or chapter restart.
+for signature in ['void read_activity_actor::start(', 'void read_activity_actor::do_turn(',
+                  'void read_activity_actor::finish(', 'std::string read_activity_actor::get_progress_message(']:
+    assert function(upstream('activity_actor.cpp'), signature) == function(
+        (source / 'src/activity_actor.cpp').read_text(), signature)
+
 eligibility = function(new_activity, 'bool player_activity::has_progress_message() const')
 old_checks = old_progress[old_progress.index('{') + 1:old_progress.index('    std::string extra_info;')]
 old_checks = old_checks.replace('return std::optional<std::string>();', 'return false;').replace('return std::nullopt;', 'return false;')
@@ -70,6 +77,12 @@ def wait_block(text):
 
 
 old_wait, new_wait = wait_block(old_turn), wait_block(new_turn)
+# Optional before-source is a checkout of the previously deployed patched game.
+# This compares actual control flow with identical modeled work/drawing costs,
+# NOT full-game elapsed time or an assertion about the user's device.
+previous_wait = None
+if len(sys.argv) > 2:
+    previous_wait = wait_block((Path(sys.argv[2]) / 'src/do_turn.cpp').read_text())
 ids = sorted(set(re.findall(r'ACT_\w+', eligibility + old_wait + new_wait)) | {'ACT_READ', 'ACT_PULP', 'ACT_CRAFT'})
 program = r'''
 #include <algorithm>
@@ -80,24 +93,44 @@ program = r'''
 #include <string>
 #include <vector>
 using time_duration = int;
+using activity_id = int;
+template<typename T> T to_seconds(int n) { return n; }
 constexpr int operator""_minutes(unsigned long long n) { return n * 60; }
 constexpr int operator""_turns(unsigned long long n) { return n; }
-namespace cata_web { double clock_ms = 0; double now_ms() { return clock_ms; } }
+namespace cata_web {
+double clock_ms = 0; double now_ms() { return clock_ms; }
+bool fast = true; int paced_turns = 0;
+bool activity_fast() { return fast; }
+void pace_activity(bool enabled) { if (enabled) ++paced_turns; }
+}
 namespace calendar {
 int turn = 0;
 bool once_every(int n) { return turn % n == 0; }
 }
-static int progress_calls, key_calls, yields, redraws;
+static int progress_calls, key_calls, yields, redraws, full_redraws, presents, paints;
+static double paint_cost = 0;
+static int popup_depth = 0, progress_step = 1;
+static std::string pause_label = "pause";
 #define CATA_WEB_YIELD() (++yields)
+#define CATA_WEB_YIELD_PAINT() (++paints, cata_web::clock_ms += paint_cost)
 const int effect_sleep = 1, ACTION_PAUSE = 2;
 const char *_(const char *s) { return s; }
-std::string press_x(int) { ++key_calls; return "pause"; }
-std::string string_format(const char *, const std::string &s) { return "\n" + s + " to interrupt"; }
-namespace ui_manager { void redraw() { ++redraws; } }
-void refresh_display() {}
+std::string press_x(int) { ++key_calls; return pause_label; }
+std::string string_format(const char *format, const std::string &s) {
+    return std::string(format) == "\n+%s" ? "\n+" + s : "\n" + s + " to interrupt";
+}
+std::string string_format(const char *fmt, int h, int m, int s) {
+    char buf[80]; std::snprintf(buf, sizeof(buf), fmt, h, m, s); return buf;
+}
+namespace ui_manager {
+void redraw() { ++redraws; if (!popup_depth) ++full_redraws; }
+void redraw_invalidated() { ++redraws; assert(popup_depth == 0); }
+}
+void refresh_display() { ++presents; }
 struct ui_adaptor {
     struct disable_uis_below {};
-    explicit ui_adaptor(disable_uis_below) {}
+    explicit ui_adaptor(disable_uis_below) { ++popup_depth; }
+    ~ui_adaptor() { --popup_depth; }
 };
 struct static_popup {
     std::string message;
@@ -127,11 +160,13 @@ struct player_activity {
     std::optional<std::string> get_progress_message(const avatar &) const {
         ++progress_calls;
         if (!has_progress_message()) return std::nullopt;
-        return verb + ": " + std::to_string(calendar::turn);
+        return verb + ": " + std::to_string(calendar::turn / progress_step);
     }
 };
 struct avatar {
     player_activity activity;
+    struct effect { int start = 0; int get_start_time() const { return start; } } sleep_effect;
+    const effect &get_effect(int) const { return sleep_effect; }
     bool sleeping = false;
     bool has_effect(int) const { return sleeping; }
 };
@@ -139,8 +174,12 @@ struct avatar {
 program += eligibility + '\n'
 program += 'void old_wait(avatar &u) {\n' + old_wait + '}\n'
 program += 'void new_wait(avatar &u) {\n' + new_wait + '}\n'
+if previous_wait is not None:
+    program += '#define HAS_PREVIOUS_WAIT\nvoid previous_wait(avatar &u) {\n' + previous_wait + '}\n'
 program += r'''
 int main() {
+#if !defined(EMSCRIPTEN)
+    (void)paints; (void)paint_cost;
     int scenarios = 0;
     for (int type = 0; type < TYPE_COUNT; ++type) {
         for (int flags = 0; flags < 16; ++flags) {
@@ -155,15 +194,20 @@ int main() {
             int old_keys = 0, new_keys = 0;
             for (int turn = 1; turn <= 1800; ++turn) {
                 calendar::turn = turn;
-                g = &old_game; progress_calls = key_calls = redraws = yields = 0;
+                g = &old_game; progress_calls = key_calls = redraws = yields = full_redraws = presents = 0;
                 old_wait(u);
                 old_calls += progress_calls; old_keys += key_calls;
-                const int expected_redraws = redraws;
-                g = &new_game; progress_calls = key_calls = redraws = yields = 0;
+                const int expected_redraws = redraws, expected_full_redraws = full_redraws;
+                g = &new_game; progress_calls = key_calls = redraws = yields = full_redraws = presents = 0;
                 new_wait(u);
                 new_calls += progress_calls; new_keys += key_calls;
                 assert(yields >= 1); // includes sleep and non-display turns
+#if defined(EMSCRIPTEN)
+                assert(redraws <= expected_redraws); // only identical popup draws may disappear
+#else
                 assert(redraws == expected_redraws);
+#endif
+                assert(full_redraws == expected_full_redraws);
                 assert(old_game.resets == new_game.resets);
                 assert(old_game.first_redraw_since_waiting_started == new_game.first_redraw_since_waiting_started);
                 assert(bool(old_game.wait_popup) == bool(new_game.wait_popup));
@@ -189,39 +233,168 @@ int main() {
             ++scenarios;
         }
     }
-    printf("PASS: %d scenarios, upstream turn-based cadence/text/reset; AI order preserved\n", scenarios);
-#if defined(EMSCRIPTEN)
-    avatar u; u.activity.type = ACT_PULP;
-    game slow_game; g = &slow_game;
-    calendar::turn = 1; cata_web::clock_ms = 1000;
-    new_wait(u);
-    assert(g->wait_popup->message.find("working: 1") == 0);
-    calendar::turn = 2; cata_web::clock_ms = 1099;
-    progress_calls = 0; new_wait(u); assert(progress_calls == 0);
-    calendar::turn = 3; cata_web::clock_ms = 1100;
-    new_wait(u); assert(progress_calls == 1);
-    assert(g->wait_popup->message.find("working: 3") == 0);
-    // Slow turns refresh actual state without waiting for turn 60.
-    for (int turn = 4; turn < 60; ++turn) {
-        calendar::turn = turn; cata_web::clock_ms += 100;
-        progress_calls = 0; new_wait(u); assert(progress_calls == 1);
-        assert(g->wait_popup->message.find("working: " + std::to_string(turn)) == 0);
+    printf("PASS: %d scenarios, upstream full-UI cadence/visible text/reset; AI order preserved\n", scenarios);
+#else
+    // All eligibility/interruptibility combinations are still respected on web.
+    for (int type = 0; type < TYPE_COUNT; ++type) {
+        for (int flags = 0; flags < 16; ++flags) {
+            avatar u; game state; g = &state;
+            u.activity.type = type; u.sleeping = flags & 1;
+            u.activity.verb = flags & 2 ? "" : "working";
+            u.activity.interruptible = flags & 4; u.activity.interruptable_with_kb = flags & 8;
+            calendar::turn = 1; cata_web::clock_ms += 1000;
+            new_wait(u);
+            assert(bool(g->wait_popup) == (u.sleeping || u.activity.has_progress_message()));
+            if (g->wait_popup && !u.sleeping) {
+                assert((g->wait_popup->message.find("to interrupt") != std::string::npos) ==
+                       (u.activity.interruptible && u.activity.interruptable_with_kb));
+            }
+        }
     }
+    avatar u; u.activity.type = ACT_READ;
+    game state; g = &state;
+    calendar::turn = 1; cata_web::clock_ms += 1000;
+    new_wait(u); const double started = cata_web::clock_ms;
+    paints = progress_calls = 0;
+    calendar::turn = 60; cata_web::clock_ms = started + 99;
+    new_wait(u); assert(progress_calls == 0 && paints == 0); // calendar boundary must not bypass cap
+    calendar::turn = 61; cata_web::clock_ms = started + 100;
+    new_wait(u); assert(progress_calls == 1 && paints == 1);
+    assert(g->wait_popup->message.find("working: 61") == 0);
+    // At the reported five turns/second, time alone must never trigger frames.
+    for (int t = 62; t < 90; ++t) {
+        calendar::turn = t; cata_web::clock_ms += 200;
+        progress_calls = paints = 0; new_wait(u);
+        assert(progress_calls == 0 && paints == 0);
+    }
+    // Full refresh requested inside the cap is latched, not lost forever.
+    calendar::turn = 120; new_wait(u);
+    const double capped = cata_web::clock_ms;
+    calendar::turn = 300; cata_web::clock_ms = capped + 50;
+    full_redraws = paints = 0; new_wait(u); assert(full_redraws == 0 && paints == 0);
+    calendar::turn = 301; cata_web::clock_ms = capped + 100;
+    new_wait(u); assert(full_redraws == 1 && paints == 1);
+    // Type changes, sleep entry/exit, completion, external popup close and restart are immediate.
+    u.activity.type = ACT_PULP; paints = 0; new_wait(u); assert(paints == 1);
+    u.sleep_effect.start = calendar::turn - 3600; u.sleeping = true;
+    new_wait(u); assert(g->wait_popup->message == "Wait till you wake up…\n+01:00:00");
+    calendar::turn += 5; cata_web::clock_ms += 100;
+    paints = progress_calls = 0; new_wait(u);
+    assert(paints == 0 && g->wait_popup->message.find("+01:00:00") != std::string::npos);
+    calendar::turn = 360; cata_web::clock_ms += 100;
+    new_wait(u); assert(g->wait_popup->message.find("+01:00:59") != std::string::npos);
+    assert(g->wait_popup->message.find('%') == std::string::npos);
+    calendar::turn = 420; u.sleep_effect.start = calendar::turn + 1; cata_web::clock_ms += 100;
+    new_wait(u); assert(g->wait_popup->message.find("+00:00:00") != std::string::npos);
+    u.sleeping = false; new_wait(u); assert(g->wait_popup->message.find("working:") == 0);
     u.activity.type = ACT_NULL; new_wait(u); assert(!g->wait_popup);
     u.activity.type = ACT_READ; new_wait(u); assert(g->wait_popup);
-    u.sleeping = true; cata_web::clock_ms += 100;
-    progress_calls = 0; new_wait(u); assert(progress_calls == 0);
-    assert(g->wait_popup->message == "Wait till you wake up…");
-    puts("PASS real-time popup: 99ms no refresh, 100ms actual progress refresh, reset/restart/sleep");
+    g->wait_popup.reset(); paints = 0; new_wait(u); assert(paints == 1);
+    pause_label = "new key"; calendar::turn += 60; cata_web::clock_ms += 100; new_wait(u);
+    assert(g->wait_popup->message.find("new key") != std::string::npos);
+    // An unchanged sample causes no transfer, but consumes the pending request.
+    progress_step = 1000000; calendar::turn += 60; cata_web::clock_ms += 100; new_wait(u);
+    calendar::turn += 120; cata_web::clock_ms += 100; paints = progress_calls = 0; new_wait(u);
+    assert(paints == 0 && progress_calls == 1);
+    ++calendar::turn; cata_web::clock_ms += 1; new_wait(u); assert(progress_calls == 1);
+    // A costly frame must not trigger a catch-up burst on later slow turns.
+    paint_cost = 250; g->wait_popup.reset(); new_wait(u);
+    paints = progress_calls = 0;
+    calendar::turn = 720; new_wait(u); assert(paints == 0 && progress_calls == 0);
+    cata_web::clock_ms += 99; new_wait(u); assert(progress_calls == 0);
+    ++calendar::turn; cata_web::clock_ms += 1; new_wait(u); assert(progress_calls == 1);
+    paint_cost = 0; progress_step = 1;
+    // Fast simulation: 8h sleep must not mean 481 transfers or 17 full frames
+    // when all 28800 turns fit in 288ms. Compare upstream calls, NOT CPU speed.
+    for (bool sleeping : {false, true}) {
+        avatar active; active.sleeping = sleeping; active.activity.type = ACT_READ;
+        game before, after;
+        int old_presents = 0, new_presents = 0, old_full = 0, new_full = 0;
+        cata_web::clock_ms += 10000; const double begin = cata_web::clock_ms;
+        for (int t = 1; t <= 28800; ++t) {
+            calendar::turn = t; cata_web::clock_ms = begin + t / 100.0;
+            g = &before; presents = full_redraws = 0; old_wait(active);
+            old_presents += presents; old_full += full_redraws;
+            g = &after; presents = full_redraws = 0; new_wait(active);
+            new_presents += presents; new_full += full_redraws;
+        }
+        assert(old_presents == 481 && new_presents == 3 && new_full == 1);
+        printf("PASS fast %s model: %d -> %d transfers; %d -> %d full draws (not elapsed-time benchmark)\n",
+               sleeping ? "sleep" : "reading", old_presents, new_presents, old_full, new_full);
+    }
+    // Check calendar requests separately from their bounded delivery time.
+    // First aid at turn 5 is only 800ms after the initial frame at turn 1;
+    // its 1s ceiling defers that request to turn 6. Include turn 1801 to
+    // observe the last deferred request instead of declaring it lost.
+    for (int kind : {ACT_READ, ACT_CRAFT, ACT_FIRSTAID, ACT_AUTODRIVE}) {
+        for (bool sleeping : {false, true}) {
+            avatar active; active.sleeping = sleeping; active.activity.type = kind;
+            game before, after; int upstream_full = 0, candidate_full = 0;
+            cata_web::clock_ms += 10000;
+            for (int t = 1; t <= 1801; ++t) {
+                calendar::turn = t; cata_web::clock_ms += 200;
+                g = &before; full_redraws = 0; old_wait(active); upstream_full += full_redraws;
+                g = &after; full_redraws = 0; new_wait(active); candidate_full += full_redraws;
+            }
+            printf("PASS cadence delivery: kind=%d sleeping=%d upstream=%d candidate=%d\n",
+                   kind, sleeping, upstream_full, candidate_full);
+            assert(upstream_full == candidate_full);
+        }
+    }
+#ifdef HAS_PREVIOUS_WAIT
+    for (int work_ms : {1, 20, 200}) {
+        double elapsed[2]; unsigned long long checksums[2];
+        for (int candidate = 0; candidate < 2; ++candidate) {
+            avatar active; active.activity.type = ACT_READ; game state; g = &state;
+            cata_web::clock_ms += 10000; const double begin = cata_web::clock_ms;
+            // Declared cost model: 30ms per presentation, identical simulated work.
+            // Progress stays constant in BOTH versions, isolating redraw cadence.
+            paint_cost = 30; progress_step = 1000000; paints = full_redraws = 0;
+            unsigned long long sum = 0;
+            for (int t = 1; t <= 7200; ++t) {
+                calendar::turn = t; cata_web::clock_ms += work_ms;
+                sum = sum * 33 + t;
+                if (candidate) new_wait(active); else previous_wait(active);
+            }
+            elapsed[candidate] = cata_web::clock_ms - begin; checksums[candidate] = sum;
+            printf("MODEL reading 7200 turns: version=%s work_ms=%d paint_ms=30 elapsed_ms=%.0f frames=%d full=%d checksum=%llu\n",
+                   candidate ? "candidate" : "deployed", work_ms, elapsed[candidate], paints, full_redraws, sum);
+        }
+        assert(checksums[0] == checksums[1]); assert(elapsed[1] <= elapsed[0]);
+    }
+#endif
+    // Toggle during any progress activity, not only reading. A mode switch
+    // refreshes immediately even without crossing the calendar boundary.
+    for (int kind : {ACT_READ, ACT_CRAFT, ACT_PULP, ACT_FIRSTAID, ACT_AUTODRIVE, ACT_NULL}) {
+        avatar active; active.activity.type = kind; game state; g = &state;
+        cata_web::fast = true; cata_web::paced_turns = 0;
+        calendar::turn = 77; cata_web::clock_ms += 10000; new_wait(active);
+        assert(cata_web::paced_turns == 0);
+        cata_web::fast = false; paints = 0; new_wait(active);
+        assert(cata_web::paced_turns == (kind != ACT_AUTODRIVE && kind != ACT_NULL));
+        if (kind != ACT_NULL) assert(paints == 1);
+        cata_web::fast = true; paints = 0; new_wait(active);
+        if (kind != ACT_NULL) assert(paints == 1);
+        active.sleeping = true; cata_web::fast = false;
+        cata_web::paced_turns = 0; new_wait(active);
+        assert(cata_web::paced_turns == (kind != ACT_AUTODRIVE));
+    }
+    cata_web::fast = true;
+    puts("PASS web: cadence, immediate mode toggles, no blocker above persistent popup, pacing eligibility");
 #endif
 }
 '''.replace('TYPE_COUNT', str(len(ids)))
+(out / 'progress-harness.cpp').write_text(program)
 with tempfile.TemporaryDirectory(prefix='runtime-', dir=out) as tmp:
     cpp, binary = Path(tmp) / 'test.cpp', Path(tmp) / 'test'
     cpp.write_text(program)
     for defines in [[], ['-DEMSCRIPTEN']]:
         subprocess.run(['g++', '-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror', *defines, str(cpp), '-o', str(binary)], check=True)
         subprocess.run([str(binary)], check=True)
+
+# The entire progress-detail suffix now matches upstream byte-for-byte. Its
+# skill XP getter and reading start/do_turn/finish are checked unchanged above.
+print('PASS reading display: upstream XP only; no interval percentage or reading logic changes')
 
 # Exercise the actual scheduler functions against a deterministic clock.
 yield_source = (source / 'src/cata_web_yield.cpp').read_text()
@@ -236,10 +409,16 @@ std::function<void()> hook;
 double emscripten_get_now() { return clock_ms; }
 void cata_web_yield_impl() { ++calls; if (hook) hook(); }
 void cata_web_yield_paint_impl() { ++calls; }
-void cata_web_wait_input_impl(int) { ++calls; }
+int waited_ms = 0;
+bool wake_on_mouse_move_last = true;
+void cata_web_wait_input_impl(int ms, int wake_on_mouse_move) {
+    ++calls; waited_ms += ms; clock_ms += ms; wake_on_mouse_move_last = wake_on_mouse_move != 0;
+}
 namespace cata_web {
+void wait_for_input(int timeout_ms, bool wake_on_mouse_move = true);
 '''
-for sig in ['void yield_now()', 'void wait_for_input(', 'void yield_paint()', 'bool yield_if_due(']:
+program += 'double now_ms() { return emscripten_get_now(); }\n'
+for sig in ['void yield_now()', 'void wait_for_input(', 'void yield_paint()', 'bool yield_if_due(', 'void pace_activity(']:
     program += function(yield_source, sig) + '\n'
 program += r'''
 }
@@ -263,7 +442,14 @@ int main() {
     cata_web::yield_paint(); assert(!cata_web::yield_if_due(a, 16));
     cata_web::wait_for_input(16); assert(!cata_web::yield_if_due(a, 16));
     clock_ms += 4; assert(cata_web::yield_if_due(a, 4));
-    puts("PASS shared yield: cross-site budget, no starvation, post-resume clock, paint/idle, real reentry");
+    cata_web::pace_activity(false); waited_ms = 0;
+    clock_ms = 1000; cata_web::pace_activity(true); assert(waited_ms == 0);
+    clock_ms += 10; cata_web::pace_activity(true); assert(waited_ms == 41);
+     assert(!wake_on_mouse_move_last); // activity pacing must ignore passive pointer motion
+    clock_ms += 100; cata_web::pace_activity(true); assert(waited_ms == 41);
+    cata_web::pace_activity(false); clock_ms += 1;
+    cata_web::pace_activity(true); assert(waited_ms == 41); // no old pacing debt
+    puts("PASS shared yield and pacing: bounded waits, slow-turn no-op, reset, reentry, post-resume clock");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='scheduler-', dir=out) as tmp:
@@ -277,9 +463,44 @@ with tempfile.TemporaryDirectory(prefix='scheduler-', dir=out) as tmp:
 old_game, new_game = upstream('game.cpp'), (source / 'src/game.cpp').read_text()
 old_add = function(old_game, 'static void add_item_recursive(')
 new_add = function(new_game, 'static void add_item_recursive(')
-assert 'std::find(' not in new_add and 'try_emplace(' in new_add
 old_find = function(old_game, 'std::vector<map_item_stack> game::find_nearby_items(')
 new_find = function(new_game, 'std::vector<map_item_stack> game::find_nearby_items(')
+# Keep this generic upstream-vs-current semantic harness focused on traversal
+# behavior. A separately tested optimization may change only the grouping
+# container/order index; normalize it back to the pre-optimization map version.
+if 'std::vector<map_item_stack *>' in new_add:
+    new_add = new_add.replace(
+        'std::vector<map_item_stack *> &stack_order',
+        'std::vector<std::string> &item_order', 1)
+    new_add = new_add.replace(
+        'std::unordered_map<std::string, map_item_stack> &temp_items',
+        'std::map<std::string, map_item_stack> &temp_items', 1)
+    new_add = new_add.replace(
+        'stack_order.push_back( &entry.first->second );',
+        'item_order.push_back( name );', 1)
+    new_add = new_add.replace(
+        'add_item_recursive( stack_order, temp_items,',
+        'add_item_recursive( item_order, temp_items,')
+
+    new_find = new_find.replace(
+        'std::unordered_map<std::string, map_item_stack> temp_items;',
+        'std::map<std::string, map_item_stack> temp_items;', 1)
+    new_find = new_find.replace(
+        'std::vector<map_item_stack *> stack_order;',
+        'std::vector<std::string> item_order;', 1)
+    new_find = new_find.replace(
+        'add_item_recursive( stack_order, temp_items,',
+        'add_item_recursive( item_order, temp_items,', 1)
+    new_find = new_find.replace('stack_order.size()', 'item_order.size()', 1)
+    optimized_finish = """    for( map_item_stack *stack : stack_order ) {
+        ret.push_back( std::move( *stack ) );
+    }"""
+    baseline_finish = """    for( auto &elem : item_order ) {
+        ret.push_back( std::move( temp_items.at( elem ) ) );
+    }"""
+    assert optimized_finish in new_find
+    new_find = new_find.replace(optimized_finish, baseline_finish, 1)
+assert 'std::find(' not in new_add and 'try_emplace(' in new_add
 assert old_find[:old_find.index('    ret.reserve(')] == new_find[:new_find.index('    ret.reserve(')]
 for file, sig in [('item.cpp', 'std::string item::durability_indicator('),
                   ('item_tname.cpp', 'std::string food_status(')]:
@@ -289,6 +510,61 @@ for sig in ['void pulp_activity_actor::start(', 'void pulp_activity_actor::do_tu
             'bool pulp_activity_actor::can_pulp(', 'bool pulp_activity_actor::punch_corpse_once(',
             'void pulp_activity_actor::finish(']:
     assert tokens(function(upstream('activity_actor.cpp'), sig)) == tokens(function(actor, sig))
+# Compile the actual percentage getter; no RNG, movement or actor state stubs
+# are exposed to it, and the five simulation methods above remain upstream.
+pulp_getter = function(actor, 'std::string pulp_activity_actor::get_progress_message(')
+assert 'n_gettext' not in pulp_getter and 'remaining' not in pulp_getter
+pulp_program = r'''
+#include <algorithm>
+#include <cassert>
+#include <cstdio>
+#include <string>
+#include <vector>
+struct player_activity {};
+struct item {
+    int d = 0, maxd = 4000;
+    int damage() const { return d; }
+    int max_damage() const { return maxd; }
+};
+static int visits = 0;
+struct item_location {
+    const item *ptr;
+    const item *get_item() const { ++visits; return ptr; }
+};
+struct pulp_activity_actor {
+    std::vector<item_location> corpses;
+    std::string get_progress_message(const player_activity &) const;
+};
+std::string string_format(const char *fmt, int pct) {
+    char buffer[32]; std::snprintf(buffer, sizeof(buffer), fmt, pct); return buffer;
+}
+'''
+pulp_program += pulp_getter + r'''
+int main() {
+    player_activity act; pulp_activity_actor actor;
+    item current, done{4000,4000}, old{1000,4000};
+    actor.corpses = {{&old}, {&current}, {nullptr}, {&done}};
+    for (int damage = -1000; damage < 4000; ++damage) {
+        current.d = damage;
+        const auto expected = std::to_string(std::clamp(damage * 100 / 4000, 0, 100)) + "%";
+        assert(actor.get_progress_message(act) == expected);
+        assert(current.d == damage && old.d == 1000 && done.d == 4000);
+    }
+    current.d = 4000; assert(actor.get_progress_message(act) == "25%");
+    old.d = 4000; assert(actor.get_progress_message(act).empty());
+    actor.corpses = {{nullptr}}; assert(actor.get_progress_message(act).empty());
+    item invalid{-1,0}; actor.corpses = {{&invalid}};
+    assert(actor.get_progress_message(act).empty());
+    current.d = 2000; actor.corpses.assign(1000, {&current}); visits = 0;
+    assert(actor.get_progress_message(act) == "50%"); assert(visits == 1);
+    std::puts("PASS pulping: 5000 damage boundaries, skipped targets, percent-only text, one lookup for 1000 live corpses");
+}
+'''
+with tempfile.TemporaryDirectory(prefix='pulp-progress-', dir=out) as tmp:
+    cpp, binary = Path(tmp) / 'test.cpp', Path(tmp) / 'test'
+    cpp.write_text(pulp_program)
+    subprocess.run(['g++', '-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror', str(cpp), '-o', str(binary)], check=True)
+    subprocess.run([str(binary)], check=True)
 stack_h = (source / 'src/map_item_stack.h').read_text()
 stack_h = stack_h[stack_h.index('class map_item_stack\n'):stack_h.index('\nstd::vector<map_item_stack> filter_item_stacks')]
 stack_cpp = (source / 'src/map_item_stack.cpp').read_text()
@@ -382,4 +658,246 @@ with tempfile.TemporaryDirectory(prefix='nearby-items-', dir=out) as tmp:
     cpp, binary = Path(tmp) / 'test.cpp', Path(tmp) / 'test'
     cpp.write_text(program)
     subprocess.run(['g++', '-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror', str(cpp), '-o', str(binary)], check=True)
+    subprocess.run([str(binary)], check=True)
+
+# The any-bodypart effect query must still test the OUTER map, even when an
+# entry's inner map is empty. Exercise both real overloads before/after writes.
+old_creature = upstream('creature.cpp')
+new_creature = (source / 'src/creature.cpp').read_text()
+any_effect = 'bool Creature::has_effect( const efftype_id &eff_id ) const'
+part_effect = 'bool Creature::has_effect( const efftype_id &eff_id, const bodypart_id &bp ) const'
+assert function(old_creature, part_effect) == function(new_creature, part_effect)
+program = r'''
+#include <cassert>
+#include <cstdio>
+#include <map>
+#include <string>
+using efftype_id = std::string;
+static int conversions = 0;
+struct bodypart_str_id {
+    static const std::string &NULL_ID() { static const std::string s = "null"; return s; }
+};
+struct bodypart_id {
+    std::string value;
+    bodypart_id(const std::string &s) : value(s) { ++conversions; }
+    const std::string &id() const { ++conversions; return value; }
+};
+using effect_map = std::map<std::string, std::map<std::string, int>>;
+'''
+for namespace, text in [('original', old_creature), ('current', new_creature)]:
+    program += 'namespace ' + namespace + r''' {
+struct Creature {
+    effect_map *effects;
+    bool has_effect(const efftype_id &) const;
+    bool has_effect(const efftype_id &, const bodypart_id &) const;
+};
+'''
+    program += function(text, part_effect) + '\n' + function(text, any_effect) + '\n}\n'
+program += r'''
+int main() {
+    effect_map state;
+    original::Creature old{&state}; current::Creature now{&state};
+    const std::string ids[] = {"sleep", "deaf", "stunned", "missing"};
+    const std::string parts[] = {"null", "head", "torso", "unknown"};
+    unsigned checks = 0;
+    for(int mask = 0; mask < 8; ++mask) {
+        for(int shape = 0; shape < 8; ++shape) {
+            state.clear();
+            for(int e = 0; e < 3; ++e) if(mask & (1 << e)) {
+                auto &inner = state[ids[e]];
+                for(int p = 0; p < 3; ++p) if(shape & (1 << p)) inner[parts[p]] = p + 1;
+            }
+            for(const auto &id : ids) {
+                assert(old.has_effect(id) == now.has_effect(id)); ++checks;
+                for(const auto &part : parts) {
+                    const bodypart_id bp(part);
+                    assert(old.has_effect(id, bp) == now.has_effect(id, bp)); ++checks;
+                }
+                // No cached answers survive adding/removing an effect.
+                state[id]["head"] = 10;
+                assert(old.has_effect(id) == now.has_effect(id)); ++checks;
+                state.erase(id);
+                assert(old.has_effect(id) == now.has_effect(id)); ++checks;
+            }
+        }
+    }
+    state["sleep"]; // An empty inner map still means presence in upstream.
+    assert(now.has_effect("sleep"));
+    conversions = 0;
+    for(int i = 0; i < 100000; ++i) assert(old.has_effect("sleep"));
+    const int before = conversions;
+    conversions = 0;
+    for(int i = 0; i < 100000; ++i) assert(now.has_effect("sleep"));
+    assert(before == 200000 && conversions == 0);
+    std::printf("PASS effect presence: %u differential checks; 100000 queries: %d -> %d bodypart conversions (not game speedup)\n", checks, before, conversions);
+}
+'''
+with tempfile.TemporaryDirectory(prefix='effect-presence-', dir=out) as tmp:
+    cpp, binary = Path(tmp) / 'test.cpp', Path(tmp) / 'test'
+    cpp.write_text(program)
+    subprocess.run(['g++', '-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror', str(cpp), '-o', str(binary)], check=True)
+    subprocess.run([str(binary)], check=True)
+
+# Cooperative map boundaries must preserve upstream simulation and persistence.
+for name, signatures in [
+    ('map.cpp', ['void map::load(', 'void map::shift(']),
+    ('mapbuffer.cpp', ['void mapbuffer::save(', 'void mapbuffer::save_quad(']),
+    ('overmapbuffer.cpp', ['void overmapbuffer::save()'])
+]:
+    current = (source / 'src' / name).read_text()
+    for signature in signatures:
+        candidate = function(current, signature)
+        if name == "mapbuffer.cpp" and signature == "void mapbuffer::save_quad(":
+            # PR #50 intentionally replaces only fixed four-element temporary
+            # vectors with arrays. Normalize that separately tested change
+            # before comparing all remaining save logic with upstream.
+            fixed_setup = """    const std::array<point_rel_sm, 4> offsets = {
+        point_rel_sm::zero, point_rel_sm::south, point_rel_sm::east, point_rel_sm::south_east
+    };
+    const tripoint_abs_sm base_addr = project_to<coords::sm>( om_addr );
+    std::array<tripoint_abs_sm, 4> submap_addrs = {
+        base_addr, base_addr, base_addr, base_addr
+    };
+    std::size_t submap_index = 0;
+"""
+            upstream_setup = """    std::vector<point_rel_sm> offsets;
+    std::vector<tripoint_abs_sm> submap_addrs;
+    offsets.reserve( 4 );
+    submap_addrs.reserve( 4 );
+    offsets.push_back( point_rel_sm::zero );
+    offsets.push_back( point_rel_sm::south );
+    offsets.push_back( point_rel_sm::east );
+    offsets.push_back( point_rel_sm::south_east );
+"""
+            fixed_loop = """    for( const point_rel_sm &offsets_offset : offsets ) {
+        tripoint_abs_sm submap_addr = base_addr;
+        submap_addr += offsets_offset.raw(); // TODO: Make += etc. available to relative parameters as well.
+        submap_addrs[submap_index++] = submap_addr;
+"""
+            upstream_loop = """    for( point_rel_sm &offsets_offset : offsets ) {
+        tripoint_abs_sm submap_addr = project_to<coords::sm>( om_addr );
+        submap_addr += offsets_offset.raw(); // TODO: Make += etc. available to relative parameters as well.
+        submap_addrs.push_back( submap_addr );
+"""
+            assert (fixed_setup in candidate and fixed_loop in candidate), (
+                "mapbuffer fixed-array change is missing or unexpectedly edited"
+            )
+            candidate = candidate.replace(fixed_setup, upstream_setup, 1)
+            candidate = candidate.replace(fixed_loop, upstream_loop, 1)
+        assert tokens(candidate.replace('CATA_WEB_YIELD();', '')) == tokens(function(upstream(name), signature))
+print('PASS map load/shift/save: all original statements and order retained; cooperative yields only')
+
+# Compile actual UI dispatch against real bundled ImGui. Host SDL, geometry and
+# the popup wrapper are fixtures, so this is NOT a full-game screenshot test.
+popup_program = (out / 'progress-harness.cpp').read_text().split('int main() {')[0]
+popup_program = '#include "imgui/imgui.h"\n#include "imgui/imgui_internal.h"\n#include <functional>\n#include "cata_scope_helpers.h"\n' + popup_program
+popup_program = popup_program.replace('''namespace ui_manager {
+void redraw() { ++redraws; if (!popup_depth) ++full_redraws; }
+void redraw_invalidated() { ++redraws; assert(popup_depth == 0); }
+}''', 'namespace ui_manager { void redraw(); void redraw_invalidated(); }')
+ui_start = popup_program.index('struct ui_adaptor {')
+ui_end = popup_program.index('struct game {', ui_start)
+popup_program = popup_program[:ui_start] + r'''
+#define cata_assert(condition) assert(condition)
+struct point {};
+void restore_cursor(point) {}
+struct ui_adaptor;
+using ui_stack_t = std::vector<std::reference_wrapper<ui_adaptor>>;
+static ui_stack_t ui_stack;
+static bool test_mode = false, imgui_frame_started = false;
+static bool redraw_in_progress = false, restart_redrawing = false;
+struct client {
+    void new_frame() { ImGui::NewFrame(); }
+    void end_frame() { ImGui::Render(); }
+};
+client client_instance; client *imclient = &client_instance;
+struct ui_adaptor {
+    struct disable_uis_below {};
+    enum class cursor { none, last, custom };
+    bool disabling_uis_below = false, invalidated = true, deferred_resize = false;
+    bool is_imgui = false, is_on_top = false;
+    cursor cursor_type = cursor::none;
+    point cursor_pos;
+    std::function<void(ui_adaptor&)> screen_resized_cb, redraw_cb;
+    ui_adaptor() { ui_stack.emplace_back(*this); }
+    explicit ui_adaptor(disable_uis_below) : ui_adaptor() { disabling_uis_below = true; }
+    ~ui_adaptor() {
+        auto it = std::find_if(ui_stack.begin(), ui_stack.end(), [&](auto &entry) { return &entry.get() == this; });
+        ui_stack.erase(it);
+    }
+    void default_cursor() {}
+    void record_term_cursor() {}
+    static void redraw_invalidated();
+};
+struct static_popup {
+    ui_adaptor ui;
+    std::string message;
+    static_popup() {
+        ui.is_imgui = true;
+        ui.redraw_cb = [&](ui_adaptor&) {
+            ImGui::SetNextWindowPos({320, 0}, ImGuiCond_Always, {0.5f, 0});
+            ImGui::Begin("QUERY_POPUP", nullptr, ImGuiWindowFlags_NoTitleBar |
+                         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_AlwaysAutoResize);
+            ImGui::TextUnformatted(message.c_str());
+            ImGui::End();
+        };
+    }
+    static_popup &on_top(bool) { return *this; }
+    void wait_message(const char *, const std::string &s) { message = s; ui.invalidated = true; }
+};
+''' + popup_program[ui_end:]
+popup_program += function((source / 'src/ui_manager.cpp').read_text(), 'void ui_adaptor::redraw_invalidated(')
+popup_program += r'''
+namespace ui_manager {
+void redraw() {
+    if (!ui_stack.empty()) ui_stack.back().get().invalidated = true;
+    ui_adaptor::redraw_invalidated();
+}
+void redraw_invalidated() { ui_adaptor::redraw_invalidated(); }
+}
+int main() {
+    ImGui::CreateContext();
+    auto &io = ImGui::GetIO(); io.IniFilename = nullptr; io.DisplaySize = {640, 480};
+    io.DeltaTime = 1.0f / 60.0f;
+    unsigned char *pixels; int w, h;
+    io.Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
+    {
+        ui_adaptor main_ui;
+        avatar u; u.activity.type = ACT_READ; game state; g = &state;
+        // Fresh auto-sized ImGui window must be visible on the first update,
+        // not just present in the UI stack until the next game-time boundary.
+        calendar::turn = 1; cata_web::clock_ms += 1000; new_wait(u);
+        assert(ImGui::GetDrawData()->TotalVtxCount > 0);
+        g->wait_popup_reset(); g->first_redraw_since_waiting_started = true;
+        // Negative control: the reused popup lies below the NEXT blocker.
+        for (int turn : {1, 60}) {
+            calendar::turn = turn; cata_web::clock_ms += 1000; old_wait(u);
+        }
+        assert(!ImGui::FindWindowByName("QUERY_POPUP")->Active);
+        g->wait_popup_reset(); g->first_redraw_since_waiting_started = true;
+        for (int turn : {1, 60, 120, 180, 300, 360}) {
+            calendar::turn = turn; cata_web::clock_ms += 1000; new_wait(u);
+            assert(ImGui::FindWindowByName("QUERY_POPUP")->Active);
+            if (turn > 1) assert(ImGui::GetDrawData()->TotalVtxCount > 0);
+        }
+        ui_manager::redraw(); assert(ImGui::FindWindowByName("QUERY_POPUP")->Active);
+        io.DisplaySize = {800, 600}; ui_manager::redraw_invalidated();
+        assert(ImGui::FindWindowByName("QUERY_POPUP")->Active);
+        u.activity.type = ACT_NULL; new_wait(u); ui_manager::redraw();
+        assert(!ImGui::FindWindowByName("QUERY_POPUP")->Active);
+        u.activity.type = ACT_CRAFT; new_wait(u); ui_manager::redraw_invalidated();
+        assert(ImGui::FindWindowByName("QUERY_POPUP")->Active);
+    }
+    ImGui::DestroyContext();
+    puts("PASS actual UI dispatcher + ImGui: old blocker hides popup; fixed reading/craft persists, resizes and resets");
+}
+'''
+with tempfile.TemporaryDirectory(prefix='popup-imgui-', dir=out) as tmp:
+    cpp, binary = Path(tmp) / 'test.cpp', Path(tmp) / 'test'
+    cpp.write_text(popup_program)
+    imgui = source / 'src/third-party/imgui'
+    subprocess.run(['g++', '-std=c++17', '-O0', '-g0', '-DEMSCRIPTEN', '-I', str(source / 'src'),
+                    '-I', str(source / 'src/third-party'), str(cpp),
+                    *[str(imgui / name) for name in ['imgui.cpp', 'imgui_draw.cpp', 'imgui_tables.cpp', 'imgui_widgets.cpp']],
+                    '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True)

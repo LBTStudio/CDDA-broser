@@ -11,14 +11,23 @@ missing patch, or when the documented order invariants below are violated.
 | # | Patch | Size | Files touched | Creates files | Responsibility |
 |---:|---|---:|---:|---|---|
 | 1 | `mo-reader` | 4.9 KB | 3 | no | MMAP→MEMFS shim so .mo/zip reads work on Emscripten |
-| 2 | `init-yield` | 6.0 KB | 1 | no | Yield during data loading and mod finalize (long init steps); merged from loader-yield + mod-finalize-yield in Round 42 — final tree byte-identical to the two-patch sequence |
-| 3 | `world-yield` | 17.4 KB | 7 | no | Yield in worldgen/mapgen/overmap paths |
+| 2 | `init-yield` | 6.1 KB | 1 | no | Yield during data loading and mod finalize (long init steps); merged from loader-yield + mod-finalize-yield in Round 42 — final tree byte-identical to the two-patch sequence |
+| 3 | `world-yield` | 17.8 KB | 7 | no | Yield in worldgen/mapgen/overmap paths |
 | 4 | `json-cache` | 8.3 KB | 3 | no | Immutable JSON cache root for repeated loads |
 | 5 | `idbfs-debounce` | 7.3 KB | 1 | no | Debounce IDBFS sync + pagehide flush |
 | 6 | `activity-and-ime` | 67.2 KB | 16 | yes | Web yield primitives + IME/text-input scopes (largest, creates files) |
-| 7 | `input-queue` | 20.1 KB | 1 | no | Ordered input queue so keystrokes are not dropped |
+| 7 | `input-queue` | 20.9 KB | 1 | no | Ordered input queue so keystrokes are not dropped |
 | 8 | `activity-perf` | 22.9 KB | 3 | no | Chunked multi-turn activity progress |
-| 9 | `runtime-efficiency` | 29.0 KB | 8 | no | Safe runtime efficiency; supersedes unsafe F-20 throttle |
+| 9 | `runtime-efficiency` | 45.1 KB | 15 | no | Safe runtime efficiency; supersedes unsafe F-20 throttle |
+| 10 | `monster-snapshot` | 5.3 KB | 5 | no | Eliminate redundant creature scans; share immutable weak snapshots |
+| 11 | `item-snapshot` | 3.3 KB | 2 | no | Share immutable item ancestry; preserve active-item scheduling |
+| 12 | `gear-guide` | 22.4 KB | 3 | no | Clothing advisor reachable and conservative |
+| 13 | `browser-runtime` | 12.8 KB | 7 | no | Prevent mouse movement from bypassing activity pacing |
+| 14 | `mapbuffer-fixed-arrays` | 2.4 KB | 1 | no | Fixed arrays for four-submap save setup |
+| 15 | `visible-creature-position-cache` | 1.6 KB | 1 | no | Cache positions during visible-creature filtering |
+| 16 | `large-entity-churn` | 5.2 KB | 2 | no | Reduce cost of large monster/object churn |
+| 17 | `target-view-controls` | 2.4 KB | 2 | no | Restore targeting view; enable keyboard panning |
+| 18 | `treatment-highlight` | 2.2 KB | 3 | no | Amber selection background for the treatment body-part menu only; on main it was applied by a special-cased block after the manifest loop, folded into the manifest at the end in Round 43 |
 
 ## Order invariants (load-bearing, asserted by CI)
 
@@ -39,17 +48,24 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 
 | File | Touching patches (apply order) |
 |---|---|
-| `src/sdltiles.cpp` | `world-yield` → `activity-and-ime` → `input-queue` → `runtime-efficiency` |
+| `data/raw/keybindings.json` | `gear-guide` → `target-view-controls` |
+| `src/activity_actor.cpp` | `activity-perf` → `runtime-efficiency` |
+| `src/cata_web_yield.cpp` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime` |
+| `src/cata_web_yield.h` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime` |
+| `src/character.cpp` | `runtime-efficiency` → `visible-creature-position-cache` |
+| `src/creature_tracker.cpp` | `monster-snapshot` → `large-entity-churn` |
+| `src/do_turn.cpp` | `activity-and-ime` → `activity-perf` → `runtime-efficiency` → `browser-runtime` |
+| `src/game.cpp` | `world-yield` → `activity-and-ime` → `runtime-efficiency` → `monster-snapshot` |
 | `src/init.cpp` | `init-yield` → `activity-and-ime` |
-| `src/game.cpp` | `world-yield` → `activity-and-ime` → `runtime-efficiency` |
-| `src/do_turn.cpp` | `activity-and-ime` → `activity-perf` → `runtime-efficiency` |
 | `src/input_context.cpp` | `world-yield` → `activity-and-ime` |
+| `src/input_popup.cpp` | `activity-and-ime` → `runtime-efficiency` |
+| `src/main.cpp` | `idbfs-debounce` → `runtime-efficiency` → `browser-runtime` |
+| `src/map.cpp` | `browser-runtime` → `large-entity-churn` |
+| `src/mapbuffer.cpp` | `browser-runtime` → `mapbuffer-fixed-arrays` |
 | `src/mapgen.cpp` | `world-yield` → `activity-and-ime` |
 | `src/overmap.cpp` | `world-yield` → `activity-and-ime` |
+| `src/sdltiles.cpp` | `world-yield` → `activity-and-ime` → `input-queue` → `runtime-efficiency` |
 | `src/ui_manager.cpp` | `world-yield` → `activity-and-ime` |
-| `src/cata_web_yield.cpp` | `activity-and-ime` → `runtime-efficiency` |
-| `src/cata_web_yield.h` | `activity-and-ime` → `runtime-efficiency` |
-| `src/input_popup.cpp` | `activity-and-ime` → `runtime-efficiency` |
 
 ## Deletion Test — can any patch be merged away?
 
@@ -66,4 +82,6 @@ merged file produces a byte-identical final tree on a real 0.I checkout, then re
 CI build (emsdk 3.1.51/4.0.15). The four-patch `sdltiles.cpp` group is NOT a merge candidate: its
 members are separated responsibilities (world yield, IME scopes, input queue, runtime efficiency)
 whose layering is documented in the invariants above; merging them would recreate the coupling the
-order already expresses, at ~133 KB of review surface.
+order already expresses, at ~133 KB of review surface. The manifest union with main's nine additional
+patches (18 total, treatment-highlight folded in from its special-cased block) was validated by
+applying the full merged manifest on a pristine 0.I tree in Round 43.

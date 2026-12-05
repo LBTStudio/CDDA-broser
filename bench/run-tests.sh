@@ -49,6 +49,16 @@ echo "=================================================================="
 # ---- CDDA ソース不要 ------------------------------------------------
 run_case "asset_loader_test.js" node asset_loader_test.js
 run_case "ime_bridge_test.js" node ime_bridge_test.js
+run_case "activity_pacing_wakeup_test.js" node activity_pacing_wakeup_test.js
+run_case "config_migration_test.js" node config_migration_test.js
+run_case "browser_health_test.mjs" node browser_health_test.mjs
+run_case "mod_zip_test.js" node mod_zip_test.js
+run_case "offline_dependency_test.js" node offline_dependency_test.js
+run_case "profile_storage_test.js" node profile_storage_test.js
+run_case "save_export_test.js" node save_export_test.js
+run_case "storage_persistence_warning_test.js" node storage_persistence_warning_test.js
+run_case "link_cache_fingerprint_test.py" python3 link_cache_fingerprint_test.py
+run_case "workflow_safety_test.py" python3 workflow_safety_test.py
 run_case "verify-negative-tests.mjs" node ../scripts/verify-negative-tests.mjs
 
 # ---- パッチ適用済み CDDA ソースが必要 --------------------------------
@@ -58,12 +68,76 @@ if [ -n "$CDDA_SRC" ]; then
     run_case "key_repeat_test.py" python3 key_repeat_test.py "$CDDA_SRC"
     run_case "runtime_efficiency_test.py" python3 runtime_efficiency_test.py "$CDDA_SRC"
     run_case "jspi_build_test.py" python3 jspi_build_test.py "$CDDA_SRC"
+    run_case "sleep_save_test.py" python3 sleep_save_test.py "$CDDA_SRC"
+    run_case "gear_guide_test.py" python3 gear_guide_test.py "$CDDA_SRC"
+    run_case "treatment_highlight_test.py" python3 treatment_highlight_test.py "$CDDA_SRC"
+    run_case "martial_arts_keybinding_test.py" python3 martial_arts_keybinding_test.py "$CDDA_SRC"
+    run_case "fire_neighbor_buffer_test.py" python3 fire_neighbor_buffer_test.py "$CDDA_SRC"
+    run_case "gas_spread_buffer_test.py" python3 gas_spread_buffer_test.py "$CDDA_SRC"
+    run_case "item_snapshot_test.py" python3 item_snapshot_test.py "$CDDA_SRC"
+    run_case "large_entity_churn_test.py" python3 large_entity_churn_test.py "$CDDA_SRC"
+    run_case "mapbuffer_fixed_array_test.py" python3 mapbuffer_fixed_array_test.py "$CDDA_SRC"
+    run_case "monster_death_sweep_test.py" python3 monster_death_sweep_test.py "$CDDA_SRC"
+    run_case "monster_remove_dead_test.py" python3 monster_remove_dead_test.py "$CDDA_SRC"
+    run_case "monster_scan_test.py" python3 monster_scan_test.py "$CDDA_SRC"
+    run_case "monster_snapshot_test.py" python3 monster_snapshot_test.py "$CDDA_SRC"
+    run_case "mon_info_hotloop_test.py" python3 mon_info_hotloop_test.py "$CDDA_SRC"
+    run_case "nearby_items_hash_test.py" python3 nearby_items_hash_test.py "$CDDA_SRC"
+    run_case "target_view_controls_test.py" python3 target_view_controls_test.py "$CDDA_SRC"
+    run_case "vehicle_collision_buffer_test.py" python3 vehicle_collision_buffer_test.py "$CDDA_SRC"
+    run_case "vehicle_move_render_batch_test.py" python3 vehicle_move_render_batch_test.py "$CDDA_SRC"
+    run_case "vehicle_turn_worklist_test.py" python3 vehicle_turn_worklist_test.py "$CDDA_SRC"
+    run_case "vehicle_zone_cache_test.py" python3 vehicle_zone_cache_test.py "$CDDA_SRC"
+    run_case "visible_creature_position_test.py" python3 visible_creature_position_test.py "$CDDA_SRC"
+    run_case "wind_blocker_neighbor_reuse_test.py" python3 wind_blocker_neighbor_reuse_test.py "$CDDA_SRC"
+    run_case "ime_commit_chunk_test.js" node ime_commit_chunk_test.js "$CDDA_SRC"
+    run_case "sleep_save_test.py" python3 sleep_save_test.py "$CDDA_SRC"
+    run_case "gear_guide_test.py" python3 gear_guide_test.py "$CDDA_SRC"
+    run_case "treatment_highlight_test.py" python3 treatment_highlight_test.py "$CDDA_SRC"
+    run_case "martial_arts_keybinding_test.py" python3 martial_arts_keybinding_test.py "$CDDA_SRC"
+    run_case "fire_neighbor_buffer_test.py" python3 fire_neighbor_buffer_test.py "$CDDA_SRC"
+    run_case "gas_spread_buffer_test.py" python3 gas_spread_buffer_test.py "$CDDA_SRC"
+    run_case "item_snapshot_test.py" python3 item_snapshot_test.py "$CDDA_SRC"
+    run_case "large_entity_churn_test.py" python3 large_entity_churn_test.py "$CDDA_SRC"
+    run_case "ime_commit_chunk_test.js" node ime_commit_chunk_test.js "$CDDA_SRC"
 else
     skip_case "idbfs_sync_test.js" "CDDA_SRC 未設定"
     skip_case "input_utf8_test.py" "CDDA_SRC 未設定"
     skip_case "key_repeat_test.py" "CDDA_SRC 未設定"
     skip_case "runtime_efficiency_test.py" "CDDA_SRC 未設定"
     skip_case "jspi_build_test.py" "CDDA_SRC 未設定"
+    skip_case "sleep_save_test.py" "CDDA_SRC 未設定"
+    skip_case "gear_guide_test.py" "CDDA_SRC 未設定"
+    skip_case "treatment_highlight_test.py" "CDDA_SRC 未設定"
+    skip_case "martial_arts_keybinding_test.py" "CDDA_SRC 未設定"
+    skip_case "fire_neighbor_buffer_test.py" "CDDA_SRC 未設定"
+    skip_case "gas_spread_buffer_test.py" "CDDA_SRC 未設定"
+    skip_case "item_snapshot_test.py" "CDDA_SRC 未設定"
+    skip_case "large_entity_churn_test.py" "CDDA_SRC 未設定"
+    skip_case "mapbuffer_fixed_array_test.py" "CDDA_SRC 未設定"
+    skip_case "monster_death_sweep_test.py" "CDDA_SRC 未設定"
+    skip_case "monster_remove_dead_test.py" "CDDA_SRC 未設定"
+    skip_case "monster_scan_test.py" "CDDA_SRC 未設定"
+    skip_case "monster_snapshot_test.py" "CDDA_SRC 未設定"
+    skip_case "mon_info_hotloop_test.py" "CDDA_SRC 未設定"
+    skip_case "nearby_items_hash_test.py" "CDDA_SRC 未設定"
+    skip_case "target_view_controls_test.py" "CDDA_SRC 未設定"
+    skip_case "vehicle_collision_buffer_test.py" "CDDA_SRC 未設定"
+    skip_case "vehicle_move_render_batch_test.py" "CDDA_SRC 未設定"
+    skip_case "vehicle_turn_worklist_test.py" "CDDA_SRC 未設定"
+    skip_case "vehicle_zone_cache_test.py" "CDDA_SRC 未設定"
+    skip_case "visible_creature_position_test.py" "CDDA_SRC 未設定"
+    skip_case "wind_blocker_neighbor_reuse_test.py" "CDDA_SRC 未設定"
+    skip_case "ime_commit_chunk_test.js" "CDDA_SRC 未設定"
+    skip_case "sleep_save_test.py" "CDDA_SRC 未設定"
+    skip_case "gear_guide_test.py" "CDDA_SRC 未設定"
+    skip_case "treatment_highlight_test.py" "CDDA_SRC 未設定"
+    skip_case "martial_arts_keybinding_test.py" "CDDA_SRC 未設定"
+    skip_case "fire_neighbor_buffer_test.py" "CDDA_SRC 未設定"
+    skip_case "gas_spread_buffer_test.py" "CDDA_SRC 未設定"
+    skip_case "item_snapshot_test.py" "CDDA_SRC 未設定"
+    skip_case "large_entity_churn_test.py" "CDDA_SRC 未設定"
+    skip_case "ime_commit_chunk_test.js" "CDDA_SRC 未設定"
 fi
 
 # ---- emcc + Chromium + パッチ済みCDDA が必要（手動ティア。run-all.sh には含まれない） ----

@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""Generate a TEST-ONLY full-game sleep/reading page beside a downloaded bundle.
+
+Usage: python3 bench/real_activity_fixture.py BUNDLE_DIR sleep|read|read4 [ZOMBIES] [RENDERER]
+RENDERER: game (leave startup selection alone), software, or opengles2.
+A hostile-spotted modal can pause read4 indefinitely, even with DEBUG_CLOAK.
+The pre-interruption screenshot and perf messages must be inspected; save deltas
+and the 60-second observation window alone are NOT a throughput measurement.
+read4 starts mechanics knowledge/practical level 4 with Mechanical Mastery,
+observes for 60 real seconds, then requests interruption and captures a save.
+This is a controlled comparison, not a reproduction of an unknown user save.
+Optional ZOMBIES (0..200) enables a cloaked population comparison fixture.
+Compare explicit 0 with explicit N; the original baseline has no debug cloak.
+Never install these debug effects in the distributed game. A new perf_* profile
+is used. The real WASM runs all turns; only initial conditions are altered.
+Screenshots/results POST to the isolated test server's capture endpoints.
+"""
+import json
+import sys
+from pathlib import Path
+
+bundle = Path(sys.argv[1]).resolve()
+scenario = sys.argv[2]
+assert scenario in ('sleep', 'read', 'read4')
+mode = 'read' if scenario == 'read4' else scenario
+initial_level = 4 if scenario == 'read4' else 0
+book_id = 'textbook_mechanics' if initial_level == 4 else 'manual_mechanics'
+population = int(sys.argv[3]) if len(sys.argv) > 3 else None
+assert population is None or 0 <= population <= 200
+renderer = sys.argv[4] if len(sys.argv) > 4 else 'game'
+assert renderer in ('game', 'software', 'opengles2')
+variant = scenario if population is None else f'{scenario}_z{population}'
+workspace = Path(__file__).resolve().parents[1]
+assert bundle.is_relative_to(workspace)
+html = (bundle / 'index.html').read_text()
+common = [
+    {'u_add_trait': 'DEAF'},  # quiet baseline; no changes to production safety checks
+    {'u_lose_trait': 'ILLITERATE'},
+    {'u_lose_trait': 'MYOPIC'},
+    {'u_lose_trait': 'HYPEROPIC'},
+    {'math': ["u_val('intelligence_base') = 8"]},
+    {'math': ["u_val('sleepiness') = 0"]},
+    {'u_transform_radius': 0, 'ter_furn_transform': 'PERF_TEST_BED'},
+]
+if population is not None:
+    # Test-only invisibility avoids combat; AI still runs, but target acquisition
+    # differs from normal play. Apply the same cloak to the zero-monster control.
+    common += [{'u_add_trait': 'DEBUG_CLOAK'}]
+    if population:
+        common += [{'u_spawn_monster': 'mon_zombie', 'real_count': population,
+                    'min_radius': 20, 'max_radius': 35}]
+if mode == 'sleep':
+    common += [
+        {'math': ["u_val('sleepiness') = 700"]},
+        {'u_add_effect': 'sleep', 'duration': '4 hours'},
+        {'u_message': '[FIXTURE] Four-hour sleep started on a bed (sleepiness 700).'},
+    ]
+else:
+    common += [
+        {'u_add_trait': 'PERF_TEST_LIGHT'},
+        {'math': [f"u_skill('mechanics') = {initial_level}"]},
+        {'u_spawn_item': book_id},
+        {'u_message': f'[FIXTURE] {book_id}, light and mechanics {initial_level} prepared.'},
+    ]
+fixture = [
+    {'type': 'ter_furn_transform', 'id': 'PERF_TEST_BED', 'furniture': [
+        {'result': 'f_bed', 'valid_furniture': ['f_null', 'f_chair', 'f_bench'], 'valid_flags': []}
+    ]},
+    {'type': 'mutation', 'id': 'PERF_TEST_LIGHT', 'name': 'Test reading light',
+     'description': 'Isolated benchmark light, not a gameplay feature.',
+     'points': 0, 'valid': False, 'debug': True, 'lumination': [['head', 60]]},
+    {'type': 'effect_on_condition', 'id': 'PERF_TEST_START', 'eoc_type': 'EVENT',
+     'required_event': 'game_start', 'effect': common},
+]
+script = r'''
+<script>
+(async function() {
+    const mode = MODE, variant = VARIANT, population = POPULATION, initialLevel = INITIAL_LEVEL;
+    const renderer = GRAPHICS_BACKEND;
+    let initialSave = null, readingRequestedAt = null, observationEndAt = null;
+    const readPlayerSave = () => {
+        const fs = Module.FS || FS, base = '/home/perf_' + variant + '/.cataclysm-dda/save';
+        for (const world of fs.readdir(base).filter(n => n !== '.' && n !== '..')) {
+            for (const name of fs.readdir(base + '/' + world)) {
+                if (!name.endsWith('.sav')) continue;
+                const text = fs.readFile(base + '/' + world + '/' + name, {encoding: 'utf8'});
+                // Save version is a comment on the first line.
+                return JSON.parse(text.slice(text.indexOf('{')));
+            }
+        }
+        throw new Error('No player save found');
+    };
+    const pause = ms => new Promise(r => setTimeout(r, ms));
+    const send = (name, body) => fetch('/capture-' + name, { method: 'POST', body }).catch(() => {});
+    let fixtureShotSequence = 0;
+    const shot = async (label) => {
+        if (typeof window.__cddaCaptureFixtureScreenshot === 'function') {
+            return window.__cddaCaptureFixtureScreenshot(label || ('fixture-' + (++fixtureShotSequence)));
+        }
+        // Fallback for manual fixture use; WebGL may return a black canvas when
+        // preserveDrawingBuffer is disabled, so the CI measurement uses Playwright's compositor screenshot.
+        return send('screen', document.querySelector('canvas').toDataURL('image/png'));
+    };
+    const key = k => {
+        const code = k === 'Enter' ? 13 : k === 'F5' ? 116 : k === '.' ? 190 : k.toUpperCase().charCodeAt(0);
+        const physical = k === 'Enter' || k === 'F5' ? k : k === '.' ? 'Period' : /[0-9]/.test(k) ? 'Digit' + k : 'Key' + k.toUpperCase();
+        for (const type of ['keydown', 'keypress', 'keyup']) {
+            if (type === 'keypress' && k.length !== 1) continue;
+            document.dispatchEvent(new KeyboardEvent(type, { key: k, code: physical,
+                keyCode: code, charCode: k.length === 1 ? k.charCodeAt(0) : 0, which: code,
+                shiftKey: k.length === 1 && /[A-Z]/.test(k), bubbles: true }));
+        }
+    };
+    Module.arguments = ['--seed', 'cdda-real-activity-fixture'];
+    // Data package extraction finishes after preRun, before this callback.
+    Module.onRuntimeInitialized = function() {
+        const fs = Module.FS || FS;
+        console.log('fixture:runtime', fs.cwd(), fs.readdir('/data/json').length);
+        fs.writeFile('data/json/perf_test_fixture.json', JSON.stringify(FIXTURE));
+        console.log('fixture:new data installed');
+        const scenarios = JSON.parse(fs.readFile('data/json/scenarios.json', { encoding: 'utf8' }));
+        const evacuee = scenarios.find(s => s.id === 'evacuee');
+        evacuee.professions = ['unemployed'];
+        evacuee.flags = Array.from(new Set([...(evacuee.flags || []), 'LONE_START']));
+        // Replace read-only LZ4 file nodes with writable MEMFS test copies.
+        fs.unlink('data/json/scenarios.json');
+        fs.writeFile('data/json/scenarios.json', JSON.stringify(scenarios));
+        const bindings = JSON.parse(fs.readFile('data/raw/keybindings.json', { encoding: 'utf8' }));
+        bindings.find(b => b.id === 'quicksave').bindings = [{ input_method: 'keyboard_any', key: 'F5' }];
+        fs.unlink('data/raw/keybindings.json');
+        fs.writeFile('data/raw/keybindings.json', JSON.stringify(bindings));
+        console.log('fixture:data ready');
+    };
+    const oldMount = window.CDDA_ON_IDBFS_MOUNTED;
+    window.CDDA_ON_IDBFS_MOUNTED = function(...args) {
+        if (oldMount) oldMount(...args);
+        const fs = Module.FS || FS, dir = '/home/perf_' + variant + '/.cataclysm-dda/config';
+        fs.mkdirTree(dir);
+        const file = dir + '/options.json';
+        let options = [];
+        try { options = JSON.parse(fs.readFile(file, { encoding: 'utf8' })); } catch (_) {}
+        // Isolate baseline noise/AI and use the normal renderer and tileset.
+        const settings = { SPAWN_DENSITY: '0.00', CITY_SIZE: '8' };
+        if (renderer !== 'game') settings.RENDERER = renderer;
+        for (const [name, value] of Object.entries(settings)) {
+            const entry = options.find(o => o.name === name);
+            if (entry) entry.value = value; else options.push({ name, value });
+        }
+        fs.writeFile(file, JSON.stringify(options));
+        return true;
+    };
+    document.querySelector('#profile-input').value = 'perf_' + variant;
+    document.querySelector('#profile-start').click();
+    await pause(8000); await shot(); key('D');
+    console.log('fixture:newgame', mode);
+    await pause(30000); await shot();
+    if (mode === 'read') {
+        key('F5'); await pause(1200);
+        // The spawned skill book is the only book in the starting inventory.
+        key('R'); await pause(500); key('Enter'); await pause(2500); await shot();
+        // First read identifies the book. Capture the verified level-4 state
+        // before beginning timed reading; never infer it from the setup command.
+        if (initialLevel === 4) {
+            key('F5'); await pause(1200); initialSave = readPlayerSave();
+            if (initialSave.player.skills.mechanics.knowledgeLevel !== 4) {
+                throw new Error('Level-4 fixture initialization was not confirmed in save');
+            }
+        }
+        // Open the identified book again for actual chapter work.
+        key('R'); await pause(500); key('Enter'); await pause(700); key('Enter');
+        readingRequestedAt = performance.now();
+        console.log('fixture:reading requested', initialLevel);
+    }
+    // Populated reading takes longer than the original quiet baseline. This is
+    // a bounded observation window, not a completion assertion; verify saves.
+    for (let i = 0; i < 15; ++i) {
+        // Keep both reading and sleep observation windows free from screenshot
+        // capture overhead. Screens are taken before and after the timed window.
+        await pause(4000);
+        console.log('fixture:sample', mode, i, HEAPU8.length);
+    }
+    observationEndAt = performance.now();
+    // Inspect this image before interpreting elapsed time. Never dismiss danger
+    // automatically: a modal is a valid safety response, not slow simulation.
+    const beforeInterrupt = initialLevel === 4 ?
+        await shot('before-interruption') : null;
+    if (initialLevel === 4) {
+        // First try a normal save. During reading/modal input F5 is ignored;
+        // after completion it gives us a verified current ACT_NULL snapshot.
+        // Blindly sending Y after completion opens the zone manager instead
+        // of answering an interruption, swallowing F5 and returning stale data.
+        key('F5'); await pause(1200);
+        const snapshot = readPlayerSave();
+        const savedComplete = snapshot.turn > initialSave.turn &&
+            snapshot.player.activity.type === 'ACT_NULL';
+        if (!savedComplete) {
+            key('.'); await pause(700); key('Y'); await pause(700);
+        }
+    }
+    // Debug-started sleep does not increment ordinary action save bookkeeping.
+    // One normal wait after waking makes quicksave eligible. Inspect the saved
+    // sleep effect/activity: if still asleep, this run is incomplete, not a pass.
+    if (mode === 'sleep') { key('.'); await pause(700); }
+    key('F5'); await pause(3000); await shot();
+    const fs = Module.FS || FS;
+    const saves = {}, base = '/home/perf_' + variant + '/.cataclysm-dda/save';
+    try {
+        for (const world of fs.readdir(base).filter(n => n !== '.' && n !== '..')) {
+            const dir = base + '/' + world;
+            console.log('fixture:world files', fs.readdir(dir));
+            for (const name of fs.readdir(dir)) {
+                if (name.endsWith('.sav') || name === 'worldoptions.json') {
+                    const bytes = fs.readFile(dir + '/' + name);
+                    if (bytes.length < 500000) saves[world + '/' + name] = Array.from(bytes);
+                }
+            }
+        }
+    } catch (e) { console.log('fixture:save snapshot unavailable', String(e)); }
+    const error = document.querySelector('#error-detail')?.textContent || '';
+    console.log('fixture:snapshot', Object.keys(saves), error);
+    let reading = null;
+    if (initialLevel === 4) {
+        const finalSave = readPlayerSave();
+        const skill = finalSave.player.skills.mechanics;
+        reading = {initialLevel, book: 'textbook_mechanics', initialTurn: initialSave.turn,
+            finalTurn: finalSave.turn, gameSecondsBetweenSaves: finalSave.turn - initialSave.turn,
+            observationMs: observationEndAt - readingRequestedAt,
+            finalKnowledge: skill.knowledgeLevel, finalExperience: skill.knowledgeExperience,
+            reachedLevel5: skill.knowledgeLevel >= 5, finalActivity: finalSave.player.activity,
+            perfMessages: (finalSave.player_messages?.messages || []).filter(m => m.message.startsWith('[perf]')),
+            timingIncludesPossibleModalWait: true,
+            caveat: 'save delta includes menus/interruption/final wait; perf wall time ALSO includes modal waiting; inspect beforeInterrupt, not just the completion marker'};
+    }
+    const result = { mode, variant, population, renderer, beforeInterrupt, reading, saves, heap: HEAPU8.length, error };
+    if (typeof window.__cddaCaptureFixtureResult === 'function') {
+        await window.__cddaCaptureFixtureResult(result);
+    } else {
+        await send('result', JSON.stringify(result));
+    }
+    const done = document.createElement('i'); done.id = 'fixture-finished'; document.body.appendChild(done);
+})();
+</script>
+'''.replace('MODE', json.dumps(mode)).replace('VARIANT', json.dumps(variant)).replace(
+    'POPULATION', json.dumps(population)).replace('INITIAL_LEVEL', str(initial_level)).replace(
+    'GRAPHICS_BACKEND', json.dumps(renderer)).replace('FIXTURE', json.dumps(fixture))
+output = bundle / ('fixture-' + variant + '.html')
+output.write_text(html.replace('</body>', script + '</body>'))
+print(output)

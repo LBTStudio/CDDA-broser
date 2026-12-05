@@ -46,6 +46,9 @@ assert get_input.index('CATA_WEB_YIELD();') < get_input.index('CheckMessages();'
 assert get_input.count('CheckMessages();') == get_input.count('drain_pending_input_if_idle();') == 3
 assert 'drain_pending_input_if_idle' not in pump
 assert pump.index('CheckMessages();') < pump.index('return_pending_input( last_input );')
+assert 'last_input_from_pending_queue = true;' in helpers
+assert check.count('last_input_from_pending_queue = true;') == 1, 'final normalizer must mark dequeued input'
+assert 'if( last_input_from_pending_queue )' in helpers
 # Native source must still follow the original keyup/keydown switches.
 assert 'last_input = sdl_keysym_to_keycode_evt( ev.key.keysym );' in check
 
@@ -97,10 +100,12 @@ static unsigned yields = 0, delivered = 0;
 #define CATA_WEB_YIELD() (++yields)
 namespace cata_web { void wait_for_input(int) {} }
 namespace catacurses { int stdscr = 0; }
-struct ui_adaptor { static bool has_imgui() { return false; } };
+bool imgui_visible = false;
+int present_calls = 0, periodic_present_calls = 0;
+struct ui_adaptor { static bool has_imgui() { return imgui_visible; } };
 void wnoutrefresh(int) {}
-void refresh_display() {}
-void try_sdl_update() {}
+void refresh_display() { ++present_calls; needupdate = false; }
+void try_sdl_update() { ++periodic_present_calls; }
 void StartTextInput() { SDL_StartTextInput(); }
 void StopTextInput() { SDL_StopTextInput(); }
 struct client { void process_input(const SDL_Event *) { ++delivered; } };
@@ -142,6 +147,7 @@ EXPORT int queued() { return pending_input_queue.size(); }
 EXPORT int repeat_pending() { return pending_key_repeat.has_value(); }
 EXPORT void reset_state() {
     pending_input_queue.clear(); pending_key_repeat.reset();
+    last_input_from_pending_queue = false;
     web_repeat_focused = true; last_input = input_event();
     SDL_Event ev; while(SDL_PollEvent(&ev)) {}
     SDL_StopTextInput(); inputdelay = 0;
@@ -184,6 +190,11 @@ int main() {
     reset_state(); key('a'); key('b'); key('c');
     assert(consume(0) == 'a'); key('d');
     assert(consume(0) == 'b'); assert(consume(0) == 'c'); assert(consume(0) == 'd'); ++cases;
+    // A non-consuming pump may receive a new key while older taps remain queued.
+    reset_state(); key('a'); key('b'); key('c');
+    assert(consume(0) == 'a');
+    key('d'); pump();
+    assert(consume(0) == 'b'); assert(consume(0) == 'c'); assert(consume(0) == 'd'); ++cases;
     // New direction wins; two held directions still have only one repeat intent.
     reset_state(); key('h'); key('h', true); key('l'); key('l', true);
     assert(consume(0) == 'h'); assert(consume(0) == 'l'); assert(consume(0) == 'l');
@@ -220,6 +231,14 @@ int main() {
     reset_state(); key('l');
     for(int i=0;i<1000;++i) { SDL_Event ev; ev.type=SDL_MOUSEMOTION; events.push_back(ev); }
     assert(consume(0) == 'l'); assert(queued() == 0); ++cases;
+    reset_state(); imgui_visible = true; inputdelay = 0; needupdate = false;
+    for (int i = 0; i < 10000; ++i) assert(consume(0) == 0);
+    assert(periodic_present_calls == 0 && present_calls == 0);
+    needupdate = true; consume(0); assert(present_calls == 1);
+    inputdelay = -1; key('l'); consume(0); assert(periodic_present_calls == 1);
+    inputdelay = 10; key('l'); consume(0); assert(periodic_present_calls == 2);
+    inputdelay = 0; imgui_visible = false;
+    std::cout << "PASS 10000 idle activity polls: no unchanged frame copies; dirty/blocking updates preserved\n";
     assert(yields > 0 && delivered > 10000);
     std::cout << "PASS " << cases << " source-derived repeat/FIFO scenarios\n";
 }

@@ -26,6 +26,19 @@ int main() {
             window.resumed = $0;
         }, phase);
     }
+    // Activity pacing must ignore mouse motion but still wake on actual input.
+    EM_ASM({
+        window.phase = 5;
+        window.motionStart = performance.now();
+        setTimeout(function() {
+            window.dispatchEvent(new MouseEvent("mousemove", {bubbles: true}));
+        }, 20);
+        setTimeout(function() {
+            window.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape"}));
+        }, 80);
+    });
+    cata_web::wait_for_input(300, false);
+    EM_ASM({ window.motionWaitMs = performance.now() - motionStart; });
     EM_ASM({ window.phase = 99; window.fallbackStart = performance.now(); });
     for (int i = 0; i < 20; ++i) cata_web::wait_for_input(16);
     EM_ASM({
@@ -34,7 +47,63 @@ int main() {
     });
     // Forced yield remains available after idle waits and cannot deadlock.
     cata_web::yield_now();
-    EM_ASM({ window.done = true; });
+    EM_ASM({
+        window.paintOrder = [];
+        window.realRaf = window.requestAnimationFrame;
+        window.realCancel = window.cancelAnimationFrame;
+        window.requestAnimationFrame = function(cb) {
+            return realRaf(function(t) {
+                cb(t);
+                queueMicrotask(function() { paintOrder.push("raf-microtask"); });
+            });
+        };
+    });
+    cata_web::yield_paint();
+    EM_ASM({
+        paintOrder.push("resumed");
+        window.requestAnimationFrame = function() { throw new Error("hidden rAF requested"); };
+        Object.defineProperty(document, "hidden", { configurable: true, get: function() { return true; } });
+        window.hiddenStart = performance.now();
+    });
+    cata_web::yield_paint();
+    EM_ASM({
+        window.hiddenMs = performance.now() - hiddenStart;
+        delete document.hidden;
+        window.cancelledFrames = 0;
+        window.requestAnimationFrame = function() { return 999; };
+        window.cancelAnimationFrame = function(id) { if(id === 999) ++cancelledFrames; };
+    });
+    cata_web::yield_paint();
+    EM_ASM({
+        window.requestAnimationFrame = realRaf;
+        window.cancelAnimationFrame = realCancel;
+    });
+    unsigned checksum[2] = {};
+    for (int mode = 0; mode < 2; ++mode) {
+        EM_ASM({ window.CDDA_ACTIVITY_FAST = $0 != 0; }, mode);
+        cata_web::pace_activity(false);
+        const double started = cata_web::now_ms();
+        for (int turn = 1; turn <= 12; ++turn) {
+            checksum[mode] = checksum[mode] * 33 + turn;
+            cata_web::pace_activity(!cata_web::activity_fast());
+        }
+        EM_ASM({
+            if (!window.pacingMs) window.pacingMs = [];
+            pacingMs.push($0);
+        }, cata_web::now_ms() - started);
+    }
+    if (checksum[0] != checksum[1]) return 2;
+    cata_web::pace_activity(false);
+    EM_ASM({
+        window.CDDA_ACTIVITY_FAST = false;
+        window.switchTime = performance.now();
+        setTimeout(function() {
+            window.CDDA_ACTIVITY_FAST = true;
+            window.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape"}));
+        }, 120);
+    });
+    for (int turn = 0; turn < 20; ++turn) cata_web::pace_activity(!cata_web::activity_fast());
+    EM_ASM({ window.switchMs = performance.now() - switchTime; window.done = true; });
     return 0;
 }
 `);
@@ -80,13 +149,24 @@ var Module={};</script><script src="test.js"></script>` });
       await page.waitForFunction(n => window.resumed >= n, phase, { timeout: 1500 });
       latencies.push(Date.now() - start); // includes Playwright roundtrips, not game latency
     }
+    await page.waitForFunction(() => window.motionWaitMs !== undefined, undefined, { timeout: 1500 });
     await page.waitForFunction(() => window.done, undefined, { timeout: 10000 });
-    const result = await page.evaluate(() => ({ delivered, fallbackMs, idleUsedMessageChannel }));
+    const result = await page.evaluate(() => ({ delivered, fallbackMs, idleUsedMessageChannel, paintOrder, hiddenMs, cancelledFrames, pacingMs, switchMs, motionWaitMs }));
     assert.deepEqual(errors, []);
-    assert.deepEqual(result.delivered.map(e => e.name), ['keydown', 'keyup', 'input', 'compositionend']);
-    assert.deepEqual(result.delivered.slice(2).map(e => e.data), ['日本', '包帯']);
+    assert.deepEqual(result.delivered.map(e => e.name), ['keydown', 'keyup', 'input', 'compositionend', 'keydown', 'keydown']);
+    assert(result.motionWaitMs >= 60 && result.motionWaitMs < 260,
+      'mouse motion must not wake the pacing wait; keyboard input should still wake it');
+    assert.deepEqual(result.delivered.slice(2, 4).map(e => e.data), ['日本', '包帯']);
     assert(result.fallbackMs >= 250, 'idle wait must not hot-spin');
     assert.equal(result.idleUsedMessageChannel, false);
+    assert.deepEqual(result.paintOrder, ['raf-microtask', 'resumed']);
+    assert(result.hiddenMs >= 80 && result.hiddenMs < 1500);
+    assert.equal(result.cancelledFrames, 1);
+    assert(result.pacingMs[0] >= 450, 'normal mode should pace twelve identical work steps');
+    assert(result.pacingMs[1] < result.pacingMs[0] / 2, 'fast mode removes pacing waits');
+    assert(result.switchMs >= 100 && result.switchMs < 600, 'live toggle/input should end pacing promptly');
+    console.log('PASS actual pacing: normal/fast identical checksum, mouse motion ignored, keyboard input wakes promptly, live switch retained');
+    console.log('PASS real paint: post-rAF task, hidden fallback, cancelled throttled frame');
     console.log('PASS actual scheduler ' + backend + ': input order, key/IME wake, 20 bounded idle waits, forced yield');
     console.log(JSON.stringify({ ...result, testRoundtripMs: latencies }));
   } finally { await browser.close(); }

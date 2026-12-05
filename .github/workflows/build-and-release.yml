@@ -100,9 +100,14 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       cache_key: ${{ steps.plan.outputs.cache_key }}
-      link_cache_key: ${{ steps.plan.outputs.link_cache_key }}
 
     steps:
+      - name: Reject experimental JSPI deployment
+        if: ${{ inputs.runtime_backend == 'jspi' && inputs.deploy_pages != false }}
+        run: |
+          echo "::error::JSPI is experimental and must not be deployed to GitHub Pages. Set deploy_pages=false." >&2
+          exit 1
+
       - name: Checkout wrapper repository
         uses: actions/checkout@v4
 
@@ -133,15 +138,10 @@ jobs:
           echo "matrix=$( cat ../shard-plan/matrix.json )" >> "$GITHUB_OUTPUT"
 
           # ccache のキャッシュキーに使うハッシュ
-          cache_key="$( { printf '%s\n' "$CDDA_RUNTIME_BACKEND" "$CDDA_EMSDK_VERSION"; cat ../patches/*.patch ../ci/*.sh; } | sha256sum | cut -c1-16 )"
+          cache_key="$( { printf '%s\n' "$CDDA_RUNTIME_BACKEND" "$CDDA_EMSDK_VERSION"; cat ../patches/*.patch ../ci/*.sh ../ci/*.py; } | sha256sum | cut -c1-16 )"
           echo "cache_key=${cache_key}" >> "$GITHUB_OUTPUT"
           echo "キャッシュキー: ${cache_key}"
 
-          # 【重要】リンク結果のキャッシュキーを計算
-          # 入力（.o + リンク引数）が同じなら、wasm を再生成せず過去のものを再利用する
-          link_fingerprint="$( bash ../ci/link-fingerprint.sh ../shard-plan/objs-all.txt )"
-          echo "link_cache_key=${link_fingerprint}" >> "$GITHUB_OUTPUT"
-          echo "リンク結果キャッシュ: ${link_fingerprint}"
 
       - name: Upload shard plan
         uses: actions/upload-artifact@v4
@@ -171,10 +171,9 @@ jobs:
             echo "| 注意 | JSPIは検証用成果物のみ。実ゲームの高速化率は未測定 |"
             echo "| 効果 | ${{ inputs.link_opt == 'O1' && '約 53 分（-78%）' || '約 3h14m（-20%）' }} |"
             echo ""
-            echo "## 各工程の実測"
+            echo "## 各工程の実行ログ"
             echo ""
-            echo "| 工程 | 対象 | 所要 | 成果物 |"
-            echo "|---|---|---|---|"
+            echo "各工程の所要時間・成果物は、下の計画／コンパイル／リンク／データ同梱／組み立て／公開ジョブのログを参照してください。"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ==================================================================
@@ -338,8 +337,8 @@ jobs:
           echo "見つかった .o: ${found} 個"
           echo "期待する数:    ${expected} 個"
 
-          if [ "$found" -eq 0 ]; then
-            echo "ERROR: obj/ 以下に .o が 1 個もありません。" >&2
+          if [ "$expected" -eq 0 ] || [ "$found" -ne "$expected" ]; then
+            echo "ERROR: .o の数が一致しません（検出 ${found} / 期待 ${expected}）。キャッシュ判定・リンクを中止します。" >&2
             exit 1
           fi
 
@@ -362,6 +361,19 @@ jobs:
           restore-key: ccache-${{ needs.plan.outputs.cache_key }}-link-
           fallback-key: ccache-${{ needs.plan.outputs.cache_key }}-
 
+      - name: Fingerprint complete link inputs
+        id: link_fingerprint
+        working-directory: cdda
+        run: |
+          set -euo pipefail
+          fingerprint="$( CDDA_LINK_OPT="${{ inputs.link_opt }}" bash ../ci/link-fingerprint.sh ../shard-plan/objs-all.txt )"
+          if [[ "$fingerprint" == incomplete-* ]]; then
+            echo "::error::Link inputs are incomplete; refusing to use a cached linker artifact." >&2
+            exit 1
+          fi
+          echo "key=${fingerprint}" >> "$GITHUB_OUTPUT"
+          echo "Link fingerprint: ${fingerprint}"
+
       # 【キャッシュキー】リンク結果を保存
       # 【リンク入力が同じなら】前回のキャッシュを使い、4 時間を秒で済ませる
       - name: Restore wasm link cache
@@ -371,7 +383,7 @@ jobs:
           path: |
             cdda/cataclysm-tiles.js
             cdda/cataclysm-tiles.wasm
-          key: wasm-link-${{ needs.plan.outputs.link_cache_key }}
+          key: wasm-link-${{ steps.link_fingerprint.outputs.key }}
 
       - name: Link WebAssembly (if not cached)
         if: steps.link_cache.outputs.cache-hit != 'true'
@@ -464,6 +476,31 @@ jobs:
         working-directory: cdda
         run: bash ../ci/prepare-bundle.sh
 
+      - name: Copy custom index
+        run: |
+          set -euo pipefail
+
+          test -f shell/index.html
+
+          cp shell/index.html cdda/build/index.html
+
+          # Export Saves and Install Mod must remain usable after the CDN's
+          # short-lived HTTP cache expires or the browser is offline.
+          mkdir -p cdda/build/vendor
+          cp shell/vendor/jszip-3.10.1.min.js cdda/build/vendor/
+          cp shell/vendor/FileSaver-2.0.0.min.js cdda/build/vendor/
+          cp shell/vendor/THIRD-PARTY-LICENSES.md cdda/build/vendor/
+          test -s cdda/build/vendor/jszip-3.10.1.min.js
+          test -s cdda/build/vendor/FileSaver-2.0.0.min.js
+          test -s cdda/build/vendor/THIRD-PARTY-LICENSES.md
+
+          grep -q "vendor/jszip-3.10.1.min.js" shell/asset-cache.js
+          grep -q "vendor/FileSaver-2.0.0.min.js" shell/asset-cache.js
+          grep -q "showLoadProgress" shell/asset-cache.js
+          grep -q "compositionstart" shell/ime-bridge.js
+          grep -q "compositionupdate" shell/ime-bridge.js
+
+          echo "独自 index.html とオフライン対応ライブラリの同梱を確認しました"
       - name: Stage GitHub Pages site
         run: bash ./ci/stage-site.sh cdda/build site ./shell/index.html
 
@@ -486,7 +523,7 @@ jobs:
   # ==================================================================
   deploy:
     name: Deploy to GitHub Pages
-    if: ${{ inputs.deploy_pages != false }}
+    if: ${{ inputs.deploy_pages != false && inputs.runtime_backend != 'jspi' }}
     needs: bundle
     runs-on: ubuntu-latest
 
