@@ -65,10 +65,10 @@ else
     skip_case "jspi_build_test.py" "CDDA_SRC 未設定"
 fi
 
-# ---- emcc + Chromium が必要（run-all.sh の領域） ----------------------
-skip_case "idbfs_browser_test.js" "emcc+Chromium 必須。run-all.sh または手動で"
-skip_case "key_repeat_browser_test.js" "emcc+Chromium 必須。run-all.sh または手動で"
-skip_case "scheduler_browser_test.js" "emcc+Chromium 必須。run-all.sh または手動で"
+# ---- emcc + Chromium + パッチ済みCDDA が必要（手動ティア。run-all.sh には含まれない） ----
+skip_case "idbfs_browser_test.js" "要 CDDA_EMCC + パッチ済みCDDA + playwright-core（手動実行、README参照）"
+skip_case "key_repeat_browser_test.js" "要 CDDA_EMXX + パッチ済みCDDA + key_repeat_test.py 先行実行（手動、README参照）"
+skip_case "scheduler_browser_test.js" "要 CDDA_EMXX + パッチ済みCDDA + playwright-core（手動実行、README参照）"
 
 echo
 echo "------------------------------------------------------------------"

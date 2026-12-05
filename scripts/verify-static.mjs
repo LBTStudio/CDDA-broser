@@ -894,6 +894,72 @@ function checkAssetNameSSOT() {
   ok.push(`asset base name declared once per side and in agreement ("${base}")`);
 }
 
+function checkBenchTierAccounting() {
+  // The bench tree has three tiers (runnable tier, CDDA-source tier, manual emcc tier)
+  // split across two runner scripts written by hand. A test file added to bench/ but
+  // never listed in run-tests.sh silently stops being reported at all, and a bench
+  // source dropped from run-all.sh's case list becomes an orphan nobody can run
+  // (yield_input_latency.c already did exactly that — see D-029). Account for every
+  // file in both directions so a tier can only change by editing the lists.
+  const benchDir = path.join(root, 'bench');
+  if (!fs.existsSync(benchDir)) return;
+  const benchFiles = fs.readdirSync(benchDir);
+  const runTestsPath = path.join(benchDir, 'run-tests.sh');
+  const runAllPath = path.join(benchDir, 'run-all.sh');
+  if (!fs.existsSync(runTestsPath) || !fs.existsSync(runAllPath)) return;
+  const runTests = fs.readFileSync(runTestsPath, 'utf8');
+  const runAll = fs.readFileSync(runAllPath, 'utf8');
+  const problems = [];
+
+  // Part A: every *_test file is run or skipped by name in run-tests.sh, and vice versa.
+  const testFiles = benchFiles.filter(f => /_test\.(js|py)$/.test(f));
+  if (testFiles.length < 8) {
+    problems.push(`only ${testFiles.length} bench *_test files found (floor 8)`);
+  }
+  for (const f of testFiles) {
+    if (!runTests.includes('"' + f + '"')) {
+      problems.push(`${f} exists in bench/ but is not run or skipped in run-tests.sh`);
+    }
+  }
+  for (const m of runTests.matchAll(/(?:run_case|skip_case) "([^"]+)"/g)) {
+    if (/_test\.(js|py)$/.test(m[1]) && !benchFiles.includes(m[1])) {
+      problems.push(`run-tests.sh names ${m[1]} but bench/${m[1]} does not exist`);
+    }
+  }
+
+  // Part B: every bench source is accounted for by run-all.sh or by the measurement
+  // record. Two legitimate classes exist: sources the runner builds, and one-off
+  // measurement sources that FACTS.md names as the code behind a recorded result
+  // (activity_profiler_logic.cpp, input_queue_*.c, progress_refresh_rate.c).
+  // yield_input_latency.c is the one named exception (D-029): not in the case list
+  // and not named in FACTS.md either — only its raw log header names it.
+  const EXCEPTIONS = new Set(['yield_input_latency.c']);
+  const factsPath = path.join(root, 'docs/measurements/FACTS.md');
+  const facts = fs.existsSync(factsPath) ? fs.readFileSync(factsPath, 'utf8') : '';
+  const srcFiles = benchFiles.filter(f => /\.(c|cpp)$/.test(f));
+  for (const f of srcFiles) {
+    if (!EXCEPTIONS.has(f) && !runAll.includes(f) && !facts.includes(f)) {
+      problems.push(`${f} exists in bench/ but neither run-all.sh builds it nor FACTS.md records it`);
+    }
+  }
+  const listBlock = runAll.match(/BROWSER_BENCHES="([\s\S]*?)"/);
+  const entries = listBlock ? [...listBlock[1].matchAll(/^\s*(\S+\.(?:c|cpp)):\d+\s*$/gm)].map(m => m[1]) : [];
+  if (entries.length < 10) {
+    problems.push(`only ${entries.length} BROWSER_BENCHES entries parsed (floor 10)`);
+  }
+  for (const e of entries) {
+    if (!benchFiles.includes(e)) {
+      problems.push(`BROWSER_BENCHES lists ${e} but bench/${e} does not exist`);
+    }
+  }
+
+  if (problems.length) {
+    errors.push(`bench tier accounting violated: ${problems.join('; ')}`);
+    return;
+  }
+  ok.push(`bench tiers fully accounted (${testFiles.length} tests, ${entries.length} browser benches, ${srcFiles.length} sources)`);
+}
+
 function checkPatchOverlapMap() {
   // PATCH_OWNERSHIP.md's shared-file table is what tells a maintainer whether a patch can be
   // reordered or merged. It is derivable from the patches, so it should not be trusted by hand:
@@ -1046,6 +1112,7 @@ checkBridgeContract();
 checkSelfDirResolution();
 checkProfilePathSSOT();
 checkAssetNameSSOT();
+checkBenchTierAccounting();
 checkPatchOverlapMap();
 checkVerifyStaticInCi();
 checkPatchManifest();
