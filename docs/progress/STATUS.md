@@ -111,6 +111,19 @@
 - Verification: exercised the real code paths against a stubbed `playwright-core` (the dependency is not installed locally, before or after this change) — filtered output, `--all` output, timeout with the last-lines dump, timeout under `--all`, and the missing-argument usage path all match the previous behaviour. `node --check` and `bash -n bench/run-all.sh` pass.
 - Guard: `verify-static` `checkBenchRunnerSingle` fails when more than one `bench/run-bench*.js` exists or when `run-all.sh` references a deleted runner. Negative tests: resurrecting the duplicate → FAIL; pointing `run-all.sh` at `run-bench-all.js` → FAIL (2/2).
 
+### Round 30 — Convergence assessment: remaining candidates evaluated and dispositioned
+- Status: done (assessment round; no code change)
+- Full-tree scans re-run (duplicate-shingle scan over 61 files, dead-function scan over all shell scripts, reference scan over bench sources, literal-frequency scan over `shell.js`). Cross-file duplication is down to the bench standalone-compile idioms (each measurement file must compile alone — a shared header there would be a false SSOT) and the deliberate mirrors (`dist/`, `manual/`, workflow↔make-args asset names), all guarded. No dead shell functions exist.
+- Evaluated and deliberately **not** done, with reasons recorded so they are not re-scanned:
+  - Split `shell/shell.js` (779 lines) into per-domain files (D-003 follow-up): the vm slice tests (`asset_loader_test.js`, `ime_bridge_test.js`, `idbfs_sync_test.js`) extract regions from the single file; a classic-script split would depend on shared global lexical scope and a module split means redesigning those tests. The guards added since (storage keys, profile path, asset names, shell contract, bridge) now pin the contracts a split would need. Deferred with a trigger (T32/D-032): revisit if the file passes ~1200 lines or parallel editing of it actually happens.
+  - `#mod-zip-input` fetched twice (adjacent lines 515/517): a named const encapsulates one DOM query in one setup block — no.
+  - Two `cleanup()` one-liners (`bench/run-all.sh`, `ci/setup-binaryen.sh`): unrelated bodies (kill server vs rm temp dir) — extracting spreads them.
+  - `"Content-Type"` literal x3 in `shell.js`: a universal standard header name through a case-insensitive API; a const would encapsulate nothing.
+  - Comment-tracking loop duplicated in two `verify-static` guards (~12 lines): the guards' scanning semantics deliberately differ (JS block comments vs shell `#`); extraction churn exceeds benefit at two callers.
+  - Per-job `actions/checkout`/`download-artifact` repetition in the workflow: fresh-runner-per-job is the platform contract, and YAML changes cannot be verified locally (no parser, no CI run). The asset tokens there are already constrained by `checkAssetNameSSOT`.
+- Blocked items unchanged: patch merge/reorder and `bench/yield_input_latency.c` wiring (T29) need an emsdk + patched CDDA build loop; `dist/`/`manual/` deletion and `docs/measurements/` archival are product decisions.
+- Verification: `verify-static` PASS (68 checks, 27 guards); `bash bench/run-tests.sh` PASS 2 / FAIL 0 / SKIP 8; tree clean.
+
 ### Round 29 — The bench tiers were accounted by hand, and the SKIP reasons lied
 - Status: done
 - Finding (D-031): `run-tests.sh` reported the three browser tests as skipped because they need "emcc+Chromium — see run-all.sh", but `run-all.sh` never executes them: they are a manual tier (`CDDA_EMCC`/`CDDA_EMXX` + patched CDDA + playwright-core, per `bench/README.md`). The pointer sent a reader to a runner that would not run them. Separately, nothing kept the two hand-written lists (`run-tests.sh` run/skip names, `run-all.sh` `BROWSER_BENCHES`) in agreement with the files actually in `bench/` — which is how `yield_input_latency.c` fell out of every list (D-029).
