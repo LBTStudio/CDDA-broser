@@ -1281,13 +1281,61 @@ function checkShellInterfaces() {
   // comment/string-stripped code. Window bridges are exempt (readable
   // as globals, e.g. Module); registry members are not - other files
   // must go through the registry object (dotted access never matches).
-  // Template interpolations are preserved as bare code; nested templates inside them remain a known residual.
-  const stripCode = (t) => t
+  // Template interpolations are preserved as bare code. Extraction is
+  // brace-depth-aware and recursive: a nested template inside an interpolation
+  // has its literal text stripped while its own interpolations survive, at any
+  // depth (the scan recurses per nesting level). Braces/backticks inside regex
+  // literals remain a known residual.
+  const stripTemplates = (t) => {
+    let out = '';
+    let i = 0;
+    while (i < t.length) {
+      if (t[i] !== '`') { out += t[i++]; continue; }
+      i++;
+      const exprs = [];
+      let closed = false;
+      while (i < t.length && !closed) {
+        if (t[i] === '\\') { i += 2; continue; }
+        if (t[i] === '`') { i++; closed = true; break; }
+        if (t[i] === '$' && t[i + 1] === '{') {
+          const start = i + 2;
+          i += 2;
+          let depth = 1;
+          let inTemplate = false;
+          const templateReturn = [];
+          while (i < t.length && depth > 0) {
+            const ch = t[i];
+            if (inTemplate) {
+              if (ch === '\\') { i += 2; continue; }
+              if (ch === '`') { inTemplate = false; i++; continue; }
+              if (ch === '$' && t[i + 1] === '{') { depth++; templateReturn.push(depth - 1); inTemplate = false; i += 2; continue; }
+              i++; continue;
+            }
+            if (ch === '`') { inTemplate = true; i++; continue; }
+            if (ch === '{') { depth++; i++; continue; }
+            if (ch === '}') {
+              depth--; i++;
+              if (depth > 0 && templateReturn[templateReturn.length - 1] === depth) { templateReturn.pop(); inTemplate = true; }
+              continue;
+            }
+            i++;
+          }
+          exprs.push(stripTemplates(t.slice(start, depth === 0 ? i - 1 : i)));
+          continue;
+        }
+        i++;
+      }
+      out += '``';
+      for (const e of exprs) out += ';' + e;
+      out += ';``';
+    }
+    return out;
+  };
+  const stripCode = (t) => stripTemplates(t
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/\/\/[^\n]*/g, '')
     .replace(/"(?:[^"\\\n]|\\.)*"/g, '""')
-    .replace(/'(?:[^'\\\n]|\\.)*'/g, "''")
-    .replace(/`(?:[^`\\]|\\.)*`/g, (m) => { const parts = m.split(/\$\{([^}]*)\}/g); let out = '``'; for (let i = 1; i < parts.length; i += 2) out += ';' + parts[i]; return out + ';``'; });
+    .replace(/'(?:[^'\\\n]|\\.)*'/g, "''"));
   const internalOf = (f) => {
     const names = new Set();
     for (const m of texts.get(f).matchAll(/^ {2}(?:const|let|var|function|async function)\s+([A-Za-z_$][\w$]*)/gm)) names.add(m[1]);
