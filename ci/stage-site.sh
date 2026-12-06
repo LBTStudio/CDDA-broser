@@ -34,38 +34,12 @@ test -s "$BUILD_DIR/vendor/THIRD-PARTY-LICENSES.md"
 # The shell scripts are tracked and always copied, so require them outright. The old
 # fallback that grepped index.html is unreachable (the scripts are tracked and always
 # copied) and would fail if reached, because index.html holds no shell code.
-if [ ! -s "$BUILD_DIR/shell.js" ]; then
-  echo "ERROR: shell.js missing from the staged bundle: $BUILD_DIR/shell.js" >&2
-  exit 1
-fi
-if [ ! -s "$BUILD_DIR/asset-cache.js" ]; then
-  echo "ERROR: asset-cache.js missing from the staged bundle: $BUILD_DIR/asset-cache.js" >&2
-  exit 1
-fi
-if [ ! -s "$BUILD_DIR/ime-bridge.js" ]; then
-  echo "ERROR: ime-bridge.js missing from the staged bundle: $BUILD_DIR/ime-bridge.js" >&2
-  exit 1
-fi
-if [ ! -s "$BUILD_DIR/mod-installer.js" ]; then
-  echo "ERROR: mod-installer.js missing from the staged bundle: $BUILD_DIR/mod-installer.js" >&2
-  exit 1
-fi
-if [ ! -s "$BUILD_DIR/error-reporting.js" ]; then
-  echo "ERROR: error-reporting.js missing from the staged bundle: $BUILD_DIR/error-reporting.js" >&2
-  exit 1
-fi
-if [ ! -s "$BUILD_DIR/boot.js" ]; then
-  echo "ERROR: boot.js missing from the staged bundle: $BUILD_DIR/boot.js" >&2
-  exit 1
-fi
-if [ ! -s "$BUILD_DIR/profile.js" ]; then
-  echo "ERROR: profile.js missing from the staged bundle: $BUILD_DIR/profile.js" >&2
-  exit 1
-fi
-if [ ! -s "$BUILD_DIR/persistence.js" ]; then
-  echo "ERROR: persistence.js missing from the staged bundle: $BUILD_DIR/persistence.js" >&2
-  exit 1
-fi
+for asset in shell.js asset-cache.js ime-bridge.js mod-installer.js error-reporting.js boot.js profile.js persistence.js; do
+  if [ ! -s "$BUILD_DIR/$asset" ]; then
+    echo "ERROR: $asset missing from the staged bundle: $BUILD_DIR/$asset" >&2
+    exit 1
+  fi
+done
 # Guard: required shell hooks remain present in staged bundle. The vendor
 # paths are grepped here (not in the workflow) so this script is the single
 # staging SSOT; the workflow bundle job only calls it.
