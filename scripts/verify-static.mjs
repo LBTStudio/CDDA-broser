@@ -1122,14 +1122,15 @@ function checkBenchTierAccounting() {
 }
 
 function checkShellInterfaces() {
-  // The eight shell scripts share one global lexical scope, so every top-level
-  // declaration is effectively exported. That makes the per-file declaration lists
-  // the module interfaces: a name referenced from another file is public contract,
-  // a name referenced only at home is internal. This guard pins both sets (and the
-  // window.* bridge assignments) so interfaces change deliberately, in code and in
-  // docs/architecture/SHELL_INTERFACES.md, never by drift. Cross-file duplicates are
-  // already impossible (checkShellContract parses the concatenation as one scope);
-  // this guard covers the classification dimension that parse cannot see.
+  // The eight shell scripts are encapsulated behind window.CDDA_* registries
+  // (Rounds 47-54): the registry members, the window.* bridges and the
+  // (now empty) top-level declaration sets below ARE the module interfaces.
+  // This guard pins them so interfaces change deliberately, in code and in
+  // docs/architecture/SHELL_INTERFACES.md (cross-checked below), never by
+  // drift; it also flags bare cross-file references to IIFE-internal names.
+  // Cross-file duplicates are already impossible (checkShellContract parses
+  // the concatenation as one scope); this guard covers the classification
+  // dimension that parse cannot see.
   const FILES = ['profile.js', 'asset-cache.js', 'ime-bridge.js', 'shell.js', 'boot.js', 'persistence.js', 'mod-installer.js', 'error-reporting.js'];
   const EXPECTED = {
     'profile.js': {
@@ -1321,6 +1322,23 @@ function checkShellInterfaces() {
       }
     }
   }
+  // Doc cross-check: SHELL_INTERFACES.md is the human-readable half of this
+  // contract and drifted silently once (Round 57). Every registry/window
+  // name the guard enforces must be named in the doc, backticked either bare
+  // (`fsReady`) or as a window assignment (`window.CDDA_PROFILE`).
+  const docPath = path.join(root, 'docs/architecture/SHELL_INTERFACES.md');
+  const docText = fs.existsSync(docPath) ? fs.readFileSync(docPath, 'utf8') : '';
+  let docChecked = 0;
+  for (const f of FILES) {
+    const exp = EXPECTED[f];
+    for (const n of [...(exp.registry || []), ...exp.window]) {
+      docChecked++;
+      if (!docText.includes('`' + n + '`') && !docText.includes('window.' + n + '`')) {
+        problems.push(`${f}: ${n} is enforced here but not named in SHELL_INTERFACES.md (document the interface or remove it from the expected set)`);
+      }
+    }
+  }
+  if (docChecked < 30) problems.push(`only ${docChecked} interface names cross-checked against SHELL_INTERFACES.md (floor 30; guard would be vacuous)`);
   // Floor counts declarations + registry keys; encapsulation legitimately
   // shrinks the former (7 of 8 files now export via registries), so the
   // floor tracks the classified surface, not raw declarations.
