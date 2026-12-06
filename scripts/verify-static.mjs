@@ -1358,7 +1358,8 @@ function checkShellInterfaces() {
   // Doc cross-check: SHELL_INTERFACES.md is the human-readable half of this
   // contract and drifted silently once (Round 57). Every registry/window
   // name the guard enforces must be named in the doc, backticked either bare
-  // (`fsReady`) or as a window assignment (`window.CDDA_PROFILE`).
+  // (`fsReady`) or as a window assignment (`window.CDDA_PROFILE`), and every
+  // file must have its own level-2 section heading there.
   const docPath = path.join(root, 'docs/architecture/SHELL_INTERFACES.md');
   const docText = fs.existsSync(docPath) ? fs.readFileSync(docPath, 'utf8') : '';
   let docChecked = 0;
@@ -1372,6 +1373,17 @@ function checkShellInterfaces() {
     }
   }
   if (docChecked < 30) problems.push(`only ${docChecked} interface names cross-checked against SHELL_INTERFACES.md (floor 30; guard would be vacuous)`);
+  // A deleted/renamed per-file section left every name above intact if it is
+  // named elsewhere, so require a level-2 heading per file on its own line
+  // (`## <file>`, optionally followed by ' — ...' as all eight sections are).
+  const docLines = docText.split(/\r?\n/);
+  let headingMatched = 0;
+  for (const f of FILES) {
+    if (docLines.some(line => line === '## ' + f || line.startsWith('## ' + f + ' '))) headingMatched++;
+    else problems.push(`${f}: no SHELL_INTERFACES.md section heading (## ${f} ...)`);
+  }
+  if (!docText) problems.push('SHELL_INTERFACES.md is empty or missing (section heading check would be vacuous)');
+  if (headingMatched < FILES.length) problems.push(`only ${headingMatched} of ${FILES.length} shell scripts have a SHELL_INTERFACES.md section heading (floor ${FILES.length}; missing section(s) above)`);
   // Floor counts declarations + registry keys; encapsulation legitimately
   // shrinks the former (7 of 8 files now export via registries), so the
   // floor tracks the classified surface, not raw declarations.
