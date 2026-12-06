@@ -36,7 +36,7 @@ workflow is a 6-job DAG instead of one serial job — see "CI topology" below:
               so a build can be verified from the artifact without touching
               the live site)
 
-## CI topology (`ci/*.sh` + `manual/build-and-release.yml`)
+## CI topology (`ci/*.sh`)
 
 A single-job build took ~4 hours. The work splits into a parallelizable part
 and a hard floor:

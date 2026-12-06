@@ -1,16 +1,11 @@
 #!/usr/bin/env python3
-"""Regression checks for the manual release workflow, linker cache and deploy safety."""
+"""Regression checks for the release workflow, linker cache and deploy safety."""
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 workflow_path = root / ".github/workflows/build-and-release.yml"
-manual_path = root / "manual/build-and-release.yml"
 workflow = workflow_path.read_text(encoding="utf-8")
-manual = manual_path.read_text(encoding="utf-8")
 
-# The manual replacement file must never roll back deployment safety or the
-# build topology. It is intentionally kept byte-for-byte equal to the live one.
-assert workflow == manual, "manual/build-and-release.yml is stale; sync it with the live workflow"
 
 expected_early_guard = "if: ${{ inputs.runtime_backend == 'jspi' && inputs.deploy_pages != false }}"
 expected_deploy_gate = "if: ${{ inputs.deploy_pages != false && inputs.runtime_backend != 'jspi' }}"

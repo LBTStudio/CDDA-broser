@@ -16,7 +16,6 @@ const jszipPath = path.join(root, 'shell/vendor/jszip-3.10.1.min.js');
 const saverPath = path.join(root, 'shell/vendor/FileSaver-2.0.0.min.js');
 const licensesPath = path.join(root, 'shell/vendor/THIRD-PARTY-LICENSES.md');
 const workflow = fs.readFileSync(path.join(root, '.github/workflows/build-and-release.yml'), 'utf8');
-const manual = fs.readFileSync(path.join(root, 'manual/build-and-release.yml'), 'utf8');
 const localBuild = fs.readFileSync(path.join(root, 'scripts/build-local.sh'), 'utf8');
 
 assert(!/<script[^>]+src="[^"]*jszip/i.test(shell),
@@ -34,7 +33,6 @@ assert(fs.readFileSync(licensesPath, 'utf8').includes('JSZip 3.10.1'));
 assert(fs.readFileSync(licensesPath, 'utf8').includes('FileSaver.js 2.0.0'));
 assert(fs.readFileSync(licensesPath, 'utf8').includes('pako'));
 
-assert.equal(workflow, manual, 'manual and live workflows must stay in sync');
 const stageSite = fs.readFileSync(path.join(root, 'ci/stage-site.sh'), 'utf8');
 assert(workflow.includes('ci/stage-site.sh cdda/build site'), 'bundle job must stage via ci/stage-site.sh (single staging SSOT)');
 for (const required of [

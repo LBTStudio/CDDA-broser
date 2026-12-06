@@ -86,43 +86,6 @@ function checkNode() {
   }
 }
 
-function checkWorkflowManualSync() {
-  const wf = '.github/workflows/build-and-release.yml';
-  const manual = 'manual/build-and-release.yml';
-  const wfPath = path.join(root, wf);
-  const manualPath = path.join(root, manual);
-  if (!fs.existsSync(wfPath) || !fs.existsSync(manualPath)) {
-    errors.push(`workflow/manual sync: missing ${wf} or ${manual}`);
-    return;
-  }
-  const a = fs.readFileSync(wfPath, 'utf8');
-  const b = fs.readFileSync(manualPath, 'utf8');
-  if (a !== b) errors.push(`workflow/manual drift: ${wf} differs from ${manual}. Run: node scripts/sync-manual-workflow.mjs`);
-  else ok.push(`workflow/manual in sync (${wf})`);
-}
-
-function checkDistSync() {
-  // The file list is declared once in scripts/sync-dist.mjs; parse it here
-  // instead of restating it (a second list drifts silently: a file added
-  // only to the sync script is never content-checked).
-  const syncText = fs.existsSync(path.join(root, 'scripts/sync-dist.mjs')) ? fs.readFileSync(path.join(root, 'scripts/sync-dist.mjs'), 'utf8') : '';
-  const m = syncText.match(/const files = \[([\s\S]*?)\];/);
-  const files = m ? [...m[1].matchAll(/'([^']+)'/g)].map(x => x[1]) : [];
-  if (files.length < 10) { errors.push(`dist sync: only ${files.length} files parsed from scripts/sync-dist.mjs (guard would be vacuous)`); return; }
-  for (const f of files) {
-    const src = path.join(root, 'shell', f);
-    const dst = path.join(root, 'dist', f);
-    if (!fs.existsSync(src) || !fs.existsSync(dst)) {
-      errors.push(`dist sync: missing shell/${f} or dist/${f}`);
-      continue;
-    }
-    const a = fs.readFileSync(src);
-    const b = fs.readFileSync(dst);
-    if (!a.equals(b)) errors.push(`dist drift: dist/${f} differs from shell/${f}. Run: node scripts/sync-dist.mjs`);
-    else ok.push(`dist/shell in sync (${f})`);
-  }
-}
-
 function checkBeginnerGuidePointer() {
   const canonical = 'docs/BEGINNER_GUIDE.md';
   const pointer = 'README-はじめにお読みください.md';
@@ -1506,8 +1469,6 @@ function checkPatchManifest() {
 checkBash();
 checkPython();
 checkNode();
-checkWorkflowManualSync();
-checkDistSync();
 checkBeginnerGuidePointer();
 checkShellContract();
 checkCompositeActions();

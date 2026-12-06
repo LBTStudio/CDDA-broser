@@ -43,12 +43,6 @@ function create(rel, text) {
   created.add(rel);
   fs.writeFileSync(path.join(root, rel), text);
 }
-function syncDist(shellRel) {
-  backup(shellRel);
-  const base = path.basename(shellRel);
-  backup('dist/' + base);
-  fs.copyFileSync(path.join(root, shellRel), path.join(root, 'dist', base));
-}
 function replaceOnce(text, from, to) {
   if (!text.includes(from)) throw new Error(`anchor not found: ${from.slice(0, 60)}`);
   return text.replace(from, to);
@@ -86,14 +80,8 @@ const CASES = [
     setup() { mutate('bench/jspi_build_test.py', t => t + '\ndef broken(:\n'); },
     needle: 'py_compile bench/jspi_build_test.py' },
   { guard: 'checkNode', label: 'syntax error in a shell script',
-    setup() { mutate('shell/boot.js', t => t + '\nconst broken = ;\n'); syncDist('shell/boot.js'); },
+    setup() { mutate('shell/boot.js', t => t + '\nconst broken = ;\n'); },
     needle: 'node --check shell/boot.js' },
-  { guard: 'checkWorkflowManualSync', label: 'manual workflow drifts from workflow',
-    setup() { mutate('manual/build-and-release.yml', t => t + '\n# probe drift\n'); },
-    needle: 'workflow/manual drift' },
-  { guard: 'checkDistSync', label: 'dist copy edited alone',
-    setup() { mutate('dist/shell.js', t => t + '\n// probe\n'); },
-    needle: 'dist drift: dist/shell.js' },
   { guard: 'checkBeginnerGuidePointer', label: 'pointer file retargeted',
     setup() { mutate(pointerFile(), t => t.split('docs/BEGINNER_GUIDE.md').join('docs/GONE.md')); },
     needle: 'must point to' },
@@ -105,11 +93,10 @@ const CASES = [
         if (!t.includes(shellTag) || !t.includes(bootTag)) throw new Error('script tags not found');
         return t.replace(shellTag, '@@BOOT@@').replace(bootTag, shellTag).replace('@@BOOT@@', bootTag);
       });
-      syncDist('shell/index.html');
     },
     needle: 'script order is wrong' },
   { guard: 'checkShellStorageKeys', label: 'cache-name literal in mod-installer.js',
-    setup() { mutate('shell/mod-installer.js', t => replaceOnce(t, 'function modRoot() {', 'const probeCache = "cdda-assets-v9";\nfunction modRoot() {')); syncDist('shell/mod-installer.js'); },
+    setup() { mutate('shell/mod-installer.js', t => replaceOnce(t, 'function modRoot() {', 'const probeCache = "cdda-assets-v9";\nfunction modRoot() {')); },
     needle: 'hardcode cache-name literals' },
   { guard: 'checkCompositeActions', label: 'composite action loses its using: line',
     setup() { mutate('.github/actions/ccache-setup/action.yml', t => replaceOnce(t, 'using: composite', 'using: node20')); },
@@ -133,13 +120,13 @@ const CASES = [
     setup() { create('bench/run-bench-all.js', fs.readFileSync(path.join(root, 'bench/run-bench.js'), 'utf8')); },
     needle: "bench runners must be exactly ['run-bench.js']" },
   { guard: 'checkArchitectureMapPaths', label: 'ownership table cites a nonexistent guard',
-    setup() { mutate('docs/architecture/CURRENT_STATE.md', t => replaceOnce(t, '`checkDistSync`', '`checkDistSynk`')); },
-    needle: 'checkDistSynk' },
+    setup() { mutate('docs/architecture/CURRENT_STATE.md', t => replaceOnce(t, '`checkShellInterfaces`', '`checkShellInterfacez`')); },
+    needle: 'checkShellInterfacez' },
   { guard: 'checkAdrIndex', label: 'ADR file without an index row',
     setup() { create('docs/adr/0009-probe.md', '# ADR-0009 probe\n'); },
     needle: 'index is missing: 0009-probe.md' },
   { guard: 'checkLayering', label: 'shell script references a ci/ path',
-    setup() { mutate('shell/boot.js', t => t + '\nconst probePath = "ci/progress.sh";\n'); syncDist('shell/boot.js'); },
+    setup() { mutate('shell/boot.js', t => t + '\nconst probePath = "ci/progress.sh";\n'); },
     needle: 'references a ci/ or scripts/ path' },
   { guard: 'checkWorkflowScriptPaths', label: 'workflow names a nonexistent ci script',
     setup() { mutate('.github/actions/prepare-cdda-source/action.yml', t => replaceOnce(t, '../ci/apply-patches.sh', '../ci/apply-patchess.sh')); },
@@ -155,7 +142,6 @@ const CASES = [
       mutate('shell/boot.js', t => replaceOnce(t,
         'const saveRoot = CDDA_PROFILES.profileSaveRoot(window.CDDA_PROFILE);',
         'const saveRoot = "/home/" + (window.CDDA_PROFILE || "web_user") + "/.cataclysm-dda";'));
-      syncDist('shell/boot.js');
     },
     needle: 'builds a home path by hand' },
   { guard: 'checkAssetNameSSOT', label: 'asset base name literal in boot.js fetch',
@@ -163,7 +149,6 @@ const CASES = [
       mutate('shell/boot.js', t => replaceOnce(t,
         'fetch(CDDA_ASSETS.ASSET_WASM, { cache: "reload" })',
         'fetch("cataclysm-tiles.wasm", { cache: "reload" })'));
-      syncDist('shell/boot.js');
     },
     needle: 'hardcodes the asset base name' },
   { guard: 'checkBenchTierAccounting', label: 'unlisted bench test file',
@@ -179,7 +164,7 @@ const CASES = [
     setup() { mutate('ci/apply-patches.sh', t => dropLines(t, l => l.trim() === 'mo-reader')); },
     needle: 'exists but is not applied by ci/apply-patches.sh' },
   { guard: 'checkShellInterfaces', label: 'undeclared top-level global + bare cross-file private reference in boot.js',
-    setup() { mutate('shell/boot.js', t => t + '\nconst probeNewGlobal = 1;\nconst probeBare = profileHome("probe");\nconst probeBareTpl = `${profileHome("probe")}`;\nconst probeBareNested = `${`x${profileHome("probe")}`}`;\n'); syncDist('shell/boot.js'); },
+    setup() { mutate('shell/boot.js', t => t + '\nconst probeNewGlobal = 1;\nconst probeBare = profileHome("probe");\nconst probeBareTpl = `${profileHome("probe")}`;\nconst probeBareNested = `${`x${profileHome("probe")}`}`;\n'); },
     needles: ['undeclared top-level probeNewGlobal', 'bare-references profileHome'] },
 ];
 

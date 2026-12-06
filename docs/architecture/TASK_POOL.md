@@ -15,7 +15,7 @@ Priority favors high impact/confidence, low effort/risk, and deletion/SSOT gains
 | T6 | Docs | Beginner guide duplicated | README-はじめにお読みください.md byte-identical to docs/BEGINNER_GUIDE.md | Made `docs/BEGINNER_GUIDE.md` canonical; replaced root file with pointer; added verify-static guard. | L | S | Low | Done (Round 4) |
 | T7 | Runtime shell | `shell/index.html` monolith | 896 lines, multiple responsibilities | Extracted inline CSS/JS to `shell/shell.css` and `shell/shell.js`, kept `index.html` as loader with stable order/defer; updated dist sync/guards and stage-site asset copy/validation. | M | L | Med | Done (Round 9) |
 | T8 | Patch layer | Patch files include generated/minified hunks and overlapping concerns | large patches, overlapping files like sdltiles.cpp/input_context.cpp | Added `docs/architecture/PATCH_OWNERSHIP.md` (order, responsibilities, shared-file overlap, Deletion Test) plus `verify-static` guards for manifest↔disk parity and order invariants. Patch merging remains blocked: needs emsdk + patched-CDDA build verification. | M | L | High | Done (mapping+guards+apply Round 38+compile Round 41) / Merge not attempted |
-| T9 | Docs/measurements | Large tracked measurement logs/facts | `docs/measurements/FACTS.md` 3106 lines, many raw logs | Index and archival policy; avoid destructive deletion without product decision. | L | M | Med | Blocked-candidate |
+| T9 | Docs/measurements | Large tracked measurement logs/facts | `docs/measurements/FACTS.md` 3106 lines, many raw logs | Index and archival policy; avoid destructive deletion without product decision. | L | M | Med | Done (decided keep, Round 62: provenance SSOT referenced by checkBenchTierAccounting; deletion fails Deletion Test) |
 | T10 | Build config | Upstream CDDA repo+ref declared in 3 places (workflow, `prepare-cdda-source`, `build-local.sh`) | `CleverRaven/Cataclysm-DDA` + `0.I` in workflow `bundle` checkout and the composite action; `build-local.sh` cloned its own URL | Declared `CDDA_UPSTREAM_REPO`/`CDDA_UPSTREAM_REF` once in workflow `env:`; composite action takes `upstream-repo`/`upstream-ref` inputs; all 4 callers + `bundle` checkout pass them; `build-local.sh` builds its URL from `CDDA_UPSTREAM_REPO`. `verify-static` fails on any re-hardcoded owner/repo/ref and on drift between the workflow ref and `build-local.sh`'s default. | H | S | Low | Done (Round 12) |
 | T11 | CI scripts | Same CDDA source-tree precondition hand-copied into 7 `ci/*.sh` in 3 already-drifted variants | `if [ ! -f Makefile ]` / `+data` / `+src` blocks in build-shard, link, shard-plan, tune-makefile, prepare-bundle, prepare-data, apply-patches | Extracted `ci/require-cdda-source.sh` (`cdda_require_source <deps...>`); all 7 scripts source it and declare only their real deps, so `src`/`data` requirements became enforced instead of assumed. `verify-static` fails if any script re-inlines the block or if fewer than 7 use it. | M | S | Low | Done (Round 12) |
 | T12 | Bench harness | `run-bench.js` and `run-bench-all.js` are the same 21-line runner differing only in one console filter | Both files byte-identical except the `console` handler; `bench/run-all.sh` (the only production caller) used `run-bench-all.js`, so the documented runner was the unused one | Folded full-log behaviour into `run-bench.js --all`, migrated both `run-all.sh` call sites, deleted the duplicate. `verify-static` fails if more than one `bench/run-bench*.js` exists or if `run-all.sh` names a deleted runner. | M | S | Low | Done (Round 13) |
@@ -42,28 +42,21 @@ Priority favors high impact/confidence, low effort/risk, and deletion/SSOT gains
 | T33 | Verification | Guard negative tests exist only as per-round manual injections recorded in STATUS.md; no runnable harness re-proves fail-closed behaviour after a verify-static refactor | 27+ guards, each proven once at introduction (Rounds 0-37); `scripts/verify-static.mjs` is now ~1100 lines and edited every round | A harness that replays one injected violation per guard (backup → mutate → expect FAIL naming the guard → restore), runnable in CI alongside verify-static. | M | M | Low | Done (Round 39) |
 | T34 | Merge | Merge origin/main (+112 commits, evolved monolith shell + 9 new patches) into this branch without losing either side's features | Both-changed: workflow, apply-patches, shell/index.html, build-local, bench tests, run-all, ARCHITECTURE, manual; patch set 19 (theirs) vs 9 (ours, init-yield merged) | Phased semantic merge: (1) non-shell conflicts + manifest union, sparse apply validation; (2) adopt their inline shell, re-split into 8 domain files; (3) guards adapted to bundle-v3 cache names + vendor deployment (stage-site/build-local/workflow); (4) vm/Chromium per domain + CI O2/jspi; (5) fast-forward main. Dirty main checkout WIP untouched throughout. | H | L | High | Done (merged Round 44) |
 
-## Deletion Candidates (evidence complete; decision blocked on product call)
+## Deletion Candidates (executed Round 62)
 
-Evidence gathered Round 58. Both snapshots verified to have **no functional
-consumer**: GitHub Pages deploys the CI `site/` artifact built by
-`ci/stage-site.sh` from `shell/` (workflow `bundle`/`deploy` jobs); nothing
-in the deploy path reads `dist/` or `manual/`.
+Decided and executed in Round 62 (evidence: no deploy consumer for either
+snapshot; Pages deploys the CI `site/` artifact built by ci/stage-site.sh):
 
-- `dist/` (17 tracked files): referenced only by `scripts/sync-dist.mjs`,
-  the `checkDistSync` guard, the negative harness, and docs. It is a
-  clone-and-serve convenience snapshot. Deleting it means removing the sync
-  script, the guard, its harness case, and doc mentions — mechanical, no
-  deploy impact — but whether clone-and-serve users exist is a product call.
-  **Blocked: product decision.**
-- `manual/build-and-release.yml` (+ its README): referenced only by
-  `scripts/sync-manual-workflow.mjs`, the workflow-parity guard, two tests
-  (`bench/offline_dependency_test.js`, `bench/workflow_safety_test.py`)
-  asserting parity, and docs. It exists for operators who copy the workflow
-  by hand. Deleting it means removing the sync script, parity guard, its
-  harness case, the two parity assertions, and doc mentions. **Blocked:
-  product decision.**
+- `dist/` (17 tracked files): **deleted** with `scripts/sync-dist.mjs`, the
+  `checkDistSync` guard, and its harness case. It was never a functional
+  standalone site (game binaries are not in the snapshot).
+- `manual/build-and-release.yml` (+ README): **deleted** with
+  `scripts/sync-manual-workflow.mjs`, the `checkWorkflowManualSync` guard,
+  its harness case, and the parity assertions in
+  `bench/offline_dependency_test.js` / `bench/workflow_safety_test.py`.
+  The live workflow in `.github/workflows/` is the only copy.
 - Duplicate beginner guide file body: **Done (Round 4)** — root file is a
-  pointer to `docs/BEGINNER_GUIDE.md`, guarded. Listed here only to close it.
+  pointer to `docs/BEGINNER_GUIDE.md`, guarded.
 
 ## Execution Order (initial)
 
