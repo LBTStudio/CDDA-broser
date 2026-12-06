@@ -179,7 +179,7 @@ const CASES = [
     setup() { mutate('ci/apply-patches.sh', t => dropLines(t, l => l.trim() === 'mo-reader')); },
     needle: 'exists but is not applied by ci/apply-patches.sh' },
   { guard: 'checkShellInterfaces', label: 'undeclared top-level global + bare cross-file private reference in boot.js',
-    setup() { mutate('shell/boot.js', t => t + '\nconst probeNewGlobal = 1;\nconst probeBare = profileHome("probe");\nconst probeBareTpl = `${profileHome("probe")}`;\n'); syncDist('shell/boot.js'); },
+    setup() { mutate('shell/boot.js', t => t + '\nconst probeNewGlobal = 1;\nconst probeBare = profileHome("probe");\nconst probeBareTpl = `${profileHome("probe")}`;\nconst probeBareNested = `${`x${profileHome("probe")}`}`;\n'); syncDist('shell/boot.js'); },
     needles: ['undeclared top-level probeNewGlobal', 'bare-references profileHome'] },
 ];
 
