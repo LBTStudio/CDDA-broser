@@ -78,6 +78,7 @@ const context = {
   CDDA_MODS: { fsReady: () => true },
   CDDA_ASSETS: { ensureUtilityLibrary: async () => {} },
   CDDA_BOOT: { noticeMessage(message) { notices.push(message); } },
+  CDDA_SHELL: { loadingMessage: { textContent: '', style: {} }, settingsMenu: { style: {} }, canvas: { addEventListener() {} } },
   console: { warn() {}, error() {} },
 };
 vm.runInNewContext(profileHelpers, context);

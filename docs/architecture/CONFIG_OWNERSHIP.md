@@ -45,7 +45,7 @@ owner — the map cannot silently rot.
 | `CDDA_PROFILE` | `shell/profile.js` | runtime global | `shell/shell.js`, `shell/boot.js`, `shell/mod-installer.js` |
 | `CDDA_PROFILES` | `shell/profile.js` | runtime global (registry) | `shell/shell.js`, `shell/boot.js`, `shell/mod-installer.js`, `shell/persistence.js` |
 | `CDDA_DATA_VERSION` | `shell/shell.js` | runtime env | `shell/shell.js`, patched C++ cache keys |
-| `CDDA_ON_STORAGE_PERSIST` | `shell/persistence.js` | runtime global | `shell/boot.js` |
+| `CDDA_ON_STORAGE_PERSIST` | `shell/persistence.js` | runtime global | invoked from persistence.js itself (boot.js via `CDDA_PERSISTENCE.requestStorageProtection`) |
 | `CDDA_ASSETS` | `shell/asset-cache.js` | runtime global (registry) | `shell/boot.js`, `shell/shell.js`, `shell/mod-installer.js` |
 | `CDDA_BOOT` | `shell/boot.js` | runtime global (registry) | `shell/profile.js`, `shell/persistence.js`, `shell/mod-installer.js` |
 | `CDDA_SHELL` | `shell/shell.js` | runtime global (registry) | `shell/boot.js`, `shell/asset-cache.js`, `shell/mod-installer.js`, `shell/error-reporting.js`, `shell/profile.js`, `shell/ime-bridge.js` |

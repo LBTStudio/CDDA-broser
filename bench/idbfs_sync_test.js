@@ -329,7 +329,7 @@ const cases = [
       const window = { Module: { FS: {} } };
       const context = {
         window, Module: window.Module, FS: {},
-        booted: true, CDDA_PROFILES: { rendererMode: { value: 'game' } },
+        CDDA_PROFILES: { rendererMode: { value: 'game' } },
         migrateJapaneseDefault: () => false,
         applyWebRenderer: () => false,
         document: { getElementById: () => warning },

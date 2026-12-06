@@ -1,20 +1,24 @@
 # Shell Script Interfaces
 
-The eight shell scripts are classic scripts sharing one global lexical scope:
-every top-level `const`/`let`/`var`/`function` is visible to every other file.
-That makes the declaration lists below the module interfaces. A name referenced
-from another file is **public** contract; a name referenced only in its own
-file is **internal** (still global by scope mechanics, but no other file may
-depend on it). `window.*` assignments are the bridge to the C++ runtime and
-to each other.
+The eight shell scripts are classic scripts, but since Rounds 47–54 every
+one of them is encapsulated: its whole body runs inside an IIFE, so nothing
+leaks into shared lexical scope except the deliberate surface — a
+`window.CDDA_*` **registry** object (the public contract, itemized per file
+below), the `window.*` bridge assignments to the C++ runtime, and
+`window.Module` (the Emscripten contract). Every other name in a file is
+**file-private by construction**: another script referencing it bare would
+be a browser `ReferenceError`.
 
-**Enforcement**: `checkShellInterfaces` in `scripts/verify-static.mjs` re-derives
-all three sets from the sources and fails on any drift — an unclassified new
-top-level name, a vanished one, an internal name becoming cross-referenced, a
-public name losing its external reference, or a `window.*` assignment appearing
-or disappearing. Changing an interface means updating this document and the
-guard's expected sets in the same commit. Duplicate names across files are
-already impossible: `checkShellContract` parses the concatenation as one scope.
+**Enforcement**: `checkShellInterfaces` in `scripts/verify-static.mjs`
+re-derives the three sets from the sources and fails on any drift — an
+unclassified new top-level name, a vanished one, a registry member appearing
+or disappearing, a `window.*` assignment appearing or disappearing, or a
+bare cross-file reference to another file's IIFE-internal name (the guard
+enumerates the internal names per file and scans the other scripts'
+comment/string-stripped code; the negative harness traps a violation).
+Changing an interface means updating this document and the guard's expected
+sets in the same commit. Duplicate top-level names across files are already
+impossible: `checkShellContract` parses the concatenation as one scope.
 
 Load order (also asserted by the guard): `profile.js` → `asset-cache.js` →
 `ime-bridge.js` → `shell.js` → `boot.js` → `persistence.js` →
@@ -34,8 +38,6 @@ construction: LS keys, `SAVE_DIR`, profile list storage/canonicalization
 `renderProfileChips`), the per-tab lock (`acquireProfileTabLock`,
 `profileLaunchPending`), the WebGL probe (`prefersWebGL`, `savedRenderer`), and
 the private element consts.
-
-## asset-cache.js — atomic release bundle cache & utility libraries
 
 ## asset-cache.js — atomic release bundle cache & utility libraries
 
@@ -93,8 +95,9 @@ shell.js `Module.preRun`), `requestStorageProtection` (called by boot.js
 warning state flags are file-private by construction. Window bridge:
 `CDDA_PERSISTENCE` itself plus the runtime-called hooks
 `window.CDDA_ON_IDBFS_MOUNTED`, `window.CDDA_ON_IDBFS_SYNC_STATE`,
-`window.CDDA_ON_IDBFS_ERROR`, and `window.CDDA_ON_STORAGE_PERSIST` (called by
-boot.js).
+`window.CDDA_ON_IDBFS_ERROR`, and `window.CDDA_ON_STORAGE_PERSIST` (invoked
+from persistence.js itself when the storage-protection request settles;
+boot.js reaches it only via `CDDA_PERSISTENCE.requestStorageProtection`).
 
 ## mod-installer.js — MOD ZIP installation
 

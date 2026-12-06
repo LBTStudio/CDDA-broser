@@ -73,10 +73,10 @@ function scenario({
     loadingMessage,
     CDDA_SHELL: { loadingMessage },
     document: { createElement: () => element() },
-    CDDA_BOOT: { boot: () => { boots++; }, noticeMessage: message => notices.push(message) },
+    CDDA_BOOT: { booted: false, boot: () => { boots++; }, noticeMessage: message => notices.push(message) },
     console: { warn() {} },
   };
-  vm.runInNewContext('let booted = false;\n' + source, context);
+  vm.runInNewContext(source, context);
   return { profileInput, profileList, profileStart, profileScreen, loadingMessage, window, data, notices, lockState, boots: () => boots };
 }
 

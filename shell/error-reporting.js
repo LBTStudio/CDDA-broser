@@ -1,8 +1,8 @@
 // Error reporting: never a blocking alert(); show a readable overlay with a
 // recovery hint instead. Encapsulated since Round 52: the whole body runs
 // in an IIFE registered as window.CDDA_ERRORS, returning only showFatalError
-// and an errorShown accessor (consumed by shell.js, boot.js and the
-// ime-bridge handlers). The overlay element consts are file-private.
+// (called by shell.js and boot.js) and an errorShown accessor (read by
+// boot.js and the ime-bridge handlers). The overlay consts are file-private.
 // Loaded last (after shell.js) because it assigns Module.onAbort at load
 // time. window.onerror / window.onbeforeunload remain the browser bridge.
 window.CDDA_ERRORS = (() => {

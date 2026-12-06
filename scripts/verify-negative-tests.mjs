@@ -178,9 +178,9 @@ const CASES = [
   { guard: 'checkPatchManifest', label: 'patch dropped from the manifest',
     setup() { mutate('ci/apply-patches.sh', t => dropLines(t, l => l.trim() === 'mo-reader')); },
     needle: 'exists but is not applied by ci/apply-patches.sh' },
-  { guard: 'checkShellInterfaces', label: 'undeclared top-level global in boot.js',
-    setup() { mutate('shell/boot.js', t => t + '\nconst probeNewGlobal = 1;\n'); syncDist('shell/boot.js'); },
-    needle: 'undeclared top-level probeNewGlobal' },
+  { guard: 'checkShellInterfaces', label: 'undeclared top-level global + bare cross-file private reference in boot.js',
+    setup() { mutate('shell/boot.js', t => t + '\nconst probeNewGlobal = 1;\nconst probeBare = profileHome("probe");\n'); syncDist('shell/boot.js'); },
+    needles: ['undeclared top-level probeNewGlobal', 'bare-references profileHome'] },
 ];
 
 // ---------- coverage self-check ----------
@@ -203,11 +203,12 @@ try {
     try {
       c.setup();
       const r = runVerify();
-      const hit = r.status === 1 && r.out.includes(c.needle);
+      const needles = c.needles || [c.needle];
+      const hit = r.status === 1 && needles.every(n => r.out.includes(n));
       if (hit) { passed++; console.log(`PASS ${c.guard} — ${c.label}`); }
       else {
         failed.push(c.guard);
-        console.log(`FAIL ${c.guard} — ${c.label}: exit=${r.status}, needle not seen: ${c.needle}`);
+        console.log(`FAIL ${c.guard} — ${c.label}: exit=${r.status}, needle not seen: ${needles.join(' | ')}`);
         const sample = r.out.split(/\r?\n/).filter(l => l.includes('violated') || l.includes('drift') || l.includes('missing') || l.includes('not declared') || l.includes('error')).slice(0, 3);
         for (const l of sample) console.log(`    ${l.trim().slice(0, 160)}`);
       }

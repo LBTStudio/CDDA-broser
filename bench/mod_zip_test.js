@@ -208,8 +208,6 @@ function makeScenario({ entries, fileName = 'bundle.zip', fileSize = 1024,
       loadAsyncCalls++;
       return zipBytes ? RealJSZip.loadAsync(buffer) : makeZip(entries);
     } },
-    booted: true,
-    fsReady: () => true,
     modRoot: () => mods,
     requestPersist: () => { persistCalls++; },
     CDDA_BOOT: { noticeMessage: message => notices.push(message) },

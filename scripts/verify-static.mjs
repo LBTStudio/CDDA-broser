@@ -1156,6 +1156,45 @@ function checkShellInterfaces() {
     for (const n of exp.public.filter(n => !pub.includes(n))) problems.push(`${f}: ${n} was public interface but is no longer referenced externally (stale declaration of contract)`);
     total += defined.length + regCount;
   }
+  // Encapsulation (rounds 47-54) made every former top-level name
+  // file-private inside its IIFE, so the defined/public classification
+  // above (now all empty) can no longer catch the regression it existed
+  // for: a bare reference from one script to another file's IIFE-internal
+  // name. That is a browser ReferenceError the shared-scope parse cannot
+  // see (a bare identifier is legal syntax) and bench vm stubs may mask.
+  // Re-derive each file's IIFE-internal names (declarations at the
+  // IIFE body's 2-space indent) and flag any bare cross-file use in
+  // comment/string-stripped code. Window bridges are exempt (readable
+  // as globals, e.g. Module); registry members are not - other files
+  // must go through the registry object (dotted access never matches).
+  const stripCode = (t) => t
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/[^\n]*/g, '')
+    .replace(/"(?:[^"\\\n]|\\.)*"/g, '""')
+    .replace(/'(?:[^'\\\n]|\\.)*'/g, "''")
+    .replace(/`(?:[^`\\]|\\.)*`/g, '``');
+  const internalOf = (f) => {
+    const names = new Set();
+    for (const m of texts.get(f).matchAll(/^ {2}(?:const|let|var|function|async function)\s+([A-Za-z_$][\w$]*)/gm)) names.add(m[1]);
+    for (const n of EXPECTED[f].window) names.delete(n);
+    return names;
+  };
+  const declaredAnywhere = (f) => new Set([...texts.get(f).matchAll(/(?:const|let|var|function|async function)\s+([A-Za-z_$][\w$]*)/g)].map(m => m[1]));
+  const stripped = new Map(FILES.map(f => [f, stripCode(texts.get(f))]));
+  const internals = new Map(FILES.map(f => [f, internalOf(f)]));
+  const internalTotal = [...internals.values()].reduce((n, s) => n + s.size, 0);
+  if (internalTotal < 30) problems.push(`only ${internalTotal} IIFE-internal shell names parsed (floor 30; bare-reference scan would be vacuous)`);
+  for (const g of FILES) {
+    const ownDeclared = declaredAnywhere(g);
+    for (const f of FILES) {
+      if (f === g) continue;
+      for (const n of internals.get(f)) {
+        if (ownDeclared.has(n)) continue;
+        const re = new RegExp('(?<![\\w$.])' + n.replace(/\$/g, '\\$') + '(?![\\w$])(?!\\s*:)');
+        if (re.test(stripped.get(g))) problems.push(`${g} bare-references ${n} (declared inside ${f}'s IIFE; cross-file access must use its registry/window bridge)`);
+      }
+    }
+  }
   // Floor counts declarations + registry keys; encapsulation legitimately
   // shrinks the former (7 of 8 files now export via registries), so the
   // floor tracks the classified surface, not raw declarations.
