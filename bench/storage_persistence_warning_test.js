@@ -5,29 +5,34 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const persistenceJs = fsNode.readFileSync(path.join(__dirname, '../shell/persistence.js'), 'utf8');
-const start = persistenceJs.indexOf('let cddaFilesystemReady = false;');
+const start = persistenceJs.indexOf('function migrateJapaneseDefault(');
 assert(start >= 0, 'find the actual shell persistence warning logic');
 const source = persistenceJs.slice(start, persistenceJs.indexOf('\n  return {', start));
 
-function environment(persist = () => Promise.resolve(true)) {
+function environment(persist = () => Promise.resolve(true), rendererValue = 'game') {
   const warning = { hidden: true, textContent: '' };
   const notices = [];
-  const window = { Module: { FS: {} } };
+  const files = new Map();
+  const fakeFs = {
+    analyzePath(target) { return { exists: files.has(target) }; },
+    readFile(target) { return files.get(target); },
+    writeFile(target, data) { files.set(target, String(data)); },
+    mkdirTree() {},
+  };
+  const window = { Module: { FS: fakeFs } };
   const context = vm.createContext({
-    window, Module: window.Module, FS: {},
+    window, Module: window.Module, FS: fakeFs,
     navigator: { storage: { persist } },
     document: { getElementById(id) {
       assert.equal(id, 'save-warning');
       return warning;
     } },
-    CDDA_PROFILES: { rendererMode: { value: 'game' } },
-    migrateJapaneseDefault: () => false,
-    applyWebRenderer: () => false,
+    CDDA_PROFILES: { rendererMode: { value: rendererValue } },
     CDDA_BOOT: { noticeMessage(message) { notices.push(message); } },
     console: { warn() {}, error() {} },
   });
   vm.runInContext(source, context);
-  return { context, window, warning, notices };
+  return { context, window, warning, notices, files };
 }
 
 (async () => {
@@ -93,5 +98,25 @@ function environment(persist = () => Promise.resolve(true)) {
     await e.context.requestStorageProtection();
     assert.equal(e.warning.hidden, true, 'granted protection with healthy storage shows no warning');
     console.log('PASS storage warning: no false positive when browser grants protection');
+  }
+
+  {
+    const e = environment(() => Promise.resolve(true));
+    const mounted = '/home/audit/.cataclysm-dda';
+    assert.equal(e.window.CDDA_ON_IDBFS_MOUNTED(mounted), true, 'first mount migrates the language default');
+    const options = JSON.parse(e.files.get(mounted + '/config/options.json'));
+    assert(options.some(o => o.name === 'USE_LANG' && o.value === 'ja'));
+    assert(e.files.has(mounted + '/config/.web-ja-default-v3'), 'migration marker written');
+    assert.equal(e.window.CDDA_ON_IDBFS_MOUNTED(mounted), false, 'migration marker prevents re-running');
+    console.log('PASS storage warning: real MOUNTED hook migrates Japanese default exactly once');
+  }
+
+  {
+    const e = environment(() => Promise.resolve(true), 'software');
+    const mounted = '/home/audit/.cataclysm-dda';
+    e.window.CDDA_ON_IDBFS_MOUNTED(mounted);
+    const options = JSON.parse(e.files.get(mounted + '/config/options.json'));
+    assert(options.some(o => o.name === 'RENDERER' && o.value === 'software'), 'real applyWebRenderer writes the renderer choice');
+    console.log('PASS storage warning: real MOUNTED hook applies renderer choice');
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
