@@ -8,7 +8,14 @@ const RealJSZip = require(path.join(__dirname, '../shell/vendor/jszip-3.10.1.min
 const modInstallerJs = fsNode.readFileSync(path.join(__dirname, '../shell/mod-installer.js'), 'utf8');
 const start = modInstallerJs.indexOf('document.getElementById("mod-zip-input").addEventListener("change", async (ev) => {');
 assert(start >= 0, 'find actual MOD installer handler');
-const source = modInstallerJs.slice(start, modInstallerJs.indexOf('\n  return {', start));
+const persistStart = modInstallerJs.indexOf('function requestPersist()');
+const persistEnd = modInstallerJs.indexOf('\n  function ', persistStart);
+assert(persistStart >= 0 && persistEnd > persistStart, 'find real requestPersist helper');
+const removeStart = modInstallerJs.indexOf('function removeDirRecursive(fs, path)');
+const removeEnd = modInstallerJs.indexOf('\n  function ', removeStart);
+assert(removeStart >= 0 && removeEnd > removeStart, 'find real removeDirRecursive helper');
+const realHelpers = modInstallerJs.slice(persistStart, persistEnd) + '\n' + modInstallerJs.slice(removeStart, removeEnd) + '\n';
+const source = realHelpers + modInstallerJs.slice(start, modInstallerJs.indexOf('\n  return {', start));
 const readerStart = source.indexOf('async function readZipEntryBounded(entry, expansionState) {');
 const readerEnd = source.indexOf('// Count central-directory records before JSZip parses them into an object graph.', readerStart);
 assert(readerStart >= 0 && readerEnd > readerStart, 'find bounded streaming reader');
@@ -202,24 +209,14 @@ function makeScenario({ entries, fileName = 'bundle.zip', fileSize = 1024,
   const context = {
     Uint8Array: CountingUint8Array,
     document: { getElementById(id) { assert.equal(id, 'mod-zip-input'); return input; } },
-    window: { CDDA_PROFILE: 'audit', Module: gameModule },
+    window: { CDDA_PROFILE: 'audit', Module: gameModule, setFsNeedsSync: () => { persistCalls++; } },
     Module: gameModule,
     JSZip: { loadAsync: async buffer => {
       loadAsyncCalls++;
       return zipBytes ? RealJSZip.loadAsync(buffer) : makeZip(entries);
     } },
     modRoot: () => mods,
-    requestPersist: () => { persistCalls++; },
     CDDA_BOOT: { noticeMessage: message => notices.push(message) },
-    removeDirRecursive(fs, target) {
-      for (const name of fs.readdir(target)) {
-        if (name === '.' || name === '..') continue;
-        const child = target + '/' + name;
-        if (fs.isDir(fs.stat(child).mode)) context.removeDirRecursive(fs, child);
-        else fs.unlink(child);
-      }
-      fs.rmdir(target);
-    },
     confirm: () => true,
     console: { warn() {}, error() {} },
   };
