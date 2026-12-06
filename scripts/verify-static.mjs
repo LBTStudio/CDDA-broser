@@ -1281,12 +1281,13 @@ function checkShellInterfaces() {
   // comment/string-stripped code. Window bridges are exempt (readable
   // as globals, e.g. Module); registry members are not - other files
   // must go through the registry object (dotted access never matches).
+  // Template interpolations are preserved as bare code; nested templates inside them remain a known residual.
   const stripCode = (t) => t
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/\/\/[^\n]*/g, '')
     .replace(/"(?:[^"\\\n]|\\.)*"/g, '""')
     .replace(/'(?:[^'\\\n]|\\.)*'/g, "''")
-    .replace(/`(?:[^`\\]|\\.)*`/g, '``');
+    .replace(/`(?:[^`\\]|\\.)*`/g, (m) => { const parts = m.split(/\$\{([^}]*)\}/g); let out = '``'; for (let i = 1; i < parts.length; i += 2) out += ';' + parts[i]; return out + ';``'; });
   const internalOf = (f) => {
     const names = new Set();
     for (const m of texts.get(f).matchAll(/^ {2}(?:const|let|var|function|async function)\s+([A-Za-z_$][\w$]*)/gm)) names.add(m[1]);
