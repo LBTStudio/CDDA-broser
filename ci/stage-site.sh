@@ -23,7 +23,10 @@ fi
 
 SHELL_DIR="$(cd "$(dirname "$SHELL_INDEX")" && pwd)"
 cp "$SHELL_INDEX" "$BUILD_DIR/index.html"
-for asset in shell.css shell.js asset-cache.js ime-bridge.js mod-installer.js error-reporting.js boot.js profile.js persistence.js; do
+# Single declaration of the shell asset set: the copy loop below and the
+# required-script check further down both consume it.
+SHELL_ASSETS="shell.css shell.js asset-cache.js ime-bridge.js mod-installer.js error-reporting.js boot.js profile.js persistence.js"
+for asset in $SHELL_ASSETS; do
   cp "$SHELL_DIR/$asset" "$BUILD_DIR/$asset"
 done
 mkdir -p "$BUILD_DIR/vendor"
@@ -34,11 +37,15 @@ test -s "$BUILD_DIR/vendor/THIRD-PARTY-LICENSES.md"
 # The shell scripts are tracked and always copied, so require them outright. The old
 # fallback that grepped index.html is unreachable (the scripts are tracked and always
 # copied) and would fail if reached, because index.html holds no shell code.
-for asset in shell.js asset-cache.js ime-bridge.js mod-installer.js error-reporting.js boot.js profile.js persistence.js; do
-  if [ ! -s "$BUILD_DIR/$asset" ]; then
-    echo "ERROR: $asset missing from the staged bundle: $BUILD_DIR/$asset" >&2
-    exit 1
-  fi
+for asset in $SHELL_ASSETS; do
+  case "$asset" in
+    *.js)
+      if [ ! -s "$BUILD_DIR/$asset" ]; then
+        echo "ERROR: $asset missing from the staged bundle: $BUILD_DIR/$asset" >&2
+        exit 1
+      fi
+      ;;
+  esac
 done
 # Guard: required shell hooks remain present in staged bundle. The vendor
 # paths are grepped here (not in the workflow) so this script is the single
