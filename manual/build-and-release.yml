@@ -476,31 +476,6 @@ jobs:
         working-directory: cdda
         run: bash ../ci/prepare-bundle.sh
 
-      - name: Copy custom index
-        run: |
-          set -euo pipefail
-
-          test -f shell/index.html
-
-          cp shell/index.html cdda/build/index.html
-
-          # Export Saves and Install Mod must remain usable after the CDN's
-          # short-lived HTTP cache expires or the browser is offline.
-          mkdir -p cdda/build/vendor
-          cp shell/vendor/jszip-3.10.1.min.js cdda/build/vendor/
-          cp shell/vendor/FileSaver-2.0.0.min.js cdda/build/vendor/
-          cp shell/vendor/THIRD-PARTY-LICENSES.md cdda/build/vendor/
-          test -s cdda/build/vendor/jszip-3.10.1.min.js
-          test -s cdda/build/vendor/FileSaver-2.0.0.min.js
-          test -s cdda/build/vendor/THIRD-PARTY-LICENSES.md
-
-          grep -q "vendor/jszip-3.10.1.min.js" shell/asset-cache.js
-          grep -q "vendor/FileSaver-2.0.0.min.js" shell/asset-cache.js
-          grep -q "showLoadProgress" shell/asset-cache.js
-          grep -q "compositionstart" shell/ime-bridge.js
-          grep -q "compositionupdate" shell/ime-bridge.js
-
-          echo "独自 index.html とオフライン対応ライブラリの同梱を確認しました"
       - name: Stage GitHub Pages site
         run: bash ./ci/stage-site.sh cdda/build site ./shell/index.html
 

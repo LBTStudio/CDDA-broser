@@ -35,12 +35,17 @@ assert(fs.readFileSync(licensesPath, 'utf8').includes('FileSaver.js 2.0.0'));
 assert(fs.readFileSync(licensesPath, 'utf8').includes('pako'));
 
 assert.equal(workflow, manual, 'manual and live workflows must stay in sync');
+const stageSite = fs.readFileSync(path.join(root, 'ci/stage-site.sh'), 'utf8');
+assert(workflow.includes('ci/stage-site.sh cdda/build site'), 'bundle job must stage via ci/stage-site.sh (single staging SSOT)');
 for (const required of [
-  'cp shell/vendor/jszip-3.10.1.min.js cdda/build/vendor/',
-  'cp shell/vendor/FileSaver-2.0.0.min.js cdda/build/vendor/',
-  'cp shell/vendor/THIRD-PARTY-LICENSES.md cdda/build/vendor/',
+  'cp -R "$SHELL_DIR/vendor/." "$BUILD_DIR/vendor/"',
+  'test -s "$BUILD_DIR/vendor/jszip-3.10.1.min.js"',
+  'test -s "$BUILD_DIR/vendor/FileSaver-2.0.0.min.js"',
+  'test -s "$BUILD_DIR/vendor/THIRD-PARTY-LICENSES.md"',
+  'grep -q "vendor/jszip-3.10.1.min.js" "$BUILD_DIR/asset-cache.js"',
+  'grep -q "vendor/FileSaver-2.0.0.min.js" "$BUILD_DIR/asset-cache.js"',
 ]) {
-  assert(workflow.includes(required), 'Pages artifact must include: ' + required);
+  assert(stageSite.includes(required), 'staged Pages artifact must include: ' + required);
 }
 for (const required of [
   '"/shell/*.js build/',

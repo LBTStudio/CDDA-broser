@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Repo-local static verification baseline for CDDA-broser.
- * Checks: bash syntax (ci/scripts), Python syntax (bench/*.py), Node syntax (bench/*.js, shell/*.js).
+ * Checks: bash syntax (ci/scripts/bench), Python syntax (bench/*.py), Node syntax (bench/*.js|mjs, shell/*.js, scripts/*.mjs).
  * Designed for fast, dependency-light regression guarding; does not replace browser/CDDA-source integration tests.
  */
 import { spawnSync } from 'node:child_process';
@@ -77,6 +77,7 @@ function checkNode() {
   const files = [
     ...fs.readdirSync(path.join(root, 'bench')).filter(f => f.endsWith('.js') || f.endsWith('.mjs')).sort().map(f => `bench/${f}`),
     ...fs.readdirSync(path.join(root, 'shell')).filter(f => f.endsWith('.js')).sort().map(f => `shell/${f}`),
+    ...fs.readdirSync(path.join(root, 'scripts')).filter(f => f.endsWith('.mjs')).sort().map(f => `scripts/${f}`),
   ];
   for (const f of files) {
     const r = run(process.execPath, ['--check', f]);
@@ -101,7 +102,13 @@ function checkWorkflowManualSync() {
 }
 
 function checkDistSync() {
-  const files = ['index.html', 'favicon.ico', 'Terminus.ttf', 'shell.css', 'shell.js', 'asset-cache.js', 'ime-bridge.js', 'mod-installer.js', 'error-reporting.js', 'boot.js', 'profile.js', 'persistence.js', 'vendor/jszip-3.10.1.min.js', 'vendor/FileSaver-2.0.0.min.js', 'vendor/THIRD-PARTY-LICENSES.md', 'vendor/README.md'];
+  // The file list is declared once in scripts/sync-dist.mjs; parse it here
+  // instead of restating it (a second list drifts silently: a file added
+  // only to the sync script is never content-checked).
+  const syncText = fs.existsSync(path.join(root, 'scripts/sync-dist.mjs')) ? fs.readFileSync(path.join(root, 'scripts/sync-dist.mjs'), 'utf8') : '';
+  const m = syncText.match(/const files = \[([\s\S]*?)\];/);
+  const files = m ? [...m[1].matchAll(/'([^']+)'/g)].map(x => x[1]) : [];
+  if (files.length < 10) { errors.push(`dist sync: only ${files.length} files parsed from scripts/sync-dist.mjs (guard would be vacuous)`); return; }
   for (const f of files) {
     const src = path.join(root, 'shell', f);
     const dst = path.join(root, 'dist', f);
@@ -320,6 +327,58 @@ function checkLocalActionRefs() {
     if (!fs.existsSync(p)) errors.push(`local action ref not found: ./${ref}`);
     else ok.push(`local action ref resolves: ${ref}`);
   }
+  // A typo in a `with:` key silently takes the input default, so presence of
+  // the action file is not enough: every passed key must be a declared input.
+  const inputsOf = (dir) => {
+    const p = path.join(root, dir, 'action.yml');
+    if (!fs.existsSync(p)) return null;
+    const lines = fs.readFileSync(p, 'utf8').split(/\r?\n/);
+    const keys = new Set();
+    let inInputs = false;
+    let inputIndent = 0;
+    for (const l of lines) {
+      const im = l.match(/^(\s*)inputs:\s*$/);
+      if (im) { inInputs = true; inputIndent = im[1].length; continue; }
+      if (!inInputs || /^\s*$/.test(l) || /^\s*#/.test(l)) continue;
+      const ind = l.match(/^\s*/)[0].length;
+      if (ind <= inputIndent) break;
+      const km = l.match(/^\s+([A-Za-z0-9_-]+):\s*$/);
+      if (km && ind === inputIndent + 2) keys.add(km[1]);
+    }
+    return keys;
+  };
+  const wfLines = s.split(/\r?\n/);
+  let checkedWith = 0;
+  for (let i = 0; i < wfLines.length; i++) {
+    const um = wfLines[i].match(/^(\s*)uses:\s*\.\/(\S+)\s*$/);
+    if (!um) continue;
+    const usesIndent = um[1].length;
+    const declared = inputsOf(um[2]);
+    if (!declared) continue;
+    for (let j = i + 1; j < wfLines.length; j++) {
+      const l = wfLines[j];
+      if (/^\s*$/.test(l) || /^\s*#/.test(l)) continue;
+      const ind = l.match(/^\s*/)[0].length;
+      // `with:` is a sibling key of `uses:` in the step mapping (same indent);
+      // only a line dedented past the step-key level ends this step.
+      if (ind < usesIndent) break;
+      const wm = l.match(/^(\s*)with:\s*$/);
+      if (!wm) continue;
+      const withIndent = wm[1].length;
+      checkedWith++;
+      for (let k = j + 1; k < wfLines.length; k++) {
+        const l2 = wfLines[k];
+        if (/^\s*$/.test(l2) || /^\s*#/.test(l2)) continue;
+        const ind2 = l2.match(/^\s*/)[0].length;
+        if (ind2 <= withIndent) break;
+        const km = l2.match(/^\s+([A-Za-z0-9_-]+):/);
+        if (km && ind2 === withIndent + 2 && !declared.has(km[1])) errors.push(`workflow passes undeclared input '${km[1]}' to ./${um[2]} (declared: ${[...declared].join(', ') || 'none'})`);
+      }
+      break;
+    }
+  }
+  if (!errors.length && checkedWith === 0) errors.push('local action with: inputs: none parsed (guard would be vacuous)');
+  else if (!errors.length) ok.push(`workflow with: inputs all declared (${checkedWith} call sites)`);
 }
 
 function declaredList(text, key) {
@@ -423,6 +482,43 @@ function checkConfigOwnership() {
   for (const key of found.keys()) {
     if (!declared.has(key)) errors.push(`config key not declared in CONFIG_OWNERSHIP.md: ${key}`);
   }
+  // Mirrored env defaults: standalone entrypoints cannot read workflow YAML,
+  // so they keep fallback defaults. Equality with the workflow/composite
+  // declaration is asserted (same pattern as checkUpstreamRevisionSSOT)
+  // so a bump in one place fails until the rest match. The workflow always
+  // passes explicit values to the composites, so behaviour is unaffected.
+  const readRel = (r) => { const p = path.join(root, r); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null; };
+  const grab = (text, re) => { const m = text ? text.match(re) : null; return m ? m[1] : null; };
+  const defaultsChecked = [];
+  const eqDefault = (label, a, b) => {
+    if (a === null || b === null) { errors.push(`env default drift: could not parse ${label} (workflow=${a}, mirror=${b})`); return; }
+    defaultsChecked.push(label);
+    if (a !== b) errors.push(`env default drifted: ${label}: ${a} vs ${b}`);
+  };
+  const wfText = readRel('.github/workflows/build-and-release.yml');
+  eqDefault('emsdk version (workflow vs build-local)',
+    grab(wfText, /CDDA_EMSDK_VERSION:[^\n]*\|\|\s*'([^']+)'/),
+    grab(readRel('scripts/build-local.sh'), /EMSDK_VERSION="\$\{EMSDK_VERSION:-([^}]+)\}"/));
+  const wfBackend = grab(wfText, /runtime_backend:[\s\S]*?default:\s*"?([\w-]+)"?/);
+  eqDefault('runtime backend (workflow vs setup-toolchain)', wfBackend,
+    grab(readRel('.github/actions/setup-toolchain/action.yml'), /runtime-backend:[\s\S]*?default:\s*"?([\w-]+)"?/));
+  eqDefault('runtime backend (workflow vs tune-makefile)', wfBackend,
+    grab(readRel('ci/tune-makefile.sh'), /CDDA_RUNTIME_BACKEND="\$\{CDDA_RUNTIME_BACKEND:-([^}]+)\}"/));
+  const wfLinkOpt = grab(wfText, /link_opt:[\s\S]*?default:\s*"?(\S+?)"?\s*$/m);
+  eqDefault('link opt (workflow vs prepare-cdda-source)', wfLinkOpt,
+    grab(readRel('.github/actions/prepare-cdda-source/action.yml'), /link-opt:[\s\S]*?default:\s*"?(\S+?)"?\s*$/m));
+  eqDefault('link opt (workflow vs tune-makefile)', wfLinkOpt,
+    grab(readRel('ci/tune-makefile.sh'), /CDDA_LINK_OPT="\$\{CDDA_LINK_OPT:-([^}]+)\}"/));
+  eqDefault('link opt (workflow vs build-local)', wfLinkOpt,
+    grab(readRel('scripts/build-local.sh'), /CDDA_LINK_OPT="\$\{CDDA_LINK_OPT:-([^}]+)\}"/));
+  eqDefault('link opt (workflow vs link.sh)', wfLinkOpt,
+    grab(readRel('ci/link.sh'), /CDDA_LINK_OPT:-(\w+)/));
+  eqDefault('link opt (workflow vs link-fingerprint.sh)', wfLinkOpt,
+    grab(readRel('ci/link-fingerprint.sh'), /CDDA_LINK_OPT:-(\w+)/));
+  eqDefault('ccache max size (ccache-setup vs configure-ccache)',
+    grab(readRel('.github/actions/ccache-setup/action.yml'), /max-size:[\s\S]*?default:\s*"?(\S+?)"?\s*$/m),
+    grab(readRel('ci/configure-ccache.sh'), /CCACHE_MAX_SIZE:-([^}]+)/));
+  if (defaultsChecked.length < 8) errors.push(`only ${defaultsChecked.length} env defaults equality-checked (floor 8; guard would be vacuous)`);
   if (!errors.length) ok.push(`config ownership declared (${declared.size} keys, ${found.size} in source)`);
 }
 
@@ -1037,6 +1133,24 @@ function checkBenchTierAccounting() {
     }
   }
 
+  // Part C: ci/apply-patches.sh carries a third hand-enumerated bench test
+  // registry (the python suites it runs against the patched tree). Every
+  // name it invokes must exist, and none may be invoked twice.
+  const applyPath = path.join(root, 'ci/apply-patches.sh');
+  if (fs.existsSync(applyPath)) {
+    const applyText = fs.readFileSync(applyPath, 'utf8');
+    const mentioned = [...applyText.matchAll(/bench\/([\w.-]+_test\.py)/g)].map(x => x[1]);
+    if (mentioned.length < 10) {
+      problems.push(`only ${mentioned.length} bench *_test.py names parsed from ci/apply-patches.sh (floor 10)`);
+    }
+    const seenApply = new Set();
+    for (const f of mentioned) {
+      if (seenApply.has(f)) problems.push(`ci/apply-patches.sh invokes bench/${f} more than once`);
+      seenApply.add(f);
+      if (!benchFiles.includes(f)) problems.push(`ci/apply-patches.sh names bench/${f} but it does not exist`);
+    }
+  }
+
   if (problems.length) {
     errors.push(`bench tier accounting violated: ${problems.join('; ')}`);
     return;
@@ -1283,6 +1397,12 @@ function checkVerifyStaticInCi() {
     errors.push('verify-static is referenced in the workflow but not inside the plan job');
     return;
   }
+  // Ordering is asserted, not assumed: verify-static must precede the CDDA
+  // source prep step inside the plan block.
+  const verifyAt = planBlock.indexOf('scripts/verify-static.mjs');
+  const prepAt = planBlock.indexOf('prepare-cdda-source');
+  if (prepAt < 0) errors.push('workflow plan job: no prepare-cdda-source step to order verify-static against');
+  else if (verifyAt > prepAt) errors.push('workflow plan job: verify-static runs after CDDA source prep (must run first so structural failures cost seconds)');
   ok.push('CI runs verify-static in the plan job (guards are enforced, not advisory)');
 }
 

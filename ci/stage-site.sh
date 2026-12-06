@@ -30,6 +30,7 @@ mkdir -p "$BUILD_DIR/vendor"
 cp -R "$SHELL_DIR/vendor/." "$BUILD_DIR/vendor/"
 test -s "$BUILD_DIR/vendor/jszip-3.10.1.min.js"
 test -s "$BUILD_DIR/vendor/FileSaver-2.0.0.min.js"
+test -s "$BUILD_DIR/vendor/THIRD-PARTY-LICENSES.md"
 # The shell scripts are tracked and always copied, so require them outright. The old
 # fallback that grepped index.html is unreachable (the scripts are tracked and always
 # copied) and would fail if reached, because index.html holds no shell code.
@@ -65,7 +66,11 @@ if [ ! -s "$BUILD_DIR/persistence.js" ]; then
   echo "ERROR: persistence.js missing from the staged bundle: $BUILD_DIR/persistence.js" >&2
   exit 1
 fi
-# Guard: required shell hooks remain present in staged bundle.
+# Guard: required shell hooks remain present in staged bundle. The vendor
+# paths are grepped here (not in the workflow) so this script is the single
+# staging SSOT; the workflow bundle job only calls it.
+grep -q "vendor/jszip-3.10.1.min.js" "$BUILD_DIR/asset-cache.js"
+grep -q "vendor/FileSaver-2.0.0.min.js" "$BUILD_DIR/asset-cache.js"
 grep -q "showLoadProgress" "$BUILD_DIR/asset-cache.js"
 grep -q "compositionstart" "$BUILD_DIR/ime-bridge.js"
 grep -q "compositionupdate" "$BUILD_DIR/ime-bridge.js"

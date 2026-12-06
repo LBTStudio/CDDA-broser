@@ -24,7 +24,6 @@ set -euo pipefail
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 
 PATCH_DIR="${1:-../patches}"
-SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 
 . "$SCRIPT_DIR/require-cdda-source.sh"
 cdda_require_source Makefile src
@@ -326,7 +325,6 @@ python3 "$SCRIPT_DIR/../bench/visible_creature_position_test.py" "$PWD"
 python3 "$SCRIPT_DIR/../bench/mon_info_hotloop_test.py" "$PWD"
 python3 "$SCRIPT_DIR/../bench/large_entity_churn_test.py" "$PWD"
 python3 "$SCRIPT_DIR/../bench/vehicle_turn_worklist_test.py" "$PWD"
-python3 "$SCRIPT_DIR/../bench/vehicle_zone_cache_test.py" "$PWD"
 python3 "$SCRIPT_DIR/../bench/vehicle_zone_cache_test.py" "$PWD"
 python3 "$SCRIPT_DIR/../bench/vehicle_move_render_batch_test.py" "$PWD"
 python3 "$SCRIPT_DIR/../bench/vehicle_collision_buffer_test.py" "$PWD"

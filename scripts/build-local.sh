@@ -7,7 +7,6 @@ set -euo pipefail
 CDDA_TAG="${CDDA_TAG:-0.I}"
 CDDA_UPSTREAM_REPO="${CDDA_UPSTREAM_REPO:-CleverRaven/Cataclysm-DDA}"
 EMSDK_VERSION="${EMSDK_VERSION:-3.1.51}"
-WRAPPER_ROOT="$( cd "$( dirname "${BASH_SOURCE[0]}" )/.." && pwd )"
 WORKDIR="${WORKDIR:-$PWD/cdda-web-workdir}"
 # BASH_SOURCE, not "$0": "$0" is the caller's path when this file is sourced.
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"

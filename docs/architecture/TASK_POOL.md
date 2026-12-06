@@ -42,11 +42,28 @@ Priority favors high impact/confidence, low effort/risk, and deletion/SSOT gains
 | T33 | Verification | Guard negative tests exist only as per-round manual injections recorded in STATUS.md; no runnable harness re-proves fail-closed behaviour after a verify-static refactor | 27+ guards, each proven once at introduction (Rounds 0-37); `scripts/verify-static.mjs` is now ~1100 lines and edited every round | A harness that replays one injected violation per guard (backup → mutate → expect FAIL naming the guard → restore), runnable in CI alongside verify-static. | M | M | Low | Done (Round 39) |
 | T34 | Merge | Merge origin/main (+112 commits, evolved monolith shell + 9 new patches) into this branch without losing either side's features | Both-changed: workflow, apply-patches, shell/index.html, build-local, bench tests, run-all, ARCHITECTURE, manual; patch set 19 (theirs) vs 9 (ours, init-yield merged) | Phased semantic merge: (1) non-shell conflicts + manifest union, sparse apply validation; (2) adopt their inline shell, re-split into 8 domain files; (3) guards adapted to bundle-v3 cache names + vendor deployment (stage-site/build-local/workflow); (4) vm/Chromium per domain + CI O2/jspi; (5) fast-forward main. Dirty main checkout WIP untouched throughout. | H | L | High | Done (merged Round 44) |
 
-## Deletion Candidates (require evidence before action)
+## Deletion Candidates (evidence complete; decision blocked on product call)
 
-- `dist/` tracked snapshot if unused by deployment/users; confirm GitHub Pages deploys `site/` from build artifact, not `dist/`.
-- `manual/build-and-release.yml` if no human workflow uses it; otherwise keep but make generated/synced.
-- Duplicate beginner guide file body.
+Evidence gathered Round 58. Both snapshots verified to have **no functional
+consumer**: GitHub Pages deploys the CI `site/` artifact built by
+`ci/stage-site.sh` from `shell/` (workflow `bundle`/`deploy` jobs); nothing
+in the deploy path reads `dist/` or `manual/`.
+
+- `dist/` (17 tracked files): referenced only by `scripts/sync-dist.mjs`,
+  the `checkDistSync` guard, the negative harness, and docs. It is a
+  clone-and-serve convenience snapshot. Deleting it means removing the sync
+  script, the guard, its harness case, and doc mentions — mechanical, no
+  deploy impact — but whether clone-and-serve users exist is a product call.
+  **Blocked: product decision.**
+- `manual/build-and-release.yml` (+ its README): referenced only by
+  `scripts/sync-manual-workflow.mjs`, the workflow-parity guard, two tests
+  (`bench/offline_dependency_test.js`, `bench/workflow_safety_test.py`)
+  asserting parity, and docs. It exists for operators who copy the workflow
+  by hand. Deleting it means removing the sync script, parity guard, its
+  harness case, the two parity assertions, and doc mentions. **Blocked:
+  product decision.**
+- Duplicate beginner guide file body: **Done (Round 4)** — root file is a
+  pointer to `docs/BEGINNER_GUIDE.md`, guarded. Listed here only to close it.
 
 ## Execution Order (initial)
 
