@@ -1250,56 +1250,89 @@ function checkShellInterfaces() {
   // has its literal text stripped while its own interpolations survive, at any
   // depth (the scan recurses per nesting level). Braces/backticks inside regex
   // literals remain a known residual.
-  const stripTemplates = (t) => {
-    let out = '';
-    let i = 0;
-    while (i < t.length) {
-      if (t[i] !== '`') { out += t[i++]; continue; }
+  // Single-pass: at each position the first opener wins, so a // or /*
+  // inside a string is consumed as string text and cannot truncate the
+  // rest of the line (the old strip-comments-first order hid bare
+  // references after such a fake comment). Comments are dropped, strings
+  // become ''/"" and template text is dropped while ${...} interpolations
+  // are kept as code, scanned recursively by the same routine (so nested
+  // templates, and strings/comments inside interpolations, are handled).
+  // Regex literals are not recognised: a / that might open one is scanned
+  // as code (telling division from regex needs parser context), so quotes,
+  // comment markers or a backtick inside a regex can be misread — a
+  // backtick there still starts a whole-template scan, as before.
+  const stripCode = (t) => {
+    const scanString = (i) => {
+      const quote = t[i];
+      i++;
+      while (i < t.length) {
+        if (t[i] === '\\') { i += 2; continue; }
+        if (t[i] === quote) return i + 1;
+        if (t[i] === '\n') return i;
+        i++;
+      }
+      return i;
+    };
+    const scanTemplate = (i) => {
       i++;
       const exprs = [];
-      let closed = false;
-      while (i < t.length && !closed) {
+      while (i < t.length) {
         if (t[i] === '\\') { i += 2; continue; }
-        if (t[i] === '`') { i++; closed = true; break; }
+        if (t[i] === '`') { i++; break; }
         if (t[i] === '$' && t[i + 1] === '{') {
-          const start = i + 2;
-          i += 2;
-          let depth = 1;
-          let inTemplate = false;
-          const templateReturn = [];
-          while (i < t.length && depth > 0) {
-            const ch = t[i];
-            if (inTemplate) {
-              if (ch === '\\') { i += 2; continue; }
-              if (ch === '`') { inTemplate = false; i++; continue; }
-              if (ch === '$' && t[i + 1] === '{') { depth++; templateReturn.push(depth - 1); inTemplate = false; i += 2; continue; }
-              i++; continue;
-            }
-            if (ch === '`') { inTemplate = true; i++; continue; }
-            if (ch === '{') { depth++; i++; continue; }
-            if (ch === '}') {
-              depth--; i++;
-              if (depth > 0 && templateReturn[templateReturn.length - 1] === depth) { templateReturn.pop(); inTemplate = true; }
-              continue;
-            }
-            i++;
-          }
-          exprs.push(stripTemplates(t.slice(start, depth === 0 ? i - 1 : i)));
+          const scanned = scanCode(i + 2, true);
+          exprs.push(scanned.text);
+          i = scanned.end;
           continue;
         }
         i++;
       }
-      out += '``';
-      for (const e of exprs) out += ';' + e;
-      out += ';``';
-    }
-    return out;
+      let text = '``';
+      for (const e of exprs) text += ';' + e;
+      return { text: text + ';``', end: i };
+    };
+    const scanCode = (i, inInterpolation) => {
+      let out = '';
+      let depth = inInterpolation ? 1 : 0;
+      while (i < t.length) {
+        const ch = t[i];
+        const next = t[i + 1];
+        if (ch === '/' && next === '*') {
+          const end = t.indexOf('*/', i + 2);
+          i = end < 0 ? t.length : end + 2;
+          continue;
+        }
+        if (ch === '/' && next === '/') {
+          const end = t.indexOf('\n', i + 2);
+          i = end < 0 ? t.length : end;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          out += ch + ch;
+          i = scanString(i);
+          continue;
+        }
+        if (ch === '`') {
+          const scanned = scanTemplate(i);
+          out += scanned.text;
+          i = scanned.end;
+          continue;
+        }
+        if (inInterpolation && ch === '{') { depth++; out += ch; i++; continue; }
+        if (inInterpolation && ch === '}') {
+          depth--;
+          i++;
+          if (depth === 0) return { text: out, end: i };
+          out += ch;
+          continue;
+        }
+        out += ch;
+        i++;
+      }
+      return { text: out, end: i };
+    };
+    return scanCode(0, false).text;
   };
-  const stripCode = (t) => stripTemplates(t
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/\/\/[^\n]*/g, '')
-    .replace(/"(?:[^"\\\n]|\\.)*"/g, '""')
-    .replace(/'(?:[^'\\\n]|\\.)*'/g, "''"));
   const internalOf = (f) => {
     const names = new Set();
     for (const m of texts.get(f).matchAll(/^ {2}(?:const|let|var|function|async function)\s+([A-Za-z_$][\w$]*)/gm)) names.add(m[1]);
