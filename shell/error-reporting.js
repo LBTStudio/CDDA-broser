@@ -1,8 +1,10 @@
 // Error reporting: never a blocking alert(); show a readable overlay with a
 // recovery hint instead. Encapsulated since Round 52: the whole body runs
 // in an IIFE registered as window.CDDA_ERRORS, returning only showFatalError
-// (called by shell.js and boot.js) and an errorShown accessor (read by
-// boot.js and the ime-bridge handlers). The overlay consts are file-private.
+// (called by shell.js and boot.js), an errorShown accessor (read by
+// boot.js and the ime-bridge handlers), and a lastError accessor recording
+// the first (root) cause (read by boot.js notices). The overlay consts
+// are file-private.
 // Loaded last (after shell.js) because it assigns Module.onAbort at load
 // time. window.onerror / window.onbeforeunload remain the browser bridge.
 window.CDDA_ERRORS = (() => {
@@ -14,9 +16,11 @@ window.CDDA_ERRORS = (() => {
   const errorHint = document.getElementById("error-hint");
   const errorDetail = document.getElementById("error-detail");
   let errorShown = false;
+  let lastError = null;
   function showFatalError(kind, detail) {
     console.error("[CDDA-SHELL] " + kind + ":", detail);
     if (errorShown) return; // keep the first (root) cause visible
+    lastError = { kind: String(kind), detail: String(detail || "") };
     errorShown = true;
     const text = String(detail || "");
     let hint =
@@ -54,5 +58,6 @@ window.CDDA_ERRORS = (() => {
   return {
     showFatalError,
     get errorShown() { return errorShown; },
+    get lastError() { return lastError; },
   };
 })();

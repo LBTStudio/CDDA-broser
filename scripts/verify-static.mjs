@@ -1190,7 +1190,7 @@ function checkShellInterfaces() {
       defined: [],
       public: [],
       window: ['CDDA_ERRORS', 'onbeforeunload', 'onerror'],
-      registry: ['errorShown', 'showFatalError'],
+      registry: ['errorShown', 'lastError', 'showFatalError'],
     },
   };
 
