@@ -226,7 +226,8 @@ window.CDDA_BOOT = (() => {
     // Non-fatal notice: reuse the loading message area briefly instead of
     // hijacking the fatal-error overlay.  Overlapping notices reset the
     // timer instead of racing each other.
-    CDDA_SHELL.loadingMessage.textContent = message;
+    const lastError = CDDA_ERRORS.lastError;
+    CDDA_SHELL.loadingMessage.textContent = message + (lastError ? " [" + lastError.kind + "]" : "");
     CDDA_SHELL.loadingMessage.style.display = "block";
     if (noticeTimer !== null) clearTimeout(noticeTimer);
     noticeTimer = setTimeout(() => {

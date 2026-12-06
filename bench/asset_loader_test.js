@@ -181,6 +181,33 @@ for (const [dirty, pending] of [[false, false], [true, false], [false, true], [t
 }
 console.log('PASS live activity preference: default, persistence, unavailable storage, key isolation, pending-save exit warning');
 
+// Execute the real error-reporting.js: lastError records only the first cause.
+{
+  const elements = new Map();
+  const context = vm.createContext({
+    console: { error() {} },
+    document: { getElementById(id) {
+      if (!elements.has(id)) elements.set(id, { style: {}, innerHTML: '', textContent: '' });
+      return elements.get(id);
+    } },
+    Module: {},
+    CDDA_SHELL: { loadingMessage: { style: {} } },
+    addEventListener() {},
+  });
+  context.window = context;
+  vm.runInContext(errorReportingJs, context);
+  assert.equal(context.CDDA_ERRORS.lastError, null);
+  context.CDDA_ERRORS.showFatalError('AuditKind', 'detail1');
+  assert.equal(elements.get('error-overlay').style.display, 'block');
+  assert.deepEqual({ ...context.CDDA_ERRORS.lastError }, { kind: 'AuditKind', detail: 'detail1' });
+  const firstLastError = context.CDDA_ERRORS.lastError;
+  context.CDDA_ERRORS.showFatalError('OtherKind', 'detail2');
+  assert.equal(context.CDDA_ERRORS.lastError, firstLastError);
+  assert.deepEqual({ ...context.CDDA_ERRORS.lastError }, { kind: 'AuditKind', detail: 'detail1' });
+  assert.equal(context.CDDA_ERRORS.errorShown, true);
+  console.log('PASS error-reporting lastError: null initially, first cause recorded, later causes do not overwrite');
+}
+
 // Execute the real post-mount renderer helper, not a duplicate implementation.
 const rendererStart = persistenceJs.indexOf('function applyWebRenderer(');
 assert(rendererStart >= 0);
@@ -332,7 +359,7 @@ function environment(options = {}) {
       return Promise.resolve(true);
     } } },
     Module: module,
-    CDDA_ERRORS: { showFatalError() { ++fatal; }, errorShown: false },
+    CDDA_ERRORS: { showFatalError() { ++fatal; }, errorShown: false, lastError: null },
     async loadScript(name) {
       if (name.endsWith('.data.js')) {
         if (module.getPreloadedPackage) {
