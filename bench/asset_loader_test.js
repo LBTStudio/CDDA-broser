@@ -304,6 +304,7 @@ function environment(options = {}) {
 
     performance, Response, TransformStream: options.noTransform ? undefined : TransformStream, DecompressionStream,
     WebAssembly: {
+      promising: options.jspi ? async () => {} : undefined,
       instantiateStreaming: options.noStreaming ? undefined : async (response, imports) => {
         ++streamCalls;
         if (streamFailure) {
@@ -389,7 +390,7 @@ function environment(options = {}) {
     // The isolated cache-loader VM excludes the separate save-warning UI block.
     // Stub its side effect here; that block has its own dedicated regression test.
     'globalThis.CDDA_PERSISTENCE = { requestStorageProtection() { return Promise.resolve(true); } };\n' + code +
-    '\nglobalThis.api = {cachedAssetResponse: CDDA_ASSETS.cachedAssetResponse, instantiateCachedWasm: CDDA_ASSETS.instantiateCachedWasm, boot, assetTags: CDDA_ASSETS.assetTags, readCompleteCachedBundle: CDDA_ASSETS.readCompleteCachedBundle, commitAssetCacheBatch: CDDA_ASSETS.commitAssetCacheBatch, get activeAssetCacheName() { return CDDA_ASSETS.activeAssetCacheName; }};', context);
+    '\nglobalThis.api = {cachedAssetResponse: CDDA_ASSETS.cachedAssetResponse, instantiateCachedWasm: CDDA_ASSETS.instantiateCachedWasm, boot, assetTags: CDDA_ASSETS.assetTags, readCompleteCachedBundle: CDDA_ASSETS.readCompleteCachedBundle, commitAssetCacheBatch: CDDA_ASSETS.commitAssetCacheBatch, BOOT_ASSET_URLS: CDDA_ASSETS.BOOT_ASSET_URLS, USE_JSPI_BACKEND: CDDA_ASSETS.USE_JSPI_BACKEND, ACTIVE_WASM: CDDA_ASSETS.ACTIVE_WASM, ACTIVE_GLUE_JS: CDDA_ASSETS.ACTIVE_GLUE_JS, get activeAssetCacheName() { return CDDA_ASSETS.activeAssetCacheName; }};', context);
   return {
     api: context.api, entries, cacheBuckets, requests, module, warnings, errors, loadingMessage, options,
     offline() { offline = true; }, failCache() { cacheFailure = true; },
@@ -452,6 +453,29 @@ async function awaitBundleCommit(env) {
     assert(instance.instance instanceof WebAssembly.Instance);
     assert(cold.currentBucket().has('__cdda_bundle_complete_v3__'));
     console.log('PASS immutable bundle / 304 / offline cache / exact bytes / no cloning');
+
+    // Dual-backend selection: without WebAssembly.promising the Asyncify set
+    // boots; with it the JSPI wasm/glue pair is selected as one bundle.
+    assert.equal(cold.api.USE_JSPI_BACKEND, false);
+    assert.deepEqual([...cold.api.BOOT_ASSET_URLS], [
+      'cataclysm-tiles.data', 'cataclysm-tiles.wasm',
+      'cataclysm-tiles.data.js', 'cataclysm-tiles.js']);
+    const jspiEnv = environment({ jspi: true });
+    assert.equal(jspiEnv.api.USE_JSPI_BACKEND, true);
+    assert.equal(jspiEnv.api.ACTIVE_WASM, 'cataclysm-tiles-jspi.wasm');
+    assert.equal(jspiEnv.api.ACTIVE_GLUE_JS, 'cataclysm-tiles-jspi.js');
+    assert.deepEqual([...jspiEnv.api.BOOT_ASSET_URLS], [
+      'cataclysm-tiles.data', 'cataclysm-tiles-jspi.wasm',
+      'cataclysm-tiles.data.js', 'cataclysm-tiles-jspi.js']);
+    await completeBoot(jspiEnv);
+    await awaitBundleCommit(jspiEnv);
+    assert.equal(jspiEnv.counts().receives, 1);
+    assert.equal(jspiEnv.counts().fatal, 0);
+    assert(jspiEnv.requests.some(r => r.url === 'cataclysm-tiles-jspi.wasm.gz'),
+      'jspi boot must fetch the JSPI wasm (gz sibling first)');
+    assert(jspiEnv.requests.some(r => r.url === 'cataclysm-tiles-jspi.js'),
+      'jspi boot must fetch the JSPI glue');
+    console.log('PASS dual-backend selection: asyncify default, jspi pair when WebAssembly.promising exists');
 
     for (const options of [{}, { noCache: true }, { quota: true }, { noTransform: true },
                            { badMime: true }, { noStreaming: true }, { streamFailure: true }]) {

@@ -64,13 +64,14 @@ on:
           - "O2"
           - "O1"
       runtime_backend:
-        description: "asyncify=公開用 / jspi=実験用・deploy_pages=false必須"
+        description: "asyncify=公開用 / jspi=実験用・deploy_pages=false必須 / dual=両バックエンド同梱（公開可）"
         required: false
         default: "asyncify"
         type: choice
         options:
           - "asyncify"
           - "jspi"
+          - "dual"
 
 env:
   CDDA_RUNTIME_BACKEND: ${{ inputs.runtime_backend || 'asyncify' }}
@@ -100,6 +101,8 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       cache_key: ${{ steps.plan.outputs.cache_key }}
+      compile_matrix: ${{ steps.plan.outputs.compile_matrix }}
+      link_matrix: ${{ steps.plan.outputs.link_matrix }}
 
     steps:
       - name: Reject experimental JSPI deployment
@@ -137,6 +140,24 @@ jobs:
 
           echo "matrix=$( cat ../shard-plan/matrix.json )" >> "$GITHUB_OUTPUT"
 
+          # バックエンド一覧（dual=asyncify+jspi / 単一=そのバックエンドのみ）
+          case "${{ inputs.runtime_backend }}" in
+            dual) backends='[{"backend":"asyncify","emsdk":"3.1.51"},{"backend":"jspi","emsdk":"4.0.15"}]' ;;
+            jspi) backends='[{"backend":"jspi","emsdk":"4.0.15"}]' ;;
+            *) backends='[{"backend":"asyncify","emsdk":"3.1.51"}]' ;;
+          esac
+          echo "link_matrix=$backends" >> "$GITHUB_OUTPUT"
+          BACKENDS_JSON="$backends" python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          shards = json.load(open("../shard-plan/matrix.json"))
+          backends = json.loads(os.environ["BACKENDS_JSON"])
+          compile_matrix = [
+              {"shard": s, "backend": b["backend"], "emsdk": b["emsdk"]}
+              for b in backends for s in shards
+          ]
+          print("compile_matrix=" + json.dumps(compile_matrix, separators=(",", ":")))
+          PY
+
           # ccache のキャッシュキーに使うハッシュ
           cache_key="$( { printf '%s\n' "$CDDA_RUNTIME_BACKEND" "$CDDA_EMSDK_VERSION"; cat ../patches/*.patch ../ci/*.sh ../ci/*.py; } | sha256sum | cut -c1-16 )"
           echo "cache_key=${cache_key}" >> "$GITHUB_OUTPUT"
@@ -168,7 +189,7 @@ jobs:
             echo "| レベル | ${{ inputs.link_opt }} |"
             echo "| Runtime | $CDDA_RUNTIME_BACKEND |"
             echo "| Emscripten | $CDDA_EMSDK_VERSION |"
-            echo "| 注意 | JSPIは検証用成果物のみ。実ゲームの高速化率は未測定 |"
+            echo "| 注意 | dual時はJSPI+Asyncify両同梱（同一フロー実測でJSPI優位・本番選択はシェル側で自動） |"
             echo "| 効果 | ${{ inputs.link_opt == 'O1' && '約 53 分（-78%）' || '約 3h14m（-20%）' }} |"
             echo ""
             echo "## 各工程の実行ログ"
@@ -180,15 +201,17 @@ jobs:
   # ジョブ 2: コンパイル（N 並列）
   # ==================================================================
   compile:
-    name: コンパイル shard-${{ matrix.shard }}
+    name: コンパイル shard-${{ matrix.shard }} (${{ matrix.backend }})
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    env:
+      CDDA_RUNTIME_BACKEND: ${{ matrix.backend }}
 
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON( needs.plan.outputs.matrix ) }}
+        include: ${{ fromJSON( needs.plan.outputs.compile_matrix ) }}
 
     steps:
       - name: Checkout wrapper repository
@@ -213,15 +236,15 @@ jobs:
       - name: Setup web toolchain
         uses: ./.github/actions/setup-toolchain
         with:
-          emsdk-version: ${{ env.CDDA_EMSDK_VERSION }}
-          runtime-backend: ${{ env.CDDA_RUNTIME_BACKEND }}
+          emsdk-version: ${{ matrix.emsdk }}
+          runtime-backend: ${{ matrix.backend }}
 
       - name: Setup ccache
         uses: ./.github/actions/ccache-setup
         with:
-          cache-key: ccache-${{ needs.plan.outputs.cache_key }}-s${{ matrix.shard }}-${{ github.run_id }}
-          restore-key: ccache-${{ needs.plan.outputs.cache_key }}-s${{ matrix.shard }}-
-          fallback-key: ccache-${{ needs.plan.outputs.cache_key }}-
+          cache-key: ccache-${{ needs.plan.outputs.cache_key }}-${{ matrix.backend }}-s${{ matrix.shard }}-${{ github.run_id }}
+          restore-key: ccache-${{ needs.plan.outputs.cache_key }}-${{ matrix.backend }}-s${{ matrix.shard }}-
+          fallback-key: ccache-${{ needs.plan.outputs.cache_key }}-${{ matrix.backend }}-
 
       - name: Compile shard
         working-directory: cdda
@@ -235,7 +258,7 @@ jobs:
       - name: Upload shard objects
         uses: actions/upload-artifact@v4
         with:
-          name: objs-shard-${{ matrix.shard }}
+          name: objs-shard-${{ matrix.shard }}-${{ matrix.backend }}
           path: cdda/obj/
           if-no-files-found: error
           retention-days: 1
@@ -297,10 +320,17 @@ jobs:
   # ==================================================================
   # 【重要】リンク結果がキャッシュから取得できる場合、この段階は秒で終わる
   link:
-    name: リンク
+    name: リンク (${{ matrix.backend }})
     needs: [plan, compile]
     runs-on: ubuntu-latest
     timeout-minutes: 330
+    env:
+      CDDA_RUNTIME_BACKEND: ${{ matrix.backend }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON( needs.plan.outputs.link_matrix ) }}
 
     steps:
       - name: Checkout wrapper repository
@@ -322,7 +352,7 @@ jobs:
       - name: Download all shard objects
         uses: actions/download-artifact@v4
         with:
-          pattern: objs-shard-*
+          pattern: objs-shard-*-${{ matrix.backend }}
           path: cdda/obj/
           merge-multiple: true
 
@@ -351,15 +381,15 @@ jobs:
       - name: Setup web toolchain
         uses: ./.github/actions/setup-toolchain
         with:
-          emsdk-version: ${{ env.CDDA_EMSDK_VERSION }}
-          runtime-backend: ${{ env.CDDA_RUNTIME_BACKEND }}
+          emsdk-version: ${{ matrix.emsdk }}
+          runtime-backend: ${{ matrix.backend }}
 
       - name: Setup ccache
         uses: ./.github/actions/ccache-setup
         with:
-          cache-key: ccache-${{ needs.plan.outputs.cache_key }}-link-${{ github.run_id }}
-          restore-key: ccache-${{ needs.plan.outputs.cache_key }}-link-
-          fallback-key: ccache-${{ needs.plan.outputs.cache_key }}-
+          cache-key: ccache-${{ needs.plan.outputs.cache_key }}-${{ matrix.backend }}-link-${{ github.run_id }}
+          restore-key: ccache-${{ needs.plan.outputs.cache_key }}-${{ matrix.backend }}-link-
+          fallback-key: ccache-${{ needs.plan.outputs.cache_key }}-${{ matrix.backend }}-
 
       - name: Fingerprint complete link inputs
         id: link_fingerprint
@@ -383,7 +413,7 @@ jobs:
           path: |
             cdda/cataclysm-tiles.js
             cdda/cataclysm-tiles.wasm
-          key: wasm-link-${{ steps.link_fingerprint.outputs.key }}
+          key: wasm-link-${{ steps.link_fingerprint.outputs.key }}-${{ matrix.backend }}
 
       - name: Link WebAssembly (if not cached)
         if: steps.link_cache.outputs.cache-hit != 'true'
@@ -429,13 +459,35 @@ jobs:
           # ここで落とすのが目的（ユーザーのブラウザで発覚させない）。
           bash ../ci/verify-wasm.sh cataclysm-tiles.wasm
 
-      - name: Upload linked binary
+      - name: Rename JSPI outputs
+        if: ${{ matrix.backend == 'jspi' }}
+        working-directory: cdda
+        run: |
+          set -euo pipefail
+          source ../ci/make-args.sh
+          sed -i "s/$CDDA_TARGET_WASM/$CDDA_TARGET_WASM_JSPI/" "$CDDA_TARGET_JS"
+          mv "$CDDA_TARGET_JS" "$CDDA_TARGET_JS_JSPI"
+          mv "$CDDA_TARGET_WASM" "$CDDA_TARGET_WASM_JSPI"
+
+      - name: Upload linked binary (asyncify)
+        if: ${{ matrix.backend != 'jspi' }}
         uses: actions/upload-artifact@v4
         with:
-          name: linked-wasm
+          name: linked-wasm-${{ matrix.backend }}
           path: |
             cdda/cataclysm-tiles.js
             cdda/cataclysm-tiles.wasm
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload linked binary (jspi)
+        if: ${{ matrix.backend == 'jspi' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: linked-wasm-${{ matrix.backend }}
+          path: |
+            cdda/cataclysm-tiles-jspi.js
+            cdda/cataclysm-tiles-jspi.wasm
           if-no-files-found: error
           retention-days: 1
 
@@ -466,11 +518,12 @@ jobs:
           name: packed-data
           path: cdda/
 
-      - name: Download linked binary
+      - name: Download linked binaries
         uses: actions/download-artifact@v4
         with:
-          name: linked-wasm
+          pattern: linked-wasm-*
           path: cdda/
+          merge-multiple: true
 
       - name: Assemble distribution bundle
         working-directory: cdda

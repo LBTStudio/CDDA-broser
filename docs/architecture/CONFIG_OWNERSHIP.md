@@ -26,6 +26,8 @@ owner — the map cannot silently rot.
 | `CDDA_TARGET_WASM` | `ci/make-args.sh` | artifact name | `ci/link.sh`, `ci/prepare-bundle.sh`, `ci/stage-site.sh` |
 | `CDDA_TARGET_DATA` | `ci/make-args.sh` | artifact name | `ci/prepare-data.sh`, `ci/prepare-bundle.sh`, `ci/stage-site.sh` |
 | `CDDA_TARGET_DATA_JS` | `ci/make-args.sh` | artifact name | `ci/prepare-data.sh`, `ci/prepare-bundle.sh`, `ci/stage-site.sh` |
+| `CDDA_TARGET_JS_JSPI` | `ci/make-args.sh` | artifact name (JSPI glue) | `ci/prepare-bundle.sh`, `ci/stage-site.sh` |
+| `CDDA_TARGET_WASM_JSPI` | `ci/make-args.sh` | artifact name (JSPI wasm) | `ci/prepare-bundle.sh`, `ci/stage-site.sh` |
 | `CDDA_OBJ_DIR` | `ci/make-args.sh` | object output dir | `ci/build-shard.sh`, `ci/link.sh` |
 | `CDDA_BINARYEN_VERSION` | `ci/setup-binaryen.sh` | pinned toolchain version | `ci/link-fingerprint.sh` (cache key) |
 | `CDDA_BINARYEN` | `ci/setup-binaryen.sh` | binaryen archive URL | `ci/setup-binaryen.sh` |

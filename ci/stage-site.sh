@@ -69,10 +69,17 @@ for f in "$CDDA_TARGET_WASM" "$CDDA_TARGET_DATA"; do
   gzip -6 -n -c "$SITE_DIR/$f" > "$SITE_DIR/$f.gz"
   test -s "$SITE_DIR/$f.gz"
 done
+if [ -s "$SITE_DIR/$CDDA_TARGET_WASM_JSPI" ]; then
+  gzip -6 -n -c "$SITE_DIR/$CDDA_TARGET_WASM_JSPI" > "$SITE_DIR/$CDDA_TARGET_WASM_JSPI.gz"
+  test -s "$SITE_DIR/$CDDA_TARGET_WASM_JSPI.gz"
+fi
 
 for f in index.html "$CDDA_TARGET_JS" "$CDDA_TARGET_WASM" "$CDDA_TARGET_DATA" "$CDDA_TARGET_DATA_JS" Terminus.ttf favicon.ico; do
   test -s "$SITE_DIR/$f"
 done
+if [ -s "$SITE_DIR/$CDDA_TARGET_WASM_JSPI" ]; then
+  test -s "$SITE_DIR/$CDDA_TARGET_JS_JSPI"
+fi
 # shell.css/shell.js are optional during transition but must be present when index references them.
 if grep -q 'src="shell.js"' "$SITE_DIR/index.html"; then test -s "$SITE_DIR/shell.js"; fi
 if grep -q 'href="shell.css"' "$SITE_DIR/index.html"; then test -s "$SITE_DIR/shell.css"; fi

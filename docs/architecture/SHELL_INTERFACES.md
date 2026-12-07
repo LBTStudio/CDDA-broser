@@ -50,8 +50,10 @@ state variables) is file-private by construction, not just by convention.
 `activeAssetCacheName` is exposed read-only for asset_loader_test
 introspection; no shell caller depends on it.
 
-Registry (public): `ASSET_BASE`, `ASSET_CACHE_V1`, `ASSET_DATA`,
-`ASSET_DATA_JS`, `ASSET_WASM`, `BOOT_ASSET_URLS`, `assetTags`,
+Registry (public): `ACTIVE_GLUE_JS`, `ACTIVE_WASM`, `ASSET_BASE`,
+`ASSET_CACHE_V1`, `ASSET_DATA`, `ASSET_DATA_JS`, `ASSET_GLUE_JS`,
+`ASSET_GLUE_JS_JSPI`, `ASSET_WASM`, `ASSET_WASM_JSPI`,
+`BOOT_ASSET_URLS`, `USE_JSPI_BACKEND`, `assetTags`,
 `cachedAssetResponse`, `commitAssetCacheBatch`, `ensureUtilityLibrary`,
 `instantiateCachedWasm`, `pendingAssetCacheWrites`, `precacheUtilityScripts`,
 `readCompleteCachedBundle`, plus accessors `assetCacheBatchActive`,

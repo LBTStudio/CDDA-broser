@@ -87,11 +87,11 @@ window.CDDA_BOOT = (() => {
       const candidateResults = await Promise.all([
         CDDA_ASSETS.cachedAssetResponse(CDDA_ASSETS.ASSET_DATA, "データ")
           .catch(error => { console.warn("Data cache path unavailable:", error); return null; }),
-        CDDA_ASSETS.cachedAssetResponse(CDDA_ASSETS.ASSET_WASM, "本体")
+        CDDA_ASSETS.cachedAssetResponse(CDDA_ASSETS.ACTIVE_WASM, "本体")
           .catch(error => { console.warn("Wasm cache path unavailable:", error); return null; }),
         CDDA_ASSETS.cachedAssetResponse(CDDA_ASSETS.ASSET_DATA_JS, "データローダー")
           .catch(error => { console.warn("Data loader cache path unavailable:", error); return null; }),
-        CDDA_ASSETS.cachedAssetResponse(CDDA_ASSETS.ASSET_BASE + ".js", "JavaScript本体")
+        CDDA_ASSETS.cachedAssetResponse(CDDA_ASSETS.ACTIVE_GLUE_JS, "JavaScript本体")
           .catch(error => { console.warn("JavaScript cache path unavailable:", error); return null; }),
       ]);
 
@@ -158,7 +158,7 @@ window.CDDA_BOOT = (() => {
                 if (!selectedWasmTag) {
                   throw new Error("Cannot safely retry WebAssembly without a release ETag");
                 }
-                const response = await fetch(CDDA_ASSETS.ASSET_WASM, { cache: "reload" });
+                const response = await fetch(CDDA_ASSETS.ACTIVE_WASM, { cache: "reload" });
                 if (!response.ok) throw new Error("Could not download WebAssembly");
                 const fetchedTag = response.headers.get("ETag") || "";
                 if (fetchedTag !== selectedWasmTag) {
@@ -179,7 +179,7 @@ window.CDDA_BOOT = (() => {
         };
         /* The data pack must register preRun before the game runtime starts. */
         await loadScript(CDDA_ASSETS.ASSET_DATA_JS, assetResponses[2], usedPreviousCompleteBundle);
-        await loadScript(CDDA_ASSETS.ASSET_BASE + ".js", assetResponses[3], usedPreviousCompleteBundle);
+        await loadScript(CDDA_ASSETS.ACTIVE_GLUE_JS, assetResponses[3], usedPreviousCompleteBundle);
       } else {
         // No coherent persistent bundle exists. Let the stock loader fetch
         // all resources by their original URL, or show its regular failure
@@ -187,7 +187,7 @@ window.CDDA_BOOT = (() => {
         delete Module.getPreloadedPackage;
         delete Module.instantiateWasm;
         await loadScriptDirect(CDDA_ASSETS.ASSET_DATA_JS);
-        await loadScriptDirect(CDDA_ASSETS.ASSET_BASE + ".js");
+        await loadScriptDirect(CDDA_ASSETS.ACTIVE_GLUE_JS);
       }
     } catch (error) {
       CDDA_ASSETS.assetCacheBatchActive = false;

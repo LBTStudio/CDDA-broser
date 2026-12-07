@@ -75,6 +75,11 @@ check_input "$CDDA_TARGET_DATA"    "data ジョブ / prepare-data.sh"
 check_input "$CDDA_TARGET_DATA_JS" "data ジョブ / prepare-data.sh"
 check_input "$CDDA_TARGET_JS"        "link ジョブ / link.sh"
 check_input "$CDDA_TARGET_WASM"      "link ジョブ / link.sh"
+# JSPI pair (dual-backend builds only): both files or neither.
+if [ -s "$CDDA_TARGET_JS_JSPI" ] || [ -s "$CDDA_TARGET_WASM_JSPI" ]; then
+    check_input "$CDDA_TARGET_JS_JSPI"   "link ジョブ (jspi) / link.sh"
+    check_input "$CDDA_TARGET_WASM_JSPI" "link ジョブ (jspi) / link.sh"
+fi
 check_input build-data/web/index.html "CDDA ソース"
 check_input data/font/Terminus.ttf   "CDDA ソース"
 check_input data/cataicon.ico        "CDDA ソース"
@@ -102,6 +107,10 @@ cp "$CDDA_TARGET_DATA"     build/
 cp "$CDDA_TARGET_DATA_JS"  build/
 cp "$CDDA_TARGET_JS"        build/
 cp "$CDDA_TARGET_WASM"      build/
+if [ -s "$CDDA_TARGET_JS_JSPI" ] && [ -s "$CDDA_TARGET_WASM_JSPI" ]; then
+    cp "$CDDA_TARGET_JS_JSPI"   build/
+    cp "$CDDA_TARGET_WASM_JSPI" build/
+fi
 cp data/font/Terminus.ttf   build/
 cp data/cataicon.ico        build/favicon.ico
 
@@ -128,6 +137,15 @@ do
     fi
     printf '[BUNDLE]   OK %-34s %8s\n' "$f" "$( du -h "$f" | cut -f1 )"
 done
+if [ -s "build/$CDDA_TARGET_JS_JSPI" ]; then
+    for f in "build/$CDDA_TARGET_JS_JSPI" "build/$CDDA_TARGET_WASM_JSPI"; do
+        if [ ! -s "$f" ]; then
+            echo "ERROR: 成果物が欠けています: $f" >&2
+            exit 1
+        fi
+        printf '[BUNDLE]   OK %-34s %8s\n' "$f" "$( du -h "$f" | cut -f1 )"
+    done
+fi
 
 # 【4GB RAM 機で動くかの目安】
 # ブラウザは .data を丸ごと展開して仮想ファイルシステムに

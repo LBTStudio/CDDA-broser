@@ -134,10 +134,12 @@ CDDA_TARGET_JS="cataclysm-tiles.js"
 CDDA_TARGET_WASM="cataclysm-tiles.wasm"
 CDDA_TARGET_DATA="cataclysm-tiles.data"
 CDDA_TARGET_DATA_JS="cataclysm-tiles.data.js"
+CDDA_TARGET_JS_JSPI="cataclysm-tiles-jspi.js"
+CDDA_TARGET_WASM_JSPI="cataclysm-tiles-jspi.wasm"
 
 # オブジェクトの出力先。Makefile の ODIR = $(BUILD_PREFIX)obj、
 # TILES=1 のとき ODIRTILES = obj/tiles となる。
 # シャードのアーティファクトをここに戻す必要があるので定義しておく。
 CDDA_OBJ_DIR="obj/tiles"
 
-export CDDA_MAKE_JOBS CDDA_TARGET_JS CDDA_TARGET_WASM CDDA_TARGET_DATA CDDA_TARGET_DATA_JS CDDA_OBJ_DIR
+export CDDA_MAKE_JOBS CDDA_TARGET_JS CDDA_TARGET_WASM CDDA_TARGET_DATA CDDA_TARGET_DATA_JS CDDA_TARGET_JS_JSPI CDDA_TARGET_WASM_JSPI CDDA_OBJ_DIR

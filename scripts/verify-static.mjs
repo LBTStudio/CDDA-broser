@@ -947,9 +947,10 @@ function checkAssetNameSSOT() {
 
   const baseDecl = cacheJs.match(/const ASSET_BASE\s*=\s*"([^"]+)"/);
   const wasmDecl = /const ASSET_WASM\s*=\s*ASSET_BASE\s*\+\s*"\.wasm"/.test(cacheJs);
+  const wasmJspiDecl = /const ASSET_WASM_JSPI\s*=\s*ASSET_BASE\s*\+\s*"-jspi\.wasm"/.test(cacheJs);
   const dataDecl = /const ASSET_DATA\s*=\s*ASSET_BASE\s*\+\s*"\.data"/.test(cacheJs);
-  if (!baseDecl || !wasmDecl || !dataDecl) {
-    errors.push('asset base name: shell/asset-cache.js must declare ASSET_BASE and derive ASSET_WASM/ASSET_DATA from it');
+  if (!baseDecl || !wasmDecl || !wasmJspiDecl || !dataDecl) {
+    errors.push('asset base name: shell/asset-cache.js must declare ASSET_BASE and derive ASSET_WASM/ASSET_WASM_JSPI/ASSET_DATA from it');
     return;
   }
   const base = baseDecl[1];
@@ -985,6 +986,8 @@ function checkAssetNameSSOT() {
     CDDA_TARGET_WASM: base + '.wasm',
     CDDA_TARGET_DATA: base + '.data',
     CDDA_TARGET_DATA_JS: base + '.data.js',
+    CDDA_TARGET_JS_JSPI: base + '-jspi.js',
+    CDDA_TARGET_WASM_JSPI: base + '-jspi.wasm',
   };
   for (const name of Object.keys(expected)) {
     const m = mk.match(new RegExp(name + '="([^"]+)"'));
@@ -1146,7 +1149,7 @@ function checkShellInterfaces() {
       defined: [],
       public: [],
       window: ['CDDA_ASSETS'],
-      registry: ['ASSET_BASE', 'ASSET_CACHE_V1', 'ASSET_DATA', 'ASSET_DATA_JS', 'ASSET_WASM', 'BOOT_ASSET_URLS', 'activeAssetCacheName', 'assetCacheBatchActive', 'assetCacheFallbackUsed', 'assetTags', 'cachedAssetResponse', 'commitAssetCacheBatch', 'ensureUtilityLibrary', 'instantiateCachedWasm', 'pendingAssetCacheWrites', 'precacheUtilityScripts', 'readCompleteCachedBundle'],
+      registry: ['ACTIVE_GLUE_JS', 'ACTIVE_WASM', 'ASSET_BASE', 'ASSET_CACHE_V1', 'ASSET_DATA', 'ASSET_DATA_JS', 'ASSET_GLUE_JS', 'ASSET_GLUE_JS_JSPI', 'ASSET_WASM', 'ASSET_WASM_JSPI', 'BOOT_ASSET_URLS', 'USE_JSPI_BACKEND', 'activeAssetCacheName', 'assetCacheBatchActive', 'assetCacheFallbackUsed', 'assetTags', 'cachedAssetResponse', 'commitAssetCacheBatch', 'ensureUtilityLibrary', 'instantiateCachedWasm', 'pendingAssetCacheWrites', 'precacheUtilityScripts', 'readCompleteCachedBundle'],
     },
     'ime-bridge.js': {
       // Encapsulated in a bare IIFE since round 50: no lexical exports at all;

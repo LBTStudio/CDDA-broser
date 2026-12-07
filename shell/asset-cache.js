@@ -29,11 +29,25 @@ window.CDDA_ASSETS = (() => {
   const ASSET_BUNDLE_COMPLETE = "__cdda_bundle_complete_v3__";
   const ASSET_BASE = "cataclysm-tiles";
   const ASSET_WASM = ASSET_BASE + ".wasm";
+  const ASSET_WASM_JSPI = ASSET_BASE + "-jspi.wasm";
   const ASSET_DATA = ASSET_BASE + ".data";
   const ASSET_DATA_JS = ASSET_DATA + ".js";
+  const ASSET_GLUE_JS = ASSET_BASE + ".js";
+  const ASSET_GLUE_JS_JSPI = ASSET_BASE + "-jspi.js";
+  /* Dual-backend selection: the staged site carries both the Asyncify and
+     the JSPI glue/wasm pair (shared data package). JSPI suspends via native
+     wasm stack switching, which measured roughly half the renderer CPU of
+     Asyncify unwinding on worldgen/load; browsers without
+     WebAssembly.promising keep the Asyncify pair. Selection is per-browser
+     capability, so a cached bundle only ever contains one backend's set. */
+  const USE_JSPI_BACKEND =
+    typeof WebAssembly !== "undefined" &&
+    typeof WebAssembly.promising === "function";
+  const ACTIVE_WASM = USE_JSPI_BACKEND ? ASSET_WASM_JSPI : ASSET_WASM;
+  const ACTIVE_GLUE_JS = USE_JSPI_BACKEND ? ASSET_GLUE_JS_JSPI : ASSET_GLUE_JS;
   const BOOT_ASSET_URLS = [
-    ASSET_DATA, ASSET_WASM,
-    ASSET_DATA_JS, ASSET_BASE + ".js",
+    ASSET_DATA, ACTIVE_WASM,
+    ASSET_DATA_JS, ACTIVE_GLUE_JS,
   ];
   const assetProgress = {};
   function showLoadProgress(label, loaded, total) {
@@ -332,7 +346,7 @@ window.CDDA_ASSETS = (() => {
       } catch (e) {
         // Streaming may have consumed the body. Reacquire ONLY on failure,
         // and only if it is still the exact wasm release selected at boot.
-        const retry = await cachedAssetResponse(ASSET_WASM, "本体");
+        const retry = await cachedAssetResponse(ACTIVE_WASM, "本体");
         const retryTag = retry.headers.get("x-cdda-etag") || "";
         if (!expectedTag || retryTag !== expectedTag) {
           throw new Error("Refusing to mix WebAssembly from a different or unidentified asset release");
@@ -432,12 +446,18 @@ window.CDDA_ASSETS = (() => {
     }));
   }
   return {
+    ACTIVE_GLUE_JS,
+    ACTIVE_WASM,
     ASSET_BASE,
     ASSET_CACHE_V1,
     ASSET_DATA,
     ASSET_DATA_JS,
+    ASSET_GLUE_JS,
+    ASSET_GLUE_JS_JSPI,
     ASSET_WASM,
+    ASSET_WASM_JSPI,
     BOOT_ASSET_URLS,
+    USE_JSPI_BACKEND,
     assetTags,
     cachedAssetResponse,
     commitAssetCacheBatch,
