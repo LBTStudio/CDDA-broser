@@ -2,8 +2,8 @@
 # Drop SDL GL renderer's per-bind glCheckFramebufferStatusEXT validation
 # from the Emscripten-built SDL2 port source.
 #
-# Why: SDL_render_gl.c GL_SetRenderTarget() calls
-# glCheckFramebufferStatusEXT() on every bind. CDDA rebinds its single
+# Why: SDL's GL/GLES2 renderers call glCheckFramebufferStatus on every
+# SetRenderTarget bind (Emscripten selects the opengles2 driver). CDDA rebinds its single
 # display-buffer FBO at least once per refresh_display(), and in the
 # browser ANGLE's completeness validation costs ~2 samples (8ms+) per
 # turn in CDP profiles (~14% of busy samples during turn progression).
@@ -22,7 +22,7 @@ source "$EMSDK/emsdk_env.sh"
 CACHE_DIR="${EMCC_CACHE:-$EMSDK/upstream/emscripten/cache}"
 
 find_sdl_gl() {
-    find "$CACHE_DIR" -name 'SDL_render_gl.c' -print 2>/dev/null | head -20
+    find "$CACHE_DIR" \( -name 'SDL_render_gl.c' -o -name 'SDL_render_gles2.c' \) -print 2>/dev/null | head -20
 }
 
 mapfile -t gl_files < <(find_sdl_gl)
@@ -42,19 +42,27 @@ import pathlib
 import re
 import sys
 
+# Emscripten selects SDL's opengles2 renderer (WebGL2), not the desktop
+# opengl one; both drivers validate FBO completeness on every
+# SetRenderTarget bind. Patch both call sites.
+patterns = [
+    (r"data->glCheckFramebufferStatusEXT\(GL_FRAMEBUFFER_EXT\)",
+     "GL_FRAMEBUFFER_COMPLETE_EXT"),
+    (r"data->glCheckFramebufferStatus\(GL_FRAMEBUFFER\)",
+     "GL_FRAMEBUFFER_COMPLETE"),
+]
 for raw in sys.argv[1:]:
     path = pathlib.Path(raw)
     text = path.read_text(encoding="utf-8", errors="surrogateescape")
-    new, count = re.subn(
-        r"data->glCheckFramebufferStatusEXT\(GL_FRAMEBUFFER_EXT\)",
-        "GL_FRAMEBUFFER_COMPLETE_EXT",
-        text,
-    )
-    if count == 0:
-        print(f"ERROR: no glCheckFramebufferStatusEXT call site in {path}", file=sys.stderr)
+    total = 0
+    for pattern, replacement in patterns:
+        text, count = re.subn(pattern, replacement, text)
+        total += count
+    if total == 0:
+        print(f"ERROR: no framebuffer-status call site in {path}", file=sys.stderr)
         sys.exit(1)
-    path.write_text(new, encoding="utf-8", errors="surrogateescape")
-    print(f"[SDL-FBO] removed {count} framebuffer-status check(s) in {path}")
+    path.write_text(text, encoding="utf-8", errors="surrogateescape")
+    print(f"[SDL-FBO] removed {total} framebuffer-status check(s) in {path}")
 PY
 
 # Force the port to rebuild from the patched source on next emcc use.
