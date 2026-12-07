@@ -85,6 +85,35 @@ Validation: `bench/asset_loader_test.js` PASS (stable), `verify-static` PASS
 (121 checks), negative harness 26/26, CI run 47880432619 all jobs success
 (plan + 8 compile shards + bundle + link).
 
+## Gameplay measurements (added after the first report)
+
+Same instrumented page (long-task observer + IDBFS pending-flag sampler +
+rAF sampler), real CDP keystrokes, screenshots bounding each transition:
+
+- **New-game world generation** (`o` 今すぐ開始！ → in-game): loading
+  screenshots at +15s still in final processing （最終処理中 製作レシピ）,
+  in-game by ~+33s. Long tasks are dense across the whole window
+  (total ~12.0s incl. boot, max single block 1457ms); the loading screen
+  stays animated throughout (Asyncify yields between chunks).
+- **Turn progression** (15× wait `.` in the starting shelter): game clock
+  advanced exactly 15s; frame cadence p50/p95/max = 17/17/33ms over 840
+  sampled frames; **zero** long tasks >50ms in the window and no save sync
+  triggered. Turn latency at shelter is negligible.
+- **Quicksave** (ESC → `e`): IDBFS pending flag true for **~435ms**; one
+  164ms long task in the window; no sync-state failure announced.
+- **Save & Quit** (ESC → `S` → Yes): pending flag true for **~1042ms**;
+  long tasks 830ms + 139ms inside the window (main thread blocked ~1s
+  during save serialization + sync). Returns to the main menu.
+- **Load game** (menu → Load → character → Enter): still loading at
+  +8s/+18s screenshots （マップ生成重み付け / 製作レシピ）, in-game by ~+28s;
+  long tasks total 5721ms across the window, max 1475ms; game clock
+  preserved (8:00:15). JS heap 139MB (in-game) → 145MB (after load).
+- **CPU**: not sampled at OS level (dozens of chrome helper processes plus
+  MCP tool latency make per-flow deltas unreliable here); long-task totals
+  above are the proxy. The shell-side work in these flows is only the
+  debounced IDBFS sync hook; generation/load/save serialization is patched
+  C++ runtime work, so no shell-side change was attempted for them.
+
 ## 手を付けなかったボトルネック
 
 1. **Asset transfer — ~147MB per cold boot (data 81MB + wasm 66MB)**, ~1.4s
