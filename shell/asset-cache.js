@@ -209,7 +209,11 @@ window.CDDA_ASSETS = (() => {
   }
 
   async function commitAssetCacheBatch() {
-    if (pendingAssetCacheWrites.size === 0) {
+    /* Snapshot the staged writes at entry: boot() may start the next boot's
+       staging (or clear the shared map) while this commit is still running
+       in the background, and the map is then no longer ours. */
+    const staged = new Map(pendingAssetCacheWrites);
+    if (staged.size === 0) {
       // Every resource was validated by a 304 against the active snapshot.
       // There is nothing new to write, and no cache mutation is necessary.
       return;
@@ -225,7 +229,7 @@ window.CDDA_ASSETS = (() => {
       staging = await caches.open(stagingName);
       if (!staging) throw new Error("Could not open staging cache");
       for (const url of BOOT_ASSET_URLS) {
-        const item = pendingAssetCacheWrites.get(url);
+        const item = staged.get(url);
         let response = null;
         if (item) {
           response = new Response(item.body, { headers: item.headers });
@@ -268,6 +272,11 @@ window.CDDA_ASSETS = (() => {
     try {
       const names = await caches.keys();
       const keep = new Set([stagingName, previousName]);
+      try {
+        const meta = await caches.open(ASSET_META_CACHE);
+        const pointer = await meta.match(ASSET_ACTIVE_KEY);
+        if (pointer) keep.add(await pointer.text());
+      } catch (e) { /* pointer read is advisory */ }
       for (const name of names) {
         if (name.startsWith(ASSET_BUNDLE_PREFIX) && !keep.has(name)) {
           try { await caches.delete(name); } catch (_) {}

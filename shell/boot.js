@@ -114,7 +114,15 @@ window.CDDA_BOOT = (() => {
           useCachedAssets = false;
         }
       } else {
-        await CDDA_ASSETS.commitAssetCacheBatch();
+        /* Persist the freshly downloaded bundle in the background: the cache
+           write (~0.6-0.9s for ~147MB) is not needed to start this boot, and
+           the runtime path below (data buffer, script execution, wasm
+           compile, package preload, runtime start) takes longer than the
+           write, so overlapping removes it from the critical path. The
+           function snapshots its staged writes itself and only activates the
+           pointer once complete, so a failed write is harmless. */
+        CDDA_ASSETS.commitAssetCacheBatch().catch(error => console.warn("Asset bundle cache update failed in the background:", error));
+
       }
 
       CDDA_ASSETS.assetCacheBatchActive = false;
