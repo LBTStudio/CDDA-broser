@@ -1,0 +1,91 @@
+# Core-flow performance report
+
+Core flow measured: open the page → profile screen → enter profile →
+start game → real game reaches the main menu (menuready), on the CI-built
+bundle served locally, with Cache Storage cleared before every run so both
+sides are identically cold. Each condition ran 3 measured samples, each
+preceded by an unmeasured warm-up flow (to take the OS page-cache warmth
+out of the comparison); medians are quoted.
+
+Instrumentation (in-page, per run): wrapper marks on the shell's own
+`CDDA_ASSETS` functions (cachedAssetResponse / commitAssetCacheBatch /
+instantiateCachedWasm), `Module.setStatus` transitions, `Response.arrayBuffer`
+and `WebAssembly.instantiateStreaming`, a PerformanceObserver on `longtask`,
+a 200ms watcher for the menu transition, plus `performance.memory` and
+60 sampled rAF deltas.
+
+## 元の計測値 (baseline, HEAD before the change)
+
+| metric | value |
+|---|---|
+| click → menu (`menuAt`) | **median 3633ms** (3889 / 3633 / 3603) |
+| asset downloads (4 files, ~147MB) | 1707–2056ms (parallel) |
+| cache write (`commitAssetCacheBatch`) | 409–614ms, **serial** on the critical path (window ~[821,1446]ms) |
+| data buffer `arrayBuffer` | 143–199ms |
+| wasm compile (instantiateStreaming) | ~200–370ms, window [1596,1964] (after the data preload) |
+| long tasks (main-thread blocks >50ms) | total ~1.6s, max ~950ms |
+| JS heap after menu | ~98MB used / ~107MB total |
+| frame cadence at idle menu | p50 16.7ms / p95 28.9ms / max 35ms |
+
+The worst item was not the download: `commitAssetCacheBatch` — a ~147MB
+Cache Storage write of the freshly downloaded bundle — was **awaited**
+before the runtime started, so ~0.4–0.6s of pure disk work sat on the
+critical path while the browser could already be executing scripts and
+compiling the wasm.
+
+## 変更した内容
+
+**Kept — `perf(shell): overlap the asset-bundle cache write with the runtime startup`** (`c75e1bd` + `2ce7673`)
+
+`boot()` starts `commitAssetCacheBatch()` without awaiting it, so the ~0.6–0.9s
+cache write runs concurrently with the rest of the startup (data buffer,
+script execution, wasm compile, package preload, runtime start). Two
+guardrails were needed to make the move safe:
+- the commit snapshots its staged writes at entry (the boot path clears the
+  shared map immediately, and the commit's first read happens after an await,
+  so the release would otherwise never be cached);
+- the cleanup pass keeps whatever bucket the active pointer names right now,
+  so a commit finishing after a newer boot has activated its bucket cannot
+  delete it.
+
+**Reverted — early wasm compile** (`compileWasmModule` before the data
+preload): 2608 → 3197ms median (+589ms); the compile steals CPU from the
+package preload and the runtime start. Reverted.
+
+**Reverted — commit only at the menuready event**: matched slow-server pair
+measured 7325 → 8003ms (no improvement, worse), and it drops the "cache
+after boot" guarantee on a fatal boot. Reverted.
+
+## 新しい計測値 (same protocol, same machine session)
+
+| metric | value |
+|---|---|
+| click → menu (`menuAt`) | **median 2608ms** (2608 / 2429 / 2616) — **−1025ms (−28%)** |
+| asset downloads | 1411–1504ms (unchanged, still the network) |
+| cache write | 841–982ms, window [677,1683] — **off the critical path** (overlaps compile) |
+| wasm compile | 242–306ms, window [913,1304] (overlapped by the write) |
+| long tasks | total 927–1253ms, max ~945ms (game-side init dominates) |
+| JS heap after menu | 95MB used / 97MB total |
+| frame cadence at idle menu | p50 16.6ms / p95 16.9ms / max 17.4ms |
+
+Validation: `bench/asset_loader_test.js` PASS (stable), `verify-static` PASS
+(121 checks), negative harness 26/26, CI run 47880432619 all jobs success
+(plan + 8 compile shards + bundle + link).
+
+## 手を付けなかったボトルネック
+
+1. **Asset transfer — ~147MB per cold boot (data 81MB + wasm 66MB)**, ~1.4s
+   on this local server; for real users on a normal connection this is by far
+   the dominant cost. A compressed release (brotli/gzip + `DecompressionStream`)
+   would cut transfer several-fold; it needs a CI artifact change (new
+   compressed files + shell decompression path), so it is a separate change.
+2. **Game-side init long tasks** (~0.9–1.6s, one block up to ~1.6s): the
+   patched C++ runtime's core-JSON / MO-catalog loading. Purely
+   shell-side work cannot touch it; candidates live in the patches
+   (json-cache already persists parsed data for later boots).
+3. **wasm compile variance (~250–1000ms)**: machine-dependent; overlaps
+   nothing on the current critical path after this change's ordering.
+4. **CPU usage**: not directly sampled (no OS-level counter available from
+   the browser); long-task totals are the proxy used here.
+5. **Repeat-visit path**: a warm Cache Storage boot revalidates by ETag; not
+   re-measured in this round.
