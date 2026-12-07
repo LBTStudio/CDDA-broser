@@ -290,6 +290,14 @@ sed -i 's/-sASYNCIFY_STACK_SIZE=16384/-sASYNCIFY_STACK_SIZE=16777216/' Makefile
 # 4MiB の 1 回確保で余裕をもって解消する。
 sed -i 's/-sSTACK_SIZE=262144/-sSTACK_SIZE=4194304/' Makefile
 
+# 実験: dlmalloc → emmalloc。CDPプロファイルで malloc/free がワールド生成・
+# ターン処理の双方で上位（計~5%）だったため、小割り当てに強いemmallocを
+# 同一プロトコルでA/Bする。断片化リスクがあるため deploy 前に計測で判定する。
+if ! grep -q -- '-sMALLOC=emmalloc' Makefile; then
+    sed -i 's/-sUSE_SDL=2/-sUSE_SDL=2 -sMALLOC=emmalloc/' Makefile
+fi
+grep -q -- '-sMALLOC=emmalloc' Makefile
+
 # ------------------------------------------------------------------
 # シャーディング用の print- ターゲットを追加
 # ------------------------------------------------------------------
