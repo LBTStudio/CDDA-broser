@@ -56,6 +56,19 @@ package preload and the runtime start. Reverted.
 measured 7325 → 8003ms (no improvement, worse), and it drops the "cache
 after boot" guarantee on a fatal boot. Reverted.
 
+**Reverted — compressed transfer (`.gz` siblings + `DecompressionStream`)**:
+gzip measures wasm 66MB → 17MB and data 81MB → 61MB (78MB total vs 147MB).
+Implemented gz-first fetch with raw fallback in `cachedAssetResponse`,
+stage-site generation of the `.gz` siblings, and a fake-fetch adaptation in
+`asset_loader_test` (serves real gzip bytes, exercises decompression).
+Interleaved A/B on this machine (change1 vs change1+gz, alternating,
+3 pairs): gz 2632/1985/3241ms (median **2632**) vs raw 2702/1816/2295ms
+(median **2295**). On loopback the transfer is disk-read-bound, so saving
+69MB of bytes does not pay for the decompression CPU; downloads summed
+~1.6–2.0s either way. Per the keep-only-if-faster rule this was reverted.
+On real networks the byte saving dominates and this change should be
+re-measured there before re-landing.
+
 ## 新しい計測値 (same protocol, same machine session)
 
 | metric | value |
@@ -76,9 +89,9 @@ Validation: `bench/asset_loader_test.js` PASS (stable), `verify-static` PASS
 
 1. **Asset transfer — ~147MB per cold boot (data 81MB + wasm 66MB)**, ~1.4s
    on this local server; for real users on a normal connection this is by far
-   the dominant cost. A compressed release (brotli/gzip + `DecompressionStream`)
-   would cut transfer several-fold; it needs a CI artifact change (new
-   compressed files + shell decompression path), so it is a separate change.
+   the dominant cost. The gzip variant was implemented and measured this
+   round and reverted (see above): it only pays off off-loopback, so it
+   remains the largest remaining item for a network-measured follow-up.
 2. **Game-side init long tasks** (~0.9–1.6s, one block up to ~1.6s): the
    patched C++ runtime's core-JSON / MO-catalog loading. Purely
    shell-side work cannot touch it; candidates live in the patches
