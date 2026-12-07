@@ -94,7 +94,11 @@ Validation: `bench/asset_loader_test.js` PASS (stable), `verify-static` PASS
 (121 checks), negative harness 26/26, CI run 47880432619 all jobs success
 (plan + 8 compile shards + bundle + link). The gzip change (`b7a5eb2` +
 `a26c86b`) additionally passed CI runs 47892933219 and 47897835775
-(asyncify O2, 8 shards, all jobs success).
+(asyncify O2, 8 shards, all jobs success). The dual-backend change
+additionally passed CI run 47912497520 (verify, `deploy_pages=false`)
+and a deploy run from main to Pages (the github-pages environment
+rejects deployments from non-main refs); `asset_loader_test` covers the
+selection logic in both modes (Asyncify default / JSPI stub).
 
 ## Gameplay measurements (added after the first report)
 
@@ -162,11 +166,26 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   66% vs 27% and no `invoke_ii`/`ret`/`maybeStopUnwind` glue in the top
   15; load renderer CPU **11.89s vs 28.03s (−58%)**. Verdict by the
   keep-if-faster rule: **kept as a measured improvement**, but not yet
-  the production default — the workflow pins jspi to
-  `deploy_pages=false` (experimental) because JSPI needs a supporting
-  browser (Chrome/Safari-class engines; no Asyncify fallback exists in
-  a single-backend build). Enemy-turn JSPI throughput was not measured
-  in this round; boot/worldgen/load all move the same direction.
+  the production default until the dual build below landed.
+- **Dual-backend production bundle** (`319a862` + `ed783be`, CI runs
+  47912497520 verify / 47919633839 deploy): the site now ships both pairs
+  (shared data package; Asyncify `cataclysm-tiles.wasm/.js` plus JSPI
+  `cataclysm-tiles-jspi.wasm/.js`, each with `.gz` siblings) and the shell
+  selects per browser capability (`WebAssembly.promising` → JSPI, else
+  Asyncify) as one coherent cached bundle. Identical-protocol local
+  measurement of the dual artifact (JSPI selected automatically): boot
+  menuAt **2754ms**, renderer CPU **3.67s**; worldgen renderer CPU
+  **20.69s** (24 longs/5009ms); load renderer CPU **12.54s** (10 longs);
+  save&quit longs 657ms. Enemy turns (200 turns completed, ~45 natural
+  hostiles approaching with map revealed — not a strict A/B vs the
+  11-crawler Asyncify run): wall 15.4s, renderer CPU **13.43s** (Asyncify
+  run: 14.19s with 11 hostiles), 21 longs/1131ms (max 73ms), frames
+  p50/p95 = 17/33ms. Fallback verified in-browser: with
+  `WebAssembly.promising` removed via CDP injection the shell selects
+  the Asyncify pair and still reaches the main menu. By the
+  keep-if-faster rule on boot/worldgen/load (the long deterministic
+  phases), dual JSPI-first is the shipped default; browsers without
+  JSPI are unchanged from the previous Asyncify-only site.
 
 ## 手を付けなかったボトルネック
 
@@ -191,13 +210,9 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
    (~71ms/turn), 8 long tasks/520ms, frame p95 33ms — measurable but not a
    responsiveness cliff. CDP Profiler shows diffuse wasm work plus
    Asyncify glue and WebGL `checkFramebufferStatus`.
-6. **JSPI in production** (build-backend decision, not yet taken): the
-   JSPI build cuts renderer CPU by 17% (boot) / 55% (worldgen) / 58%
-   (load) and halves the wasm payload on the identical flow (CI run
-   47902640760), but the workflow restricts jspi to
-   `deploy_pages=false` because a JSPI-only bundle requires a JSPI-capable
-   browser. Making it the public default needs a support-matrix decision,
-   ideally a dual-backend asset selection (JSPI where
-   `WebAssembly.promising` exists, Asyncify otherwise) — a separate
-   one-change experiment on the same protocol.
+6. **JSPI in production**: resolved by the dual-backend bundle (above) —
+   JSPI-first where `WebAssembly.promising` exists, Asyncify fallback
+   otherwise, verified end-to-end in both selections. Remaining gaps:
+   enemy-turn throughput is not a strict A/B (different hostile counts),
+   and browsers without JSPI keep the Asyncify CPU profile unchanged.
 7. **Repeat-visit path** remains unmeasured (warm Cache Storage boot).
