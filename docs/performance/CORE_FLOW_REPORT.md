@@ -172,7 +172,7 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   keep-if-faster rule: **kept as a measured improvement**, but not yet
   the production default until the dual build below landed.
 - **Dual-backend production bundle** (`319a862` + `ed783be`, CI runs
-  47912497520 verify / 47919633839 deploy): the site now ships both pairs
+  47912497520 verify / 47923601722 deploy from main): the site now ships both pairs
   (shared data package; Asyncify `cataclysm-tiles.wasm/.js` plus JSPI
   `cataclysm-tiles-jspi.wasm/.js`, each with `.gz` siblings) and the shell
   selects per browser capability (`WebAssembly.promising` → JSPI, else
@@ -190,11 +190,49 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   keep-if-faster rule on boot/worldgen/load (the long deterministic
   phases), dual JSPI-first is the shipped default; browsers without
   JSPI are unchanged from the previous Asyncify-only site.
+- **Repeat-visit (warm Cache Storage) boot**: consecutive warm boots on
+  the dual site (JSPI, populated profile, loopback) measured menuAt
+  4082 / 5062 / 3389ms (median **4082ms**), renderer CPU 4.92/5.58/4.20s.
+  On loopback this is not faster than the cold JSPI boot (2754ms) —
+  distributions overlap and dominated by variance plus Cache Storage
+  readback of ~110MB; the profile FS itself is only 1.4MB/59 files, so
+  IDBFS restore is not the cause. The warm path's value is on real
+  networks, where it avoids the ~71–78MB gzipped transfer entirely
+  (live cold boot measured 34655ms); conditional-GET revalidation
+  (304) and the no-op-when-clean bundle commit were verified in code
+  (`commitAssetCacheBatch` returns early when nothing was staged).
+- **SDL framebuffer-status check removal** (`6198100` + `3b33122`,
+  `ci/remove-sdl-fbo-check.sh` wired into `setup-toolchain`): CDP
+  Profiler attributed the largest JSPI turn-phase entry,
+  `checkFramebufferStatus` (439 samples ≈1.8s per 200 waits), to SDL's
+  GL/GLES2 renderers validating FBO completeness on **every**
+  `SDL_SetRenderTarget` bind (`GL_SetRenderTarget`), which CDDA's
+  `refresh_display()` triggers at least once per frame. The first
+  iteration patched only the desktop `opengl` driver and CFB samples
+  remained (298) — Emscripten actually selects the `opengles2` driver;
+  the corrected patch removes the check in both drivers (constant
+  `GL_FRAMEBUFFER_COMPLETE` substitution, fails loudly if the call
+  site pattern disappears). Identical 200-wait protocol after the fix:
+  CFB self-samples **439 → 0**, renderer CPU **8.913s → 5.310s (−40%)**,
+  wall 13.57s → 9.95s, zero long tasks in both. Boot/worldgen sanity on
+  the patched artifact: menuAt 2216ms, renderer CPU 2.87s / worldgen
+  19.67s (within noise of the dual baseline; no regression). Kept by
+  the rule; deployed in CI run 47941093255 (dual, from main) and
+  live-verified (JSPI selected, menu reached, title rendering normal).
+- **Measurement save protection** (process, learned from lost
+  characters): quicksave at game start writes only world metadata, and
+  a reload/browser reset landing inside the debounced IDBFS sync loses
+  the character. The protocol used since is: Save&Quit (full save) →
+  poll `cdda_persistence_pending == false` → verify real save files in
+  FS → Export Saves zip copied to local disk backup
+  (`save-backups/*.zip`) → only then reload/navigate. Verified by a
+  reload-and-load round trip with the character intact.
 
 ## 手を付けなかったボトルネック
 
-1. **Asset transfer — 78MB gzipped per cold boot (data 61MB + wasm 17MB)**,
-   down from 147MB raw. On loopback this is slightly slower (disk-bound,
+1. **Asset transfer — ~71MB gzipped per cold boot for JSPI browsers
+   (data 61MB + wasm 10MB; 78MB on the Asyncify pair)**, down from 147MB
+   raw (and from 78MB after the JSPI wasm halved). On loopback this is slightly slower (disk-bound,
    decompression not repaid); at 25 Mbps it roughly halves click→menu
    (50216ms → ~28.2s, see above). Still the dominant cold-boot cost on real
    connections; further shrinking (e.g. splitting the data package by
@@ -213,10 +251,14 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
    200 completed turns with 11 adjacent hostiles cost 14.19s renderer CPU
    (~71ms/turn), 8 long tasks/520ms, frame p95 33ms — measurable but not a
    responsiveness cliff. CDP Profiler shows diffuse wasm work plus
-   Asyncify glue and WebGL `checkFramebufferStatus`.
+   Asyncify glue; the WebGL `checkFramebufferStatus` entry is resolved
+   (see the SDL patch bullet above: −40% renderer CPU on the identical
+   200-wait protocol, CFB samples 439 → 0).
 6. **JSPI in production**: resolved by the dual-backend bundle (above) —
    JSPI-first where `WebAssembly.promising` exists, Asyncify fallback
    otherwise, verified end-to-end in both selections. Remaining gaps:
    enemy-turn throughput is not a strict A/B (different hostile counts),
    and browsers without JSPI keep the Asyncify CPU profile unchanged.
-7. **Repeat-visit path** remains unmeasured (warm Cache Storage boot).
+7. **Repeat-visit path**: measured (see above) — median warm menuAt
+   4082ms on loopback with a populated profile; the win is avoiding the
+   transfer on real networks, not loopback wall time.
