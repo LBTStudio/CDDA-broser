@@ -56,7 +56,7 @@ package preload and the runtime start. Reverted.
 measured 7325 → 8003ms (no improvement, worse), and it drops the "cache
 after boot" guarantee on a fatal boot. Reverted.
 
-**Reverted — compressed transfer (`.gz` siblings + `DecompressionStream`)**:
+**Kept — compressed transfer (`.gz` siblings + `DecompressionStream`)** (`b7a5eb2` + `a26c86b`):
 gzip measures wasm 66MB → 17MB and data 81MB → 61MB (78MB total vs 147MB).
 Implemented gz-first fetch with raw fallback in `cachedAssetResponse`,
 stage-site generation of the `.gz` siblings, and a fake-fetch adaptation in
@@ -68,6 +68,15 @@ Interleaved A/B on this machine (change1 vs change1+gz, alternating,
 ~1.6–2.0s either way. Per the keep-only-if-faster rule this was reverted.
 On real networks the byte saving dominates and this change should be
 re-measured there before re-landing.
+
+Superseding measurement (throttled network): the loopback result above
+measures a disk-bound transfer, not the user profile. Re-measured under
+CDP network throttling at 25 Mbps, raw click→menu was **50216ms** vs gz
+**28008ms** / **28407ms** — the 69MB saving dominates decompression CPU
+once the link is the bottleneck. Per the keep-only-if-faster rule applied
+to the target environment (real networks), the change was re-applied
+(`b7a5eb2`, test adaptation `a26c86b`) and kept; the loopback numbers
+above are retained as the reason it was first reverted.
 
 ## 新しい計測値 (same protocol, same machine session)
 
@@ -83,7 +92,9 @@ re-measured there before re-landing.
 
 Validation: `bench/asset_loader_test.js` PASS (stable), `verify-static` PASS
 (121 checks), negative harness 26/26, CI run 47880432619 all jobs success
-(plan + 8 compile shards + bundle + link).
+(plan + 8 compile shards + bundle + link). The gzip change (`b7a5eb2` +
+`a26c86b`) additionally passed CI runs 47892933219 and 47897835775
+(asyncify O2, 8 shards, all jobs success).
 
 ## Gameplay measurements (added after the first report)
 
@@ -99,6 +110,16 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   advanced exactly 15s; frame cadence p50/p95/max = 17/17/33ms over 840
   sampled frames; **zero** long tasks >50ms in the window and no save sync
   triggered. Turn latency at shelter is negligible.
+- **Turn progression amid enemies** (debug-spawned crawlers adjacent to the
+  player, safe mode off, 200× rapid wait `.`): the character died at game
+  time +16s, so only ~16 effective turns were processed before death
+  (remaining presses landed on the death screen). In that window: frame
+  p50/p95/max = 17/33/133ms, **16 long tasks totaling 1153ms (max 139ms)**,
+  no save sync, JS heap 149MB. Contrast with the enemy-free shelter above
+  (zero long tasks, p95 17ms): hostile-adjacent turns are where main-thread
+  blocks appear, and the work is patched C++ monster/grab processing — no
+  shell-side change was attempted for it. Long-run throughput amid enemies
+  remains unmeasured (death truncates the window).
 - **Quicksave** (ESC → `e`): IDBFS pending flag true for **~435ms**; one
   164ms long task in the window; no sync-state failure announced.
 - **Save & Quit** (ESC → `S` → Yes): pending flag true for **~1042ms**;
@@ -116,11 +137,12 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
 
 ## 手を付けなかったボトルネック
 
-1. **Asset transfer — ~147MB per cold boot (data 81MB + wasm 66MB)**, ~1.4s
-   on this local server; for real users on a normal connection this is by far
-   the dominant cost. The gzip variant was implemented and measured this
-   round and reverted (see above): it only pays off off-loopback, so it
-   remains the largest remaining item for a network-measured follow-up.
+1. **Asset transfer — 78MB gzipped per cold boot (data 61MB + wasm 17MB)**,
+   down from 147MB raw. On loopback this is slightly slower (disk-bound,
+   decompression not repaid); at 25 Mbps it roughly halves click→menu
+   (50216ms → ~28.2s, see above). Still the dominant cold-boot cost on real
+   connections; further shrinking (e.g. splitting the data package by
+   locale/mod) was not attempted.
 2. **Game-side init long tasks** (~0.9–1.6s, one block up to ~1.6s): the
    patched C++ runtime's core-JSON / MO-catalog loading. Purely
    shell-side work cannot touch it; candidates live in the patches
@@ -131,3 +153,8 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
    the browser); long-task totals are the proxy used here.
 5. **Repeat-visit path**: a warm Cache Storage boot revalidates by ETag; not
    re-measured in this round.
+6. **Turn processing amid hostiles** (patched C++ monster AI/grab checks):
+   with spawned enemies adjacent, ~16 turns produced 16 long tasks totaling
+   1153ms (max 139ms) vs zero in the enemy-free shelter. No shell-side
+   change can reach this; it would need patch-level profiling of the
+   monster turn code, which was out of scope for this round.
