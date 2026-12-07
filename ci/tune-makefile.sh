@@ -334,9 +334,11 @@ fi
 # 実験: dlmalloc → emmalloc。CDPプロファイルで malloc/free がワールド生成・
 # ターン処理の双方で上位（計~5%）だったため、小割り当てに強いemmallocを
 # 同一プロトコルでA/Bする。断片化リスクがあるため deploy 前に計測で判定する。
+# MALLOC はリンク専用設定（コンパイル時の -Werror で落ちる）ため LDFLAGS へ入れ、
 # バックエンド分岐ブロックの後段に置く（common フラグ文字列の assert を壊さないため）。
 if ! grep -q -- '-sMALLOC=emmalloc' Makefile; then
-    sed -i 's/-sUSE_SDL=2/-sUSE_SDL=2 -sMALLOC=emmalloc/' Makefile
+    sed -i '/LDFLAGS += -sJSPI$/a\  LDFLAGS += -sMALLOC=emmalloc' Makefile
+    sed -i '/LDFLAGS += -sASYNCIFY$/a\  LDFLAGS += -sMALLOC=emmalloc' Makefile
 fi
 grep -q -- '-sMALLOC=emmalloc' Makefile
 
