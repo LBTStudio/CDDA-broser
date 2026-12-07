@@ -61,6 +61,15 @@ rm -rf "$SITE_DIR"
 mkdir -p "$SITE_DIR"
 cp -a "$BUILD_DIR/." "$SITE_DIR/"
 
+# Pre-compress the two large binaries: the shell fetches the .gz sibling
+# first and decompresses in-stream (measured wasm ~26% / data ~75% of raw).
+# The raw files stay staged as the fallback for older browsers and the
+# stock Emscripten loader.
+for f in "$CDDA_TARGET_WASM" "$CDDA_TARGET_DATA"; do
+  gzip -6 -n -c "$SITE_DIR/$f" > "$SITE_DIR/$f.gz"
+  test -s "$SITE_DIR/$f.gz"
+done
+
 for f in index.html "$CDDA_TARGET_JS" "$CDDA_TARGET_WASM" "$CDDA_TARGET_DATA" "$CDDA_TARGET_DATA_JS" Terminus.ttf favicon.ico; do
   test -s "$SITE_DIR/$f"
 done

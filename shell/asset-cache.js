@@ -72,8 +72,22 @@ window.CDDA_ASSETS = (() => {
       cachedTag = cached.headers.get("x-cdda-etag") || "";
       if (cachedTag) condHeaders["If-None-Match"] = cachedTag;
     }
+    /* Prefer the gzip sibling staged next to the raw asset (stage-site.sh
+       generates it): wasm compresses to ~26% and data to ~75%, so a cold
+       visit transfers far fewer bytes. The stored x-cdda-etag is whichever
+       variant answered, so conditional revalidation stays self-consistent;
+       a missing/failing .gz simply falls back to the raw URL below. */
+    const wantGz = typeof DecompressionStream !== "undefined" && /\.(wasm|data)$/.test(url);
     let net = null;
-    try { net = await fetch(url, { headers: condHeaders, cache: "no-cache" }); } catch (e) { net = null; }
+    let gz = false;
+    if (wantGz) {
+      try { net = await fetch(url + ".gz", { headers: condHeaders, cache: "no-cache" }); } catch (e) { net = null; }
+      gz = !!(net && (net.status === 304 || net.ok));
+      if (!gz) net = null;
+    }
+    if (!net) {
+      try { net = await fetch(url, { headers: condHeaders, cache: "no-cache" }); } catch (e) { net = null; }
+    }
     if (cached && net && net.status === 304) {
       assetTags[url] = cachedTag;
       return cached;
@@ -90,29 +104,38 @@ window.CDDA_ASSETS = (() => {
     const etag = net.headers.get("ETag") || "";
     assetTags[url] = etag;
     let body;
-    if (net.body && typeof TransformStream !== "undefined") {
-      let loaded = 0;
-      let lastProgress = 0;
-      // Let the browser build Blob storage from a stream. Do not retain
-      // every downloaded chunk in a JS array alongside the completed Blob.
-      const progress = new TransformStream({
-        transform(chunk, controller) {
-          loaded += chunk.byteLength;
-          const now = performance.now();
-          if (now - lastProgress >= 100) {
-            showLoadProgress(label, loaded, total);
-            lastProgress = now;
-          }
-          controller.enqueue(chunk);
-        },
-        flush() { showLoadProgress(label, loaded, total); },
-      });
-      body = await new Response(net.body.pipeThrough(progress)).blob();
+    if (net.body) {
+      let stream = net.body;
+      if (typeof TransformStream !== "undefined") {
+        let loaded = 0;
+        let lastProgress = 0;
+        // Let the browser build Blob storage from a stream. Do not retain
+        // every downloaded chunk in a JS array alongside the completed Blob.
+        // Progress counts compressed bytes when the .gz variant answered,
+        // so the percentage stays meaningful against its Content-Length.
+        const progress = new TransformStream({
+          transform(chunk, controller) {
+            loaded += chunk.byteLength;
+            const now = performance.now();
+            if (now - lastProgress >= 100) {
+              showLoadProgress(label, loaded, total);
+              lastProgress = now;
+            }
+            controller.enqueue(chunk);
+          },
+          flush() { showLoadProgress(label, loaded, total); },
+        });
+        stream = stream.pipeThrough(progress);
+      }
+      if (gz) stream = stream.pipeThrough(new DecompressionStream("gzip"));
+      body = await new Response(stream).blob();
     } else {
       body = await net.blob();
     }
     const storeHeaders = {
-      "Content-Type": net.headers.get("Content-Type") || "application/octet-stream",
+      "Content-Type": gz
+        ? (url.endsWith(".wasm") ? "application/wasm" : "application/octet-stream")
+        : (net.headers.get("Content-Type") || "application/octet-stream"),
     };
     if (etag) storeHeaders["x-cdda-etag"] = etag;
     // During boot, stage the new response in memory. The active cache
