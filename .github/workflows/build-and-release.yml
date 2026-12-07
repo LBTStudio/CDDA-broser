@@ -74,7 +74,7 @@ on:
           - "dual"
 
 env:
-  CDDA_RUNTIME_BACKEND: ${{ inputs.runtime_backend || 'asyncify' }}
+  CDDA_RUNTIME_BACKEND: ${{ inputs.runtime_backend == 'jspi' && 'jspi' || 'asyncify' }}
   CDDA_EMSDK_VERSION: ${{ inputs.runtime_backend == 'jspi' && '4.0.15' || '3.1.51' }}
   # Single source for the upstream Cataclysm-DDA revision. Bump here only.
   CDDA_UPSTREAM_REPO: CleverRaven/Cataclysm-DDA
@@ -187,7 +187,7 @@ jobs:
             echo "| 項目 | 値 |"
             echo "|---|---|"
             echo "| レベル | ${{ inputs.link_opt }} |"
-            echo "| Runtime | $CDDA_RUNTIME_BACKEND |"
+            echo "| Runtime | ${{ inputs.runtime_backend }} |"
             echo "| Emscripten | $CDDA_EMSDK_VERSION |"
             echo "| 注意 | dual時はJSPI+Asyncify両同梱（同一フロー実測でJSPI優位・本番選択はシェル側で自動） |"
             echo "| 効果 | ${{ inputs.link_opt == 'O1' && '約 53 分（-78%）' || '約 3h14m（-20%）' }} |"
