@@ -111,15 +111,19 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   sampled frames; **zero** long tasks >50ms in the window and no save sync
   triggered. Turn latency at shelter is negligible.
 - **Turn progression amid enemies** (debug-spawned crawlers adjacent to the
-  player, safe mode off, 200× rapid wait `.`): the character died at game
-  time +16s, so only ~16 effective turns were processed before death
-  (remaining presses landed on the death screen). In that window: frame
-  p50/p95/max = 17/33/133ms, **16 long tasks totaling 1153ms (max 139ms)**,
-  no save sync, JS heap 149MB. Contrast with the enemy-free shelter above
-  (zero long tasks, p95 17ms): hostile-adjacent turns are where main-thread
-  blocks appear, and the work is patched C++ monster/grab processing — no
-  shell-side change was attempted for it. Long-run throughput amid enemies
-  remains unmeasured (death truncates the window).
+  player, safe mode ignored, invulnerable via debug quick-settings,
+  200× rapid wait `.`): **completed all 200 turns** (game clock
+  8:00:15 → 8:03:35, character alive at full HP). Wall 16.2s for the
+  window (incl. CDP keystroke latency); frame p50/p95/max = 17/33/84ms;
+  **8 long tasks totaling 520ms (max 97ms)**; JS heap 143MB. Renderer CPU
+  delta over the window: **14.19s** (~71ms CPU per turn with 11 hostiles
+  processing). This supersedes an earlier truncated run where the
+  character died at +16s (16 long tasks/1153ms incl. death processing).
+  CDP Profiler attribution for this window: no single wasm function above
+  ~2% of non-idle samples (diffuse monster-AI work, indices 32189/32190/
+  7023/7062/33668 leading), Asyncify unwind glue (`invoke_ii`) recurring,
+  and `checkFramebufferStatus` (WebGL readback checks in the render loop)
+  the largest single non-wasm entry.
 - **Quicksave** (ESC → `e`): IDBFS pending flag true for **~435ms**; one
   164ms long task in the window; no sync-state failure announced.
 - **Save & Quit** (ESC → `S` → Yes): pending flag true for **~1042ms**;
@@ -129,11 +133,25 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   +8s/+18s screenshots （マップ生成重み付け / 製作レシピ）, in-game by ~+28s;
   long tasks total 5721ms across the window, max 1475ms; game clock
   preserved (8:00:15). JS heap 139MB (in-game) → 145MB (after load).
-- **CPU**: not sampled at OS level (dozens of chrome helper processes plus
-  MCP tool latency make per-flow deltas unreliable here); long-task totals
-  above are the proxy. The shell-side work in these flows is only the
-  debounced IDBFS sync hook; generation/load/save serialization is patched
-  C++ runtime work, so no shell-side change was attempted for them.
+- **CPU (actual process-CPU deltas via CDP `SystemInfo.getProcessInfo`,
+  renderer process)**: OS-level sampling was solved by summing CDP
+  per-process `cpuTime` before/after each phase on the identical flow:
+  cold boot (click→menu 3236ms) renderer **4.61s** (6 long tasks/1672ms,
+  max 1118ms); world generation (~34s active of a 46.4s window) renderer
+  **44.25s**, 36 long tasks/9752ms (max 1484ms), all-process total 46.6s;
+  load (~26s active of a 40.1s window) renderer **28.03s**, 19 long
+  tasks/6057ms (max 1548ms). (Window walls include fixed waits, hence
+  idle samples in the profiles: worldgen idle 2953/10885, load idle
+  3323/9337, enemy turns idle 509/3749.)
+- **C++ attribution (CDP Profiler, 4ms sampling)**: world generation and
+  load share the same leading wasm indices (35437, 33667, 33668, 35251…)
+  and no function exceeds ~2% — the cost is diffuse mapgen/recipe/JSON
+  finalization across the patched runtime, not one hot spot. The shipped
+  wasm has no name section (`wasm-function[N]` only), so index→symbol
+  attribution is unavailable from the bundle. Asyncify glue
+  (`ret.<computed>`/`invoke_ii`/`maybeStopUnwind`) recurs at ~3–5% in
+  every phase; a JSPI-backend build was therefore run as the next
+  one-change experiment (see bottleneck list).
 
 ## 手を付けなかったボトルネック
 
@@ -149,12 +167,17 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
    (json-cache already persists parsed data for later boots).
 3. **wasm compile variance (~250–1000ms)**: machine-dependent; overlaps
    nothing on the current critical path after this change's ordering.
-4. **CPU usage**: not directly sampled (no OS-level counter available from
-   the browser); long-task totals are the proxy used here.
+4. **CPU usage**: now directly sampled per phase via CDP process
+   `cpuTime` (see Gameplay measurements). Renderer CPU dominates every
+   phase (boot 4.61s / worldgen 44.25s / load 28.03s / 200 enemy turns
+   14.19s); browser+GPU add ~10–20% on top.
 5. **Repeat-visit path**: a warm Cache Storage boot revalidates by ETag; not
    re-measured in this round.
 6. **Turn processing amid hostiles** (patched C++ monster AI/grab checks):
-   with spawned enemies adjacent, ~16 turns produced 16 long tasks totaling
-   1153ms (max 139ms) vs zero in the enemy-free shelter. No shell-side
-   change can reach this; it would need patch-level profiling of the
-   monster turn code, which was out of scope for this round.
+   200 completed turns with 11 adjacent hostiles cost 14.19s renderer CPU
+   (~71ms/turn), 8 long tasks/520ms, frame p95 33ms — measurable but not a
+   responsiveness cliff. CDP Profiler shows diffuse wasm work plus
+   Asyncify glue and WebGL `checkFramebufferStatus`; the JSPI backend
+   experiment (CI run 47902640760) tests whether removing Asyncify
+   unwinding measurably cuts these CPU deltas on the identical flow.
+   Result recorded below when the run completes.
