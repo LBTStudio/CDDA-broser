@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { gzipSync } = require('node:zlib');
 // The bundle cache lives in shell/asset-cache.js and boot() in shell/boot.js since
 // the round-43 merge re-split. The test evaluates both regions together in load
 // order, anchored on markers so a missing region fails loudly instead of slicing
@@ -301,7 +302,7 @@ function environment(options = {}) {
   const context = vm.createContext({
     console: { warn: (...args) => warnings.push(args), error: (...args) => errors.push(args.map(String).join(' ')) },
 
-    performance, Response, TransformStream: options.noTransform ? undefined : TransformStream,
+    performance, Response, TransformStream: options.noTransform ? undefined : TransformStream, DecompressionStream,
     WebAssembly: {
       instantiateStreaming: options.noStreaming ? undefined : async (response, imports) => {
         ++streamCalls;
@@ -323,10 +324,15 @@ function environment(options = {}) {
       async delete(name) { return cacheBuckets.delete(name); },
     },
     async fetch(url, init = {}) {
+      // The shell prefers the .gz sibling for wasm/data (perf round 2); serve
+      // it compressed so the decompression path is exercised for real.
+      const gz = url.endsWith('.gz');
+      const baseUrl = gz ? url.slice(0, -3) : url;
       requests.push({ url, init });
-      if (offline || (options.failUrls || []).includes(url)) throw new Error('offline/network failure');
-      if (failFirstUrls.has(url)) {
-        failFirstUrls.delete(url);
+      if (offline || (options.failUrls || []).includes(baseUrl)) throw new Error('offline/network failure');
+      const failKey = failFirstUrls.has(url) ? url : (failFirstUrls.has(baseUrl) ? baseUrl : null);
+      if (failKey) {
+        failFirstUrls.delete(failKey);
         throw new Error('injected one-time network failure');
       }
       if (options.httpError) return new Response('missing', { status: 404 });
@@ -334,9 +340,10 @@ function environment(options = {}) {
       if (init.headers && init.headers['If-None-Match'] === etag) {
         return new Response(null, { status: 304 });
       }
-      const isWasm = url.endsWith('.wasm');
-      const bytes = options.invalidWasm && isWasm ? dataBytes :
+      const isWasm = baseUrl.endsWith('.wasm');
+      const rawBytes = options.invalidWasm && isWasm ? dataBytes :
         isWasm ? (options.wasmBytes || wasmBytes) : (options.dataBytes || dataBytes);
+      const bytes = gz ? gzipSync(rawBytes) : rawBytes;
       let offset = 0;
       const body = new ReadableStream({
         pull(controller) {
@@ -347,8 +354,9 @@ function environment(options = {}) {
       });
       return new Response(body, { headers: {
         ETag: etag, 'Content-Length': String(bytes.length),
-        'Content-Type': isWasm && !options.badMime ? 'application/wasm' :
-          url.endsWith('.js') ? 'application/javascript' : 'application/octet-stream',
+        'Content-Type': gz ? 'application/gzip' :
+          isWasm && !options.badMime ? 'application/wasm' :
+          baseUrl.endsWith('.js') ? 'application/javascript' : 'application/octet-stream',
       } });
     },
     loadingMessage,
@@ -460,7 +468,9 @@ async function awaitBundleCommit(env) {
       } else {
         assert.equal(env.requests.length, 4); // data, wasm, and both generated scripts
       }
-      if (options.badMime || options.noStreaming) assert.equal(env.counts().streamCalls, 0);
+      // badMime no longer suppresses streaming: the .gz path serves gzip bytes and
+      // the shell stamps the decompressed response application/wasm itself.
+      if (options.noStreaming) assert.equal(env.counts().streamCalls, 0);
       console.log('PASS boot / release hooks / fallback', JSON.stringify(options));
     }
     const completeBundle = environment();
@@ -496,7 +506,7 @@ async function awaitBundleCommit(env) {
     const releaseDrift = environment({
       cacheBuckets: cachedBuckets,
       etag: 'v2',
-      failFirstUrls: ['cataclysm-tiles.wasm'],
+      failFirstUrls: ['cataclysm-tiles.wasm', 'cataclysm-tiles.wasm.gz'],
       streamFailure: true,
     });
     await completeBoot(releaseDrift);
