@@ -16,6 +16,10 @@ runs:
       with:
         version: ${{ inputs.emsdk-version }}
 
+    - name: Remove SDL framebuffer status check
+      shell: bash
+      run: bash ./ci/remove-sdl-fbo-check.sh
+
     - name: Prime JSPI SDL dependency variants
       if: ${{ inputs.runtime-backend == 'jspi' }}
       shell: bash
