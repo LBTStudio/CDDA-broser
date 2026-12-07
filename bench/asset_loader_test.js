@@ -402,6 +402,27 @@ async function completeBoot(env) {
     '; console=' + env.errors.join(' | '));
 }
 
+// boot() no longer awaits the cache write (perf round 1: the commit runs in
+// the background so it overlaps the runtime startup). Wait for the commit to
+// actually land before asserting on cache state, so the check is event-driven
+// rather than racing the background task.
+async function awaitBundleCommit(env) {
+  // Environments where the commit cannot land by design (storage blocked, or
+  // an injected write failure) keep their own expectations below; only wait
+  // when a successful commit is the intended outcome.
+  if (env.options.noCache || env.options.quota || env.options.failPutAt) return;
+  for (let n = 0; n < 200; ++n) {
+    const names = [...env.cacheBuckets.keys()];
+    const landed = names.some(name => {
+      const bucket = env.cacheBuckets.get(name);
+      return !!bucket && bucket.has('__cdda_bundle_complete_v3__');
+    });
+    if (landed) return;
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  throw new Error('background bundle commit never landed for ' + JSON.stringify(env.options));
+}
+
 (async () => {
   await testPersistentScriptLoader();
   // Fail if production reintroduces Response.clone/tee for caching or wasm.
@@ -410,6 +431,7 @@ async function completeBoot(env) {
   try {
     const cold = environment();
     await completeBoot(cold);
+    await awaitBundleCommit(cold);
     let response = await cold.api.cachedAssetResponse('cataclysm-tiles.wasm', 'wasm');
     assert.equal(cold.api.assetTags['cataclysm-tiles.wasm'], 'v1');
     assert.deepEqual(new Uint8Array(await response.arrayBuffer()), wasmBytes);
@@ -427,6 +449,7 @@ async function completeBoot(env) {
                            { badMime: true }, { noStreaming: true }, { streamFailure: true }]) {
       const env = environment(options);
       await completeBoot(env);
+      await awaitBundleCommit(env);
       assert.equal(env.counts().receives, 1);
       assert.equal(env.counts().fatal, 0);
       assert.equal(env.module.instantiateWasm, undefined);
