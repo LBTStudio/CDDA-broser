@@ -96,8 +96,12 @@ Validation: `bench/asset_loader_test.js` PASS (stable), `verify-static` PASS
 `a26c86b`) additionally passed CI runs 47892933219 and 47897835775
 (asyncify O2, 8 shards, all jobs success). The dual-backend change
 additionally passed CI run 47912497520 (verify, `deploy_pages=false`)
-and a deploy run from main to Pages (the github-pages environment
-rejects deployments from non-main refs); `asset_loader_test` covers the
+and deploy run 47923601722 from main to Pages (the github-pages
+environment rejects deployments from non-main refs; a perf-branch
+deploy attempt failed at job creation for that reason). Live-site
+verification after deploy: the production page selects the JSPI pair in
+a JSPI-capable browser and reaches the main menu (cold click→menu
+34655ms over the real network). `asset_loader_test` covers the
 selection logic in both modes (Asyncify default / JSPI stub).
 
 ## Gameplay measurements (added after the first report)
