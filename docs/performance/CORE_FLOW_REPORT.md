@@ -152,6 +152,21 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   (`ret.<computed>`/`invoke_ii`/`maybeStopUnwind`) recurs at ~3–5% in
   every phase; a JSPI-backend build was therefore run as the next
   one-change experiment (see bottleneck list).
+- **JSPI backend experiment** (only change vs the measurements above:
+  `runtime_backend=jspi` build, CI run 47902640760, same shell/patches;
+  wasm 68.7MB → 33.8MB raw, gz 17.6MB → 10.2MB): identical protocol,
+  renderer-CPU deltas — boot click→menu 2967ms (Asyncify 3236ms),
+  renderer CPU **3.83s vs 4.61s (−17%)**, longs 1369ms vs 1672ms;
+  world generation renderer CPU **19.87s vs 44.25s (−55%)**, longs
+  4694ms (max 582ms) vs 9752ms (max 1484ms), profiler idle share
+  66% vs 27% and no `invoke_ii`/`ret`/`maybeStopUnwind` glue in the top
+  15; load renderer CPU **11.89s vs 28.03s (−58%)**. Verdict by the
+  keep-if-faster rule: **kept as a measured improvement**, but not yet
+  the production default — the workflow pins jspi to
+  `deploy_pages=false` (experimental) because JSPI needs a supporting
+  browser (Chrome/Safari-class engines; no Asyncify fallback exists in
+  a single-backend build). Enemy-turn JSPI throughput was not measured
+  in this round; boot/worldgen/load all move the same direction.
 
 ## 手を付けなかったボトルネック
 
@@ -171,13 +186,18 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
    `cpuTime` (see Gameplay measurements). Renderer CPU dominates every
    phase (boot 4.61s / worldgen 44.25s / load 28.03s / 200 enemy turns
    14.19s); browser+GPU add ~10–20% on top.
-5. **Repeat-visit path**: a warm Cache Storage boot revalidates by ETag; not
-   re-measured in this round.
-6. **Turn processing amid hostiles** (patched C++ monster AI/grab checks):
+5. **Turn processing amid hostiles** (patched C++ monster AI/grab checks):
    200 completed turns with 11 adjacent hostiles cost 14.19s renderer CPU
    (~71ms/turn), 8 long tasks/520ms, frame p95 33ms — measurable but not a
    responsiveness cliff. CDP Profiler shows diffuse wasm work plus
-   Asyncify glue and WebGL `checkFramebufferStatus`; the JSPI backend
-   experiment (CI run 47902640760) tests whether removing Asyncify
-   unwinding measurably cuts these CPU deltas on the identical flow.
-   Result recorded below when the run completes.
+   Asyncify glue and WebGL `checkFramebufferStatus`.
+6. **JSPI in production** (build-backend decision, not yet taken): the
+   JSPI build cuts renderer CPU by 17% (boot) / 55% (worldgen) / 58%
+   (load) and halves the wasm payload on the identical flow (CI run
+   47902640760), but the workflow restricts jspi to
+   `deploy_pages=false` because a JSPI-only bundle requires a JSPI-capable
+   browser. Making it the public default needs a support-matrix decision,
+   ideally a dual-backend asset selection (JSPI where
+   `WebAssembly.promising` exists, Asyncify otherwise) — a separate
+   one-change experiment on the same protocol.
+7. **Repeat-visit path** remains unmeasured (warm Cache Storage boot).
