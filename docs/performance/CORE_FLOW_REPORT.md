@@ -507,6 +507,13 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   save's options, so the z-cone multiplier of the visibility passes is
   not evidenced; the source of the ~3.7 passes per turn still needs a
   probe that logs each pass (zlev + caller).
+- **Deployed**: `turn-slice-yield` (with the whole measured perf stack at
+  branch HEAD `b2173ae`) was fast-forwarded to `main` and deployed to
+  Pages in workflow run 48178320687 (main `fc03dcd` → `b2173ae`). Live
+  verification after deploy: https://lbtstudio.github.io/CDDA-broser/
+  boots with `WebAssembly.promising` available (JSPI pair selected),
+  the shell reaches the game and the canvas becomes active at
+  1280x720 (cold network boot; assets downloaded in the same session).
 
 ## 手を付けなかったボトルネック
 
