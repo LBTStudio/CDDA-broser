@@ -53,7 +53,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/cata_web_yield.h` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime` |
 | `src/character.cpp` | `runtime-efficiency` → `visible-creature-position-cache` |
 | `src/creature_tracker.cpp` | `snapshot-sharing` → `large-entity-churn` |
-| `src/do_turn.cpp` | `activity-and-ime` → `activity-perf` → `runtime-efficiency` → `browser-runtime` → `turn-slice-yield` |
+| `src/do_turn.cpp` | `activity-and-ime` → `activity-perf` → `runtime-efficiency` → `browser-runtime` |
 | `src/game.cpp` | `world-yield` → `activity-and-ime` → `runtime-efficiency` → `snapshot-sharing` |
 | `src/init.cpp` | `init-yield` → `activity-and-ime` |
 | `src/input_context.cpp` | `world-yield` → `activity-and-ime` |
