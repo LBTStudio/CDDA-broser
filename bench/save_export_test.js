@@ -66,10 +66,17 @@ class FakeZip {
   }
 }
 const button = {};
+const importButton = {};
+let importChange = null;
 let savedAs = null;
 const notices = [];
 const context = {
-  document: { getElementById(id) { assert.equal(id, 'export-saves'); return button; } },
+  document: { getElementById(id) {
+    if (id === 'export-saves') return button;
+    if (id === 'import-saves') return importButton;
+    if (id === 'saves-zip-input') return { addEventListener(name, cb) { assert.equal(name, 'change'); importChange = cb; } };
+    assert.fail('unexpected element id: ' + id);
+  } },
   window: { CDDA_PROFILE: 'test-player' },
   Module: { FS: fakeFs },
   FS: fakeFs,
@@ -84,6 +91,7 @@ const context = {
 vm.runInNewContext(profileHelpers, context);
 context.CDDA_PROFILES = { profileSaveRoot: context.profileSaveRoot };
 vm.runInNewContext(source, context);
+assert.equal(typeof importChange, 'function', 'import-saves change handler registered');
 
 (async () => {
   await button.onclick();
