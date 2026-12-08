@@ -301,7 +301,15 @@ window.CDDA_ASSETS = (() => {
       console.warn("Asset bundle cache update failed; previous bundle retained:", e);
       return;
     } finally {
-      pendingAssetCacheWrites.clear();
+      /* Delete only the entries this commit snapshot consumed: a later
+         boot may have staged newer writes for the same URLs while this
+         commit was running, and clearing the whole map would silently
+         drop them (cache miss on the next visit). */
+      for (const [stagedUrl, stagedItem] of staged) {
+        if (pendingAssetCacheWrites.get(stagedUrl)?.body === stagedItem.body) {
+          pendingAssetCacheWrites.delete(stagedUrl);
+        }
+      }
     }
 
     // Keep the current and immediately previous immutable buckets. This

@@ -195,7 +195,8 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   keep-if-faster rule on boot/worldgen/load (the long deterministic
   phases), dual JSPI-first is the shipped default; browsers without
   JSPI are unchanged from the previous Asyncify-only site.
-- **Repeat-visit (warm Cache Storage) boot**: consecutive warm boots on
+- **Repeat-visit (warm Cache Storage) boot (superseded — see the
+  correction bullet below)**: consecutive warm boots on
   the dual site (JSPI, populated profile, loopback) measured menuAt
   4082 / 5062 / 3389ms (median **4082ms**), renderer CPU 4.92/5.58/4.20s.
   On loopback this is not faster than the cold JSPI boot (2754ms) —
@@ -252,7 +253,9 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   (clock 8:02:21; input backlog), 122 long tasks/10244ms (max 239ms);
   busy samples 4650 of which unwind glue is **1098 (23.6%)**
   (`wasm-to-js` 294, `ret.<computed>` 207, `maybeStopUnwind` 186,
-  `invoke_*` 411) and the top game function is 4.8% — no patchable
+  `invoke_*` 411; a lower bound, since in-function unwinding overhead
+  is attributed to the game functions themselves) and the top game
+  function is 4.8% — no patchable
   hotspot beyond the glue exceeds 7%. The Asyncify backlog is
   therefore inherent unwinding overhead under the Asyncify codegen,
   not a discrete game hot loop; JSPI-first selection (current
@@ -416,7 +419,8 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
    12.676 / 12.865 (warm) vs pre-patch 18.198 / 22.432 / 13.966 —
    distributions overlap heavily under scenario variance and no gain
    is measurable at n=3, so it was **reverted** like the earlier
-   attempts. Production patches remain the safe-zone rewrite only.
+   attempts. Production patches are the safe-zone rewrite and the
+   phase counting sort.
 - **Changed-ids memoization retest on the deterministic load protocol
   (reverted)** (patch commits `fb68a85` + `77eb7eb`, removed again):
   load-phase attribution on the name-section builds ranks
@@ -424,8 +428,9 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   samples ≈6.0% of busy; load 206 ≈7.4% on the post-safe-zone build;
   malloc/free next at ≈6% combined). The earlier memoization revert
   rested on a single worldgen sample under large scenario variance,
-  so it was retested against the load phase (identical save →
-  identical finalize work), n=3 renderer-CPU deltas on the identical
+  so it was retested against the load phase (fresh save per side →
+  identical finalize work; the save-read portion differs by world),
+  n=3 renderer-CPU deltas on the identical
   protocol: patched 12.359 / 11.425 / 11.036s (median **11.425s**) vs
   production baseline 12.435 / 11.257 / 10.829s (median **11.257s**) —
   no measurable gain (duplicate rate evidently low; key-hash overhead
@@ -449,7 +454,10 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
    otherwise, verified end-to-end in both selections. Enemy-turn
    throughput is now a strict identical-flow A/B (above): JSPI renderer
    CPU −45% and long tasks 7 vs 79 on the same save. Browsers without
-   JSPI keep the Asyncify CPU profile unchanged.
-7. **Repeat-visit path**: measured (see above) — median warm menuAt
-   4082ms on loopback with a populated profile; the win is avoiding the
-   transfer on real networks, not loopback wall time.
+   JSPI keep the Asyncify CPU profile unchanged. If JSPI
+   instantiation itself fails, there is no cross-backend fallback
+   (retries stay on the JSPI pair; see ADVERSARIAL_AUDIT.md).
+7. **Repeat-visit path**: measured (see correction above) — median
+   warm menuAt **814ms** on loopback with a populated profile
+   (ETag-correct server); the win is avoiding the transfer on real
+   networks.
