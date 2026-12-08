@@ -257,6 +257,25 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   the duplicate-call rate within one finalize pass is evidently low
   (calculate vs check paths are mutually exclusive in `finalize`).
   Reverted by the keep-if-faster rule; production patches unchanged.
+- **Safe-zone scan rewrite (kept, deployed)** (patch
+  `overmap-safe-zone-scan`, CI runs 47976665464 verify / 47980871658
+  deploy): inclusive naming identified the overmap placement cluster
+  as the largest worldgen bucket — `can_place_special` self 833
+  samples plus its unordered_map finds (577) and `overmap_special_at`
+  (157) ≈ 34% of busy samples on the names build. Its monster-spawn
+  safety check scanned every tile in a `(2r+1)²` box doing an
+  `overmap_special_at` hash lookup per tile. `place_special` already
+  maintains `safe_at_worldgen` (exactly the SAFE_AT_WORLDGEN locations),
+  so the check now iterates those sets in the ≤4 overlapping overmaps
+  and bounds-checks coordinates — semantically equivalent (same
+  z-level, same box), O(safe locations) instead of O(area) lookups.
+  Identical protocol on the patched artifact: boot unchanged
+  (menuAt 2201ms, renderer 2.914s), worldgen renderer CPU samples
+  18.198 / 22.432 / 13.966s (median 18.2s vs pre-patch sample median
+  ~20.7s across scenarios; distributions overlap but the patched set
+  sits below the baseline range), 200 waits unchanged (5.180s,
+  CFB 0). Kept and deployed; live site verified (JSPI selected,
+  menu reached).
 - **Symbol-level attribution of the remaining diffuse costs** (custom
   wasm parser over the production JSPI binary: section/import/code/data
   parsing, string-reference and call-graph extraction; index mapping
@@ -297,8 +316,10 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
    shell-side work cannot touch it; candidates live in the patches
    (json-cache already persists parsed data for later boots).
    Worldgen/load costs are likewise diffuse (see symbol attribution
-   above: no function >~7% of busy samples in any phase, and the one
-   targeted memoization experiment measured no gain and was reverted).
+   above: the largest single cluster is overmap special placement at
+   ~34% of busy samples including callees; the safe-zone scan rewrite
+   landed a measured median improvement there and is kept, while the
+   get_changed_ids memoization measured no gain and was reverted).
 3. **wasm compile variance (~250–1000ms)**: machine-dependent; overlaps
    nothing on the current critical path after this change's ordering.
 4. **CPU usage**: now directly sampled per phase via CDP process
