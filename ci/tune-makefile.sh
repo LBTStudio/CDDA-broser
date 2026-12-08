@@ -333,10 +333,10 @@ fi
 
 # プロファイリング用ビルドでのみ wasm 名前セクションを残す（CDPプロファイルで
 # 関数indexをシンボル化するため）。本番ビルドでは付けない（サイズ増・情報露出）。
-if [ "${CDDA_PROFILE_NAMES:-}" = "1" ] && ! grep -q -- '-sEMIT_NAME_SECTION=1' Makefile; then
-    sed -i '/LDFLAGS += -sJSPI$/a\  LDFLAGS += -sEMIT_NAME_SECTION=1' Makefile
-    sed -i '/LDFLAGS += -sASYNCIFY$/a\  LDFLAGS += -sEMIT_NAME_SECTION=1' Makefile
-    grep -q -- '-sEMIT_NAME_SECTION=1' Makefile
+if [ "${CDDA_PROFILE_NAMES:-}" = "1" ] && ! grep -q -- ' -g3' Makefile; then
+    sed -i '/LDFLAGS += -sJSPI$/a\  LDFLAGS += -g3' Makefile
+    sed -i '/LDFLAGS += -sASYNCIFY$/a\  LDFLAGS += -g3' Makefile
+    grep -q -- ' -g3' Makefile
 fi
 
 # ------------------------------------------------------------------
