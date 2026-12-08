@@ -480,6 +480,23 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   not beat the slice-only build (the run landed in the zoo scenario's
   slow tail), so it was reverted by the keep-if-faster rule; no
   production patch changed.
+- **VFS-probe timing of the lightmap path** (probe written to
+  `/tmp/lm-probe2.log` and read back through the page's FS; printf was
+  unobservable; probe reverted in `57a4bd1`): idle, `generate_lightmap`
+  runs ~7×/s costing 13–15ms/s (`build_sunlight_cache` 7–9ms/s). During
+  100 rapid waits: `generate_lightmap` 14–20×/s at 29–38ms/s,
+  `build_sunlight_cache` 15–21ms/s, and **`apparent_light_at` 1.3–1.7M
+  calls/s consuming 330–430ms of every second** - at 132×132 = 17424
+  tiles per pass that is ~3.7 full-bubble visibility passes per turn,
+  i.e. the visibility cache is recomputed for the whole bubble several
+  times per turn and is the single largest measured consumer (~35% of
+  CPU during turns, consistent with the ~12% sample share of all
+  samples). Direct next target: narrow `map::update_visibility_cache`
+  (fewer z-level passes and/or an incremental dirty region) - the first
+  cheap cut is a range fast path in `apparent_light_at` that skips
+  `apparent_light_helper` for tiles beyond `unimpaired_range()` with no
+  camera light (guarded on `recoil >= MAX_RECOIL` to preserve the
+  aiming early-return semantics).
 
 ## 手を付けなかったボトルネック
 
