@@ -232,6 +232,31 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   FS → Export Saves zip copied to local disk backup
   (`save-backups/*.zip`) → only then reload/navigate. Verified by a
   reload-and-load round trip with the character intact.
+- **Symbol attribution via name-section profiling build** (CI option
+  `emit_name_section`, default off; `-g3` LDFLAGS since
+  `EMIT_NAME_SECTION` is internal in emsdk 4.x): worldgen self-samples
+  are led by `get_changed_ids_from_update` (205, ≈6% of busy samples;
+  runs a full update_mapgen on a fake map per call), `overmap::
+  can_place_special` (160) plus its unordered_map finds (156),
+  `texSubImage2D` (103), tile-atlas creation with color filtering
+  (6676 `create_textures_from_tile_atlas` 63 + `color_pixel_*`/
+  `BlitRGBtoRGBPixelAlpha` ≈96), `mapgen_function_json_base::
+  setup_common` (51) and phase-sort helpers (≈108 combined). Turn-phase
+  leaders on the production build map to `map::field_at` (33149),
+  cata_tiles draw (6709) and lightmap/character helpers (31365-31373
+  cluster; the earlier TU-ordinal mapping was invalidated by inlining
+  and is superseded by these names).
+- **Memoization experiment (reverted)** (patch commits `3de9424` +
+  `852eaff` + `f503d8e`, removed again): memoize
+  `get_changed_ids_from_update` by (update id, arguments, base terrain)
+  — same-key calls arise across recipes sharing a blueprint. Identical
+  protocol on the patched artifact: boot menuAt 3074ms / renderer
+  3.744s (dlmalloc baseline 2216ms / 2.873s), worldgen renderer
+  **26.136s vs 19.674s** — no improvement (single-sample scenario
+  variance is large: random spawn scenarios change mapgen load), and
+  the duplicate-call rate within one finalize pass is evidently low
+  (calculate vs check paths are mutually exclusive in `finalize`).
+  Reverted by the keep-if-faster rule; production patches unchanged.
 - **Symbol-level attribution of the remaining diffuse costs** (custom
   wasm parser over the production JSPI binary: section/import/code/data
   parsing, string-reference and call-graph extraction; index mapping
@@ -271,6 +296,9 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
    patched C++ runtime's core-JSON / MO-catalog loading. Purely
    shell-side work cannot touch it; candidates live in the patches
    (json-cache already persists parsed data for later boots).
+   Worldgen/load costs are likewise diffuse (see symbol attribution
+   above: no function >~7% of busy samples in any phase, and the one
+   targeted memoization experiment measured no gain and was reverted).
 3. **wasm compile variance (~250–1000ms)**: machine-dependent; overlaps
    nothing on the current critical path after this change's ordering.
 4. **CPU usage**: now directly sampled per phase via CDP process
