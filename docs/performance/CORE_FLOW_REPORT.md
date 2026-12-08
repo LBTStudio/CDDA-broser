@@ -364,6 +364,20 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
    distributions overlap heavily under scenario variance and no gain
    is measurable at n=3, so it was **reverted** like the earlier
    attempts. Production patches remain the safe-zone rewrite only.
+- **Changed-ids memoization retest on the deterministic load protocol
+  (reverted)** (patch commits `fb68a85` + `77eb7eb`, removed again):
+  load-phase attribution on the name-section builds ranks
+  `get_changed_ids_from_update` first in both phases (worldgen 197
+  samples ≈6.0% of busy; load 206 ≈7.4% on the post-safe-zone build;
+  malloc/free next at ≈6% combined). The earlier memoization revert
+  rested on a single worldgen sample under large scenario variance,
+  so it was retested against the load phase (identical save →
+  identical finalize work), n=3 renderer-CPU deltas on the identical
+  protocol: patched 12.359 / 11.425 / 11.036s (median **11.425s**) vs
+  production baseline 12.435 / 11.257 / 10.829s (median **11.257s**) —
+  no measurable gain (duplicate rate evidently low; key-hash overhead
+  ≈ saved work). **Reverted** by the keep-if-faster rule; production
+  patches unchanged (safe-zone rewrite + phase counting sort).
 3. **wasm compile variance (~250–1000ms)**: machine-dependent; overlaps
    nothing on the current critical path after this change's ordering.
 4. **CPU usage**: now directly sampled per phase via CDP process
