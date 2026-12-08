@@ -447,21 +447,29 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   when its inputs are unchanged. The earlier skip patch showed no gain,
   so a probe build is needed first to see which dirty flag forces the
   regeneration every frame.
-- **Probe result (negative, probe removed)**: two probe builds (CI
+- **Probe result (inconclusive, probe removed)**: two probe builds (CI
   48142867097, then 48149509081 adding `fflush(stdout)`) printed
   `[lm-probe] calls=… seen_dirty=… turn=…` once per second from
   `map::generate_lightmap`; the probe string was verified present in
-  the served wasm. With the zoo map displayed and turns processing
-  (~42ms/turn, 2400+ presses over ~160s), **no probe line was ever
-  observed**. So `generate_lightmap` is not called during steady-state
-  turn processing, and the earlier long-task attribution of lightmap
-  samples to `game::draw` must reflect the immediate post-load window
-  (draw/lightmap caches dirty right after load), not steady state. The
-  dirty-flag hypothesis is unconfirmed; the remaining per-turn cost is
-  not draw-path lightmap regeneration. Next instrumentation should
-  count `build_map_cache` calls and their callers in the turn path,
-  not assume a regeneration per frame. The probe was reverted
+  the served wasm. With the zoo map displayed and turns processing, no
+  probe line was observed, but a follow-up call-chain aggregation shows
+  the function does run (below), so the probe output was simply not
+  observable through the Playwright console in this build - the probe
+  is inconclusive, not a negative result, and was reverted
   (`b0d2047`, verify-static PASS 122).
+- **Call-chain phase attribution, steady state (sliced build, 150
+  waits, 2196 samples, name-section profiler)**: the largest single
+  path is `map::update_visibility_cache` → `map::apparent_light_at` →
+  `apparent_light_helper` (~250 samples, ≈12% of samples); the next is
+  `game::draw` → `map::build_map_cache` → `generate_lightmap` →
+  `build_sunlight_cache` (~157 samples, ≈7%, called both from
+  `ui_adaptor::redraw_invalidated()` during `game::handle_action` and
+  from `do_turn()`). Phase totals for the same window: render 37.7%,
+  map_cache 32.6%, monmove 18.3%, player action 10.8%. So the draw path
+  does regenerate the lightmap, and the visibility-cache apparent-light
+  pass is the bigger half - both are in the measured bottleneck, and a
+  future skip must prove the dirty flags are clean between frames
+  before it can win.
 
 ## 手を付けなかったボトルネック
 
