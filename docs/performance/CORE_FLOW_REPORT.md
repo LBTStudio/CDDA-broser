@@ -180,11 +180,16 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   measurement of the dual artifact (JSPI selected automatically): boot
   menuAt **2754ms**, renderer CPU **3.67s**; worldgen renderer CPU
   **20.69s** (24 longs/5009ms); load renderer CPU **12.54s** (10 longs);
-  save&quit longs 657ms. Enemy turns (200 turns completed, ~45 natural
-  hostiles approaching with map revealed — not a strict A/B vs the
-  11-crawler Asyncify run): wall 15.4s, renderer CPU **13.43s** (Asyncify
-  run: 14.19s with 11 hostiles), 21 longs/1131ms (max 73ms), frames
-  p50/p95 = 17/33ms. Fallback verified in-browser: with
+  save&quit longs 657ms. Enemy turns strict A/B (same protected save,
+  same zoo start state 8:00:02, 200 rapid waits, both selections of the
+  dual build): JSPI wall 12.8s, renderer CPU **10.98s**, 7 longs/374ms;
+  Asyncify (`WebAssembly.promising` removed) wall 17.3s, renderer CPU
+  **19.89s**, 79 longs/6201ms, top self-time in Asyncify unwind glue
+  (`wasm-to-js`/`ret`/`maybeStopUnwind`/`invoke_ii`). Asyncify had only
+  processed ~143/200 turns inside the window (input backlog), so the
+  per-turn gap is wider than the raw delta. This supersedes an earlier
+  non-strict comparison (45 hostiles JSPI 13.43s vs 11 crawlers
+  Asyncify 14.19s). Fallback verified in-browser: with
   `WebAssembly.promising` removed via CDP injection the shell selects
   the Asyncify pair and still reaches the main menu. By the
   keep-if-faster rule on boot/worldgen/load (the long deterministic
@@ -281,9 +286,10 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
    200-wait protocol, CFB samples 439 → 0).
 6. **JSPI in production**: resolved by the dual-backend bundle (above) —
    JSPI-first where `WebAssembly.promising` exists, Asyncify fallback
-   otherwise, verified end-to-end in both selections. Remaining gaps:
-   enemy-turn throughput is not a strict A/B (different hostile counts),
-   and browsers without JSPI keep the Asyncify CPU profile unchanged.
+   otherwise, verified end-to-end in both selections. Enemy-turn
+   throughput is now a strict identical-flow A/B (above): JSPI renderer
+   CPU −45% and long tasks 7 vs 79 on the same save. Browsers without
+   JSPI keep the Asyncify CPU profile unchanged.
 7. **Repeat-visit path**: measured (see above) — median warm menuAt
    4082ms on loopback with a populated profile; the win is avoiding the
    transfer on real networks, not loopback wall time.
