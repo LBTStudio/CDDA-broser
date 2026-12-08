@@ -236,6 +236,28 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   19.67s (within noise of the dual baseline; no regression). Kept by
   the rule; deployed in CI run 47941093255 (dual, from main) and
   live-verified (JSPI selected, menu reached, title rendering normal).
+- **Asyncify turn-window attribution (fresh strict A/B, zoo save)**:
+  a new protected zoo save (debug-spawned plain zombies adjacent,
+  debug quick-setup applied, safe mode disabled in options; exported
+  zip retained) was measured on the current dual build with the
+  identical 200×rapid-wait protocol, CDP Profiler on the turn window:
+  JSPI wall 12.36s, renderer CPU **12.275s**, **200/200 turns**
+  processed (clock 8:00:00 → 8:03:20), 2 long tasks/104ms, Asyncify
+  glue 0.8% of busy samples; top game entries wasm-function[31373]
+  7.7% / [31372] 7.3% (the 31365–31373 lightmap/character cluster —
+  inflated by the debug map-reveal in this zoo setup, so not a
+  representative production hotspot). Asyncify forced
+  (`WebAssembly.promising` removed): wall 20.66s, renderer CPU
+  **24.306s**, only **~141/200 turns** processed inside the window
+  (clock 8:02:21; input backlog), 122 long tasks/10244ms (max 239ms);
+  busy samples 4650 of which unwind glue is **1098 (23.6%)**
+  (`wasm-to-js` 294, `ret.<computed>` 207, `maybeStopUnwind` 186,
+  `invoke_*` 411) and the top game function is 4.8% — no patchable
+  hotspot beyond the glue exceeds 7%. The Asyncify backlog is
+  therefore inherent unwinding overhead under the Asyncify codegen,
+  not a discrete game hot loop; JSPI-first selection (current
+  production default) is the mitigation, and the remaining exposure
+  is browsers without `WebAssembly.promising`.
 - **Measurement save protection** (process, learned from lost
   characters): quicksave at game start writes only world metadata, and
   a reload/browser reset landing inside the debounced IDBFS sync loses
