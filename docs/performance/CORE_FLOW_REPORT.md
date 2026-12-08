@@ -227,6 +227,31 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   FS → Export Saves zip copied to local disk backup
   (`save-backups/*.zip`) → only then reload/navigate. Verified by a
   reload-and-load round trip with the character intact.
+- **Symbol-level attribution of the remaining diffuse costs** (custom
+  wasm parser over the production JSPI binary: section/import/code/data
+  parsing, string-reference and call-graph extraction; index mapping
+  cross-checked against exports — malloc=63938 etc. — since the shipped
+  wasm has no name section): worldgen busy samples are led by a
+  mapgen/recipe helper cluster (34521 ≈7% of busy samples, no literals,
+  called from `calculate_all_blueprint_reqs`/`check_blueprint_requirements`
+  in recipe.cpp and calling `map::get_nonant`), `mapgen::setup_common`
+  (34342, src/mapgen.cpp), the JSON parser (54185), `item::volume`
+  (24780, src/item.cpp), `map::route` pathfinding (47546) and tile-atlas
+  texture creation (6676, src/cata_tiles.cpp, plus `texSubImage2D`);
+  malloc/free together ≈5%. Turn-phase leaders are `map::field_at`
+  (33149, src/map.cpp), the cata_tiles draw entry (6709) and
+  lightmap/character helpers (31365/31366 cluster). No single function
+  exceeds ~7% of busy samples in any phase, so no one-function patch
+  promises a measurable (>~3%) worldgen/load improvement; the remaining
+  cost is diffuse mapgen execution, JSON parsing and allocation churn.
+- **Allocator experiment (reverted)** (`86f7b38`→`5d34888`→`c874cbb`,
+  removed again): `MALLOC=emmalloc` via LDFLAGS on the identical
+  protocol — boot menuAt 2303ms / renderer 2.892s (dlmalloc 2216ms /
+  2.873s), worldgen renderer 19.154s (19.674s), 200 waits renderer
+  **5.162s vs 5.310s (−3%, within noise)**, wall 10.05s vs 9.95s.
+  No measurable gain and emmalloc carries long-session fragmentation
+  risk, so the change was **reverted** by the keep-if-faster rule;
+  production remains dlmalloc (the already-deployed build).
 
 ## 手を付けなかったボトルネック
 
