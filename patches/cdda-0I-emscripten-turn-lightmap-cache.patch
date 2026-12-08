@@ -14,7 +14,7 @@ index ccc586e..ecd4361 100644
          // if false, means tile is under the roof ("inside"), true means tile is "outside"
          // "inside" tiles are protected from sun, rain, etc. (see ter_furn_flag::TFLAG_INDOORS flag)
 diff --git a/src/lightmap.cpp b/src/lightmap.cpp
-index 3cd5505..7f89c0a 100644
+index 3cd5505..913b618 100644
 --- a/src/lightmap.cpp
 +++ b/src/lightmap.cpp
 @@ -727,6 +727,40 @@ map::apparent_light_info map::apparent_light_helper( const level_cache &map_cach
@@ -47,7 +47,7 @@ index 3cd5505..7f89c0a 100644
 +    apparent_cache;
 +    static thread_local ApparentLightStamp apparent_stamp{ calendar::start_of_cataclysm,
 +            tripoint_bub_ms{}, -1, -1 };
-+    const ApparentLightStamp stamp{ calendar::turn(), u.pos_bub(), u.recoil, u.unimpaired_range() };
++    const ApparentLightStamp stamp{ calendar::turn, u.pos_bub(), u.recoil, u.unimpaired_range() };
 +    if( !( stamp == apparent_stamp ) ) {
 +        apparent_cache.clear();
 +        apparent_stamp = stamp;
