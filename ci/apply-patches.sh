@@ -57,6 +57,7 @@ target-view-controls
 treatment-highlight
 overmap-safe-zone-scan
 mapgen-phase-counting-sort
+turn-slice-yield
 "
 
 for name in $PATCHES; do
@@ -123,6 +124,7 @@ grep -q "World mod interactions were not covered"  src/init.cpp
 grep -q "CATA_WEB_YIELD"                           src/mapgen.cpp
 grep -q "instead of a hash lookup per tile"        src/overmap.cpp
 grep -q "Counting sort by phase"                   src/mapgen.cpp
+grep -q "yield_if_due"                             src/do_turn.cpp
 grep -q "fsSyncDebounceMs"                         src/main.cpp
 grep -q "mount_idbfs( idbfs_dir.c_str() )"         src/main.cpp
 grep -q "fsPersistenceReady"                       src/main.cpp
