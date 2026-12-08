@@ -470,6 +470,16 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   pass is the bigger half - both are in the measured bottleneck, and a
   future skip must prove the dirty flags are clean between frames
   before it can win.
+- **Apparent-light hoisting experiment (reverted)** (`ed252d8`, removed
+  again in `30f3d65`): hoist the per-tile invariants in
+  `map::apparent_light_at/helper` (unimpaired_range() was recomputed up
+  to 9 times per tile, get_avatar() 3 times). Identical 200-wait
+  protocol on the same zoo save, slice-only vs slice+hoist:
+  wall **9293/9485ms vs 12584ms**, renderer CPU **9.528/9.469s vs
+  13.290s**, long tasks **0/0 vs 8 (432ms, max 56ms)**. The hoist did
+  not beat the slice-only build (the run landed in the zoo scenario's
+  slow tail), so it was reverted by the keep-if-faster rule; no
+  production patch changed.
 
 ## 手を付けなかったボトルネック
 
