@@ -206,6 +206,18 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   (live cold boot measured 34655ms); conditional-GET revalidation
   (304) and the no-op-when-clean bundle commit were verified in code
   (`commitAssetCacheBatch` returns early when nothing was staged).
+- **Repeat-visit correction (local-server artifact)**: the 4082ms warm
+  median above was measured against the local measurement server,
+  which sends no ETag — every asset took the 200 path (full
+  re-download + gzip decompression + bundle recommit per boot).
+  With an ETag-correct server (GitHub Pages behavior), instrumented
+  warm boots (wrapper marks on `CDDA_ASSETS` functions) measure
+  menuAt **814 / 787 / 889ms (median 814ms)**: bundle validation 2ms,
+  conditional GETs 4–6ms each, wasm instantiate 55–70ms, cache commit
+  0ms (all-304), one game-init long task 399–468ms, the remainder
+  being the data-package read into MEMFS. No shell-side warm-path
+  bottleneck remains; the earlier figure describes only the
+  ETag-less local path.
 - **SDL framebuffer-status check removal** (`6198100` + `3b33122`,
   `ci/remove-sdl-fbo-check.sh` wired into `setup-toolchain`): CDP
   Profiler attributed the largest JSPI turn-phase entry,
