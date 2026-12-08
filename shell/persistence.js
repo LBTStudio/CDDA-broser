@@ -54,7 +54,8 @@ window.CDDA_PERSISTENCE = (() => {
 
   // The software SDL backend retains large CPU-side tileset surfaces.
   // WebGL avoids those copies; actual game/AI timing is not changed here.
-  // Apply only after IDBFS restore. Explicit "game" mode leaves options alone.
+  // Apply only after IDBFS restore. The mode is auto-detected at startup
+  // (profile.js): opengles2 when hardware WebGL is available, else software.
   function applyWebRenderer(fs, configDir, mode) {
     if (!["opengles2", "software"].includes(mode)) return false;
     const file = configDir + "/options.json";

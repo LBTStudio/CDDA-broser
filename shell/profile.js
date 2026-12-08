@@ -1,7 +1,8 @@
 // Player profiles: per-player save roots, the stored profile list and the
 // profile picker UI. Encapsulated since Round 53: the whole body runs in
 // an IIFE registered as window.CDDA_PROFILES, returning only PROFILE_DEFAULT,
-// profileHome, profileSaveRoot and the rendererMode element (the measured
+// profileHome, profileSaveRoot and rendererMode ({value}, the auto-detected
+// graphics mode; the measured
 // cross-file surface). Everything else - the picker elements, LS keys,
 // sanitize, profile-list storage, tab lock and startGame - is file-private
 // by construction; startGame has no external caller. Loaded first because
@@ -32,20 +33,11 @@ window.CDDA_PROFILES = (() => {
       }
     }
   }
-  const rendererMode = document.getElementById("renderer-mode");
-  rendererMode.value = "game";
-  let savedRenderer = null;
-  try { savedRenderer = localStorage.getItem("cdda_web_renderer_v1"); } catch (_) {}
-  if (["opengles2", "software", "game"].includes(savedRenderer)) {
-    rendererMode.value = savedRenderer;
-  } else if (prefersWebGL(document)) {
-    // Do not automatically choose a software-emulated WebGL backend: it
-    // can be slower. The explicit startup choice remains available.
-    rendererMode.value = "opengles2";
-  }
-  rendererMode.addEventListener("change", () => {
-    try { localStorage.setItem("cdda_web_renderer_v1", rendererMode.value); } catch (_) {}
-  });
+  // Graphics mode is not user-selectable: always start with the optimal
+  // backend for this device. Hardware WebGL (probe rejects
+  // software-emulated contexts via failIfMajorPerformanceCaveat) gets
+  // opengles2; anything else gets the software renderer.
+  const rendererMode = { value: prefersWebGL(document) ? "opengles2" : "software" };
 
   // Activity speed changes scheduling only; it is not serialized into saves.
   const activitySpeed = document.getElementById("activity-speed");

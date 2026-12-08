@@ -18,15 +18,6 @@
       <div class="sub">Who is playing? / プレイヤー名を入力してください</div>
       <input id="profile-input" maxlength="24" placeholder="player name" autocomplete="off" />
       <button id="profile-start">&#9654; Start / 開始</button>
-      <div style="margin: 14px 0; font-size: 15px; line-height: 1.7;">
-        <label for="renderer-mode">描画方式 / Graphics</label>
-        <select id="renderer-mode" style="max-width: 100%; padding: 6px;">
-          <option value="opengles2">WebGL描画</option>
-          <option value="software">互換描画（ソフトウェア）</option>
-          <option value="game">ゲーム内の設定を使用</option>
-        </select>
-        <div style="font-size: 12px; opacity: 0.8;">WebGLはWasm側のメモリ負荷を軽減します。速度は端末によって異なります。表示が乱れる場合は互換描画を選んでください。進行・難易度は変わりません。</div>
-      </div>
       <div id="profile-list"></div>
       <div id="profile-note">
         Save data is stored separately per player name, in this browser, on this device.<br />

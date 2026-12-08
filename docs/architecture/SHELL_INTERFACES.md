@@ -28,8 +28,9 @@ Load order (also asserted by the guard): `profile.js` → `asset-cache.js` →
 
 Encapsulated since Round 53: the whole body runs inside an IIFE assigned to
 `window.CDDA_PROFILES`, returning only `PROFILE_DEFAULT`, `profileHome`,
-`profileSaveRoot` and the `rendererMode` element (read by persistence.js for
-the post-mount renderer choice). `startGame` is file-private — measured to
+`profileSaveRoot` and `rendererMode` (`{value}`, the auto-detected graphics
+mode read by persistence.js for the post-mount renderer choice; there is
+no user-selectable graphics mode). `startGame` is file-private — measured to
 have no external caller (its former "public" classification came only from a
 boot.js header comment). `window.CDDA_PROFILE` and
 `window.CDDA_ACTIVITY_FAST` remain the window bridge. Internal by

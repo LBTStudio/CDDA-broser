@@ -32,8 +32,8 @@ window.CDDA_ERRORS = (() => {
         "Likely out of memory. Close other tabs/apps, then reload.";
     }
     if (/WebGL|renderer|rendering|display buffer|GL context/i.test(kind + " " + text)) {
-      hint = "描画の初期化または継続に失敗しました。可能ならExport Savesでバックアップし、再読み込み後の開始画面で「互換描画」を選んでください。未保存の変更は再読み込みで失われます。<br />" +
-        "Graphics failed. Export saves if possible, then choose software graphics on the start screen after reloading. Unsaved progress will be lost on reload.";
+      hint = "描画の初期化または継続に失敗しました。可能ならExport Savesでバックアップし、再読み込みしてください。改善しない場合はブラウザのサイトデータを消去してから再読み込みしてください。未保存の変更は再読み込みで失われます。<br />" +
+        "Graphics failed. Export saves if possible, then reload. If that does not help, clear this site's browser data and reload. Unsaved progress will be lost on reload.";
     }
     errorHint.innerHTML = hint;
     errorDetail.textContent = kind + "\n" + text;

@@ -110,22 +110,20 @@ async function testPersistentScriptLoader() {
 const wasmBytes = Uint8Array.from([0, 97, 115, 109, 1, 0, 0, 0]);
 const dataBytes = Uint8Array.from([10, 20, 30, 40]);
 
-// Exercise device defaults and explicit recovery choices using actual shell code.
+// Graphics mode is auto-detected at startup (no user selection): the
+// hardware WebGL probe alone decides opengles2 vs software, using actual
+// shell code. No stored choice is read or written.
 const selectionStart = profileJs.indexOf('function prefersWebGL(');
 const selectionCode = profileJs.slice(selectionStart, profileJs.indexOf('// Activity speed changes scheduling only;', selectionStart));
 assert(selectionStart >= 0);
-for (const [saved, available, expected] of [
-  [null, true, 'opengles2'], [null, false, 'game'], [null, 'throw', 'game'],
-  ['software', true, 'software'], ['game', true, 'game'],
-  ['opengles2', false, 'opengles2'], ['invalid', true, 'opengles2'],
+for (const [available, expected] of [
+  [true, 'opengles2'], [false, 'software'], ['throw', 'software'],
 ]) {
-  let probes = 0, released = 0, onChange;
+  let probes = 0, released = 0;
   const writes = [];
-  const select = { value: '', addEventListener(name, callback) { assert.equal(name, 'change'); onChange = callback; } };
-  vm.runInNewContext(selectionCode, {
-    localStorage: { getItem: () => saved, setItem: (...args) => writes.push(args) },
+  const mode = vm.runInNewContext(selectionCode + '\nrendererMode;', {
+    localStorage: { getItem: () => { throw new Error('must not read a saved choice'); }, setItem: (...args) => writes.push(args) },
     document: {
-      getElementById: () => select,
       createElement(name) {
         assert.equal(name, 'canvas'); ++probes;
         return { getContext(type, attributes) {
@@ -136,14 +134,12 @@ for (const [saved, available, expected] of [
       },
     },
   });
-  assert.equal(select.value, expected);
-  const explicit = ['software', 'game', 'opengles2'].includes(saved);
-  assert.equal(probes, explicit ? 0 : 1);
-  assert.equal(released, !explicit && available === true ? 1 : 0);
-  select.value = 'software'; onChange();
-  assert.deepEqual(writes, [['cdda_web_renderer_v1', 'software']]);
+  assert.equal(mode.value, expected);
+  assert.equal(probes, 1);
+  assert.equal(released, available === true ? 1 : 0);
+  assert.deepEqual(writes, []);
 }
-console.log('PASS graphics default: accelerated context only, probe released, explicit choices preserved');
+console.log('PASS graphics auto-detection: hardware WebGL -> opengles2, otherwise software, no stored choice');
 
 // Run the actual live preference controls, including unavailable storage.
 const activityStart = profileJs.indexOf('// Activity speed changes scheduling only;');
