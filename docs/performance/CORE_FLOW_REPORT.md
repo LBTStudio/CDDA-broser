@@ -399,6 +399,20 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   inconclusive (the time widget rows could not be identified with
   certainty) and is not used as evidence. Kept on
   `perf/core-flow-baseline`; not yet deployed to Pages.
+- **CPU-throttled proxy for the 4GB-Chromebook target** (measured after
+  the slice was kept; CDP `Emulation.setCPUThrottlingRate` 4× on the
+  renderer main thread, identical 60-wait protocol on the same zoo
+  save, one run per build): baseline long tasks **36 / 3316ms / max
+  151ms**, frames p50 17 / p95 **117** / max 133ms; sliced long tasks
+  **26 / 2108ms / max 141ms**, frames p50 17 / p95 **83** / max 150ms.
+  The slice still helps (−36% long-task time, −29% p95 frame) but does
+  **not** remove jank on a 4×-slower CPU: the remaining long blocks are
+  in the un-sliced render path (tile drawing between yields), not in
+  wasm turn code. The "gap widens on slower hardware" reading above is
+  therefore only partially supported - the cap applies to wasm blocks,
+  not to draw blocks. Chromebook-class smoothness needs draw-path work
+  (draw-cache invalidation / per-tile caching), which is a renderer
+  project outside this patch.
 
 ## 手を付けなかったボトルネック
 
