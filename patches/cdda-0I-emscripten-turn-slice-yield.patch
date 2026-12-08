@@ -1,16 +1,8 @@
 diff --git a/src/lightmap.cpp b/src/lightmap.cpp
-index 3cd5505..e59c51a 100644
+index 3cd5505..c343092 100644
 --- a/src/lightmap.cpp
 +++ b/src/lightmap.cpp
-@@ -3,6 +3,7 @@
- 
- #include <bitset>
- #include <cmath>
-+#include <cstdio>
- #include <cstdlib>
- #include <cstring>
- #include <map>
-@@ -16,6 +17,7 @@
+@@ -16,6 +16,7 @@
  #include "cached_options.h"
  #include "calendar.h"
  #include "cata_utility.h"
@@ -18,65 +10,7 @@ index 3cd5505..e59c51a 100644
  #include "character.h"
  #include "colony.h"
  #include "cuboid_rectangle.h"
-@@ -61,6 +63,49 @@ static constexpr point_bub_ms lightmap_boundary_max( LIGHTMAP_CACHE_X, LIGHTMAP_
- static const half_open_rectangle<point_bub_ms> lightmap_boundaries(
-     lightmap_boundary_min, lightmap_boundary_max );
- 
-+// [CDDA-BROWSER] TEMPORARY PROBE 2 (remove after measurement): accumulate ms
-+// spent in the lightmap functions and dump them to the VFS once per second.
-+// printf was not observable through the browser console, but files written
-+// here are readable from the page's FS.
-+namespace
-+{
-+double probe_gen_ms = 0.0;
-+double probe_sun_ms = 0.0;
-+double probe_app_ms = 0.0;
-+int probe_gen_calls = 0;
-+int probe_app_calls = 0;
-+double probe_last_report = 0.0;
-+
-+void probe_report()
-+{
-+    const double now = cata_web::now_ms();
-+    if( now - probe_last_report < 1000.0 ) {
-+        return;
-+    }
-+    FILE *fp = std::fopen( "/tmp/lm-probe2.log", "a" );
-+    if( fp ) {
-+        std::fprintf( fp, "gen_calls=%d gen_ms=%.1f sun_ms=%.1f app_calls=%d app_ms=%.1f\\n",
-+                      probe_gen_calls, probe_gen_ms, probe_sun_ms, probe_app_calls, probe_app_ms );
-+        std::fclose( fp );
-+    }
-+    probe_gen_calls = 0;
-+    probe_gen_ms = 0.0;
-+    probe_sun_ms = 0.0;
-+    probe_app_calls = 0;
-+    probe_app_ms = 0.0;
-+    probe_last_report = now;
-+}
-+
-+struct probe_scope {
-+    double t0;
-+    double &acc;
-+    explicit probe_scope( double &a ) : t0( cata_web::now_ms() ), acc( a ) {}
-+    ~probe_scope() {
-+        acc += cata_web::now_ms() - t0;
-+    }
-+};
-+} // namespace
-+
- std::string four_quadrants::to_string() const
- {
-     return string_format( "(%.2f,%.2f,%.2f,%.2f)",
-@@ -309,6 +354,7 @@ void map::apply_character_light( Character &p )
- // Once this is complete, additional operations add more dynamic lighting.
- void map::build_sunlight_cache( int pzlev )
- {
-+    probe_scope probe_sun( probe_sun_ms );
-     const int zlev_min = -OVERMAP_DEPTH;
-     // Start at the topmost populated zlevel to avoid unnecessary raycasting
-     // Plus one zlevel to prevent clipping inside structures
-@@ -330,6 +376,9 @@ void map::build_sunlight_cache( int pzlev )
+@@ -330,6 +331,9 @@ void map::build_sunlight_cache( int pzlev )
  
      // Iterate top to bottom because sunlight cache needs to construct in that order.
      for( int zlev = zlev_max; zlev >= zlev_min; zlev-- ) {
@@ -86,17 +20,7 @@ index 3cd5505..e59c51a 100644
  
          level_cache &map_cache = get_cache( zlev );
          map_cache.natural_light_level_cache = g->natural_light_level( zlev );
-@@ -442,6 +491,9 @@ void map::build_sunlight_cache( int pzlev )
- 
- void map::generate_lightmap( const int zlev )
- {
-+    probe_scope probe_gen( probe_gen_ms );
-+    ++probe_gen_calls;
-+    probe_report();
-     level_cache &map_cache = get_cache( zlev );
-     auto &lm = map_cache.lm;
-     auto &sm = map_cache.sm;
-@@ -486,6 +538,11 @@ void map::generate_lightmap( const int zlev )
+@@ -486,6 +490,11 @@ void map::generate_lightmap( const int zlev )
      std::vector<std::pair<tripoint_bub_ms, float>> lm_override;
      // Traverse the submaps in order
      for( int smx = 0; smx < my_MAPSIZE; ++smx ) {
@@ -108,12 +32,3 @@ index 3cd5505..e59c51a 100644
          for( int smy = 0; smy < my_MAPSIZE; ++smy ) {
              const submap *cur_submap = get_submap_at_grid( tripoint_rel_sm{ smx, smy, zlev } );
              if( cur_submap == nullptr ) {
-@@ -801,6 +858,8 @@ map::apparent_light_info map::apparent_light_helper( const level_cache &map_cach
- lit_level map::apparent_light_at( const tripoint_bub_ms &p,
-                                   const visibility_variables &cache ) const
- {
-+    probe_scope probe_app( probe_app_ms );
-+    ++probe_app_calls;
-     Character &player_character = get_player_character();
-     const int dist = rl_dist( player_character.pos_bub(), p );
- 
