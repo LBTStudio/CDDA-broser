@@ -1,16 +1,8 @@
 diff --git a/src/lightmap.cpp b/src/lightmap.cpp
-index 3cd5505..caf5df4 100644
+index 3cd5505..c343092 100644
 --- a/src/lightmap.cpp
 +++ b/src/lightmap.cpp
-@@ -3,6 +3,7 @@
- 
- #include <bitset>
- #include <cmath>
-+#include <cstdio>
- #include <cstdlib>
- #include <cstring>
- #include <map>
-@@ -16,6 +17,7 @@
+@@ -16,6 +16,7 @@
  #include "cached_options.h"
  #include "calendar.h"
  #include "cata_utility.h"
@@ -18,7 +10,7 @@ index 3cd5505..caf5df4 100644
  #include "character.h"
  #include "colony.h"
  #include "cuboid_rectangle.h"
-@@ -330,6 +332,9 @@ void map::build_sunlight_cache( int pzlev )
+@@ -330,6 +331,9 @@ void map::build_sunlight_cache( int pzlev )
  
      // Iterate top to bottom because sunlight cache needs to construct in that order.
      for( int zlev = zlev_max; zlev >= zlev_min; zlev-- ) {
@@ -28,35 +20,7 @@ index 3cd5505..caf5df4 100644
  
          level_cache &map_cache = get_cache( zlev );
          map_cache.natural_light_level_cache = g->natural_light_level( zlev );
-@@ -442,6 +447,27 @@ void map::build_sunlight_cache( int pzlev )
- 
- void map::generate_lightmap( const int zlev )
- {
-+    // [CDDA-BROWSER] TEMPORARY PROBE (remove after measurement): calls per
-+    // second of generate_lightmap, how many had seen_cache_dirty set, and
-+    // the game turn at each report, so calls can be correlated with turns.
-+    {
-+        static int probe_calls = 0;
-+        static int probe_seen = 0;
-+        static double probe_last = 0.0;
-+        ++probe_calls;
-+        if( get_cache_ref( zlev ).seen_cache_dirty ) {
-+            ++probe_seen;
-+        }
-+        const double probe_now = cata_web::now_ms();
-+        if( probe_now - probe_last >= 1000.0 ) {
-+            std::printf( "[lm-probe] calls=%d seen_dirty=%d turn=%lld\\n", probe_calls, probe_seen,
-+                         static_cast<long long>( to_turn<int64_t>( calendar::turn ) ) );
-+            std::fflush( stdout );
-+            probe_calls = 0;
-+            probe_seen = 0;
-+            probe_last = probe_now;
-+        }
-+    }
-     level_cache &map_cache = get_cache( zlev );
-     auto &lm = map_cache.lm;
-     auto &sm = map_cache.sm;
-@@ -486,6 +512,11 @@ void map::generate_lightmap( const int zlev )
+@@ -486,6 +490,11 @@ void map::generate_lightmap( const int zlev )
      std::vector<std::pair<tripoint_bub_ms, float>> lm_override;
      // Traverse the submaps in order
      for( int smx = 0; smx < my_MAPSIZE; ++smx ) {
