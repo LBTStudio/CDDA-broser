@@ -1,0 +1,58 @@
+diff --git a/src/mapgen.cpp b/src/mapgen.cpp
+index eb5b3fd..2163ecf 100644
+--- a/src/mapgen.cpp
++++ b/src/mapgen.cpp
+@@ -5418,7 +5418,26 @@ bool mapgen_function_json_base::setup_common( const JsonObject &jo )
+ 
+     objects.finalize();
+ 
+-    std::stable_sort( setmap_points.begin(), setmap_points.end(), compare_phases );
++    // Counting sort by phase (stable): phases are a small enum, so bucket
++    // offsets replace the O(n log n) comparator-driven stable_sort (a
++    // phase() call per comparison, plus element moves per merge step).
++    {
++        std::array<size_t, static_cast<size_t>( mapgen_phase::last ) + 1> offsets{};
++        for( const jmapgen_setmap &elem : setmap_points ) {
++            offsets[static_cast<size_t>( compare_phases.get_phase( elem ) ) + 1]++;
++        }
++        for( size_t i = 1; i < offsets.size(); i++ ) {
++            offsets[i] += offsets[i - 1];
++        }
++        std::vector<jmapgen_setmap> sorted( setmap_points.size() );
++        std::array<size_t, static_cast<size_t>( mapgen_phase::last ) + 1> cursor = offsets;
++        for( jmapgen_setmap &elem : setmap_points ) {
++            const mapgen_phase phase = compare_phases.get_phase( elem );
++            cata_assert( phase != mapgen_phase::last );
++            sorted[cursor[static_cast<size_t>( phase )]++] = std::move( elem );
++        }
++        setmap_points.swap( sorted );
++    }
+ 
+     if( !mapgen_defer::defer ) {
+         is_ready = true; // skip setup attempts from any additional pointers
+@@ -5535,7 +5554,24 @@ void update_mapgen::add( std::unique_ptr<update_mapgen_function_json> &&p )
+ 
+ void jmapgen_objects::finalize()
+ {
+-    std::stable_sort( objects.begin(), objects.end(), compare_phases );
++    // Counting sort by phase (stable): see setup_common. One phase() call
++    // and one move per element instead of O(n log n) comparisons/moves
++    // through the virtual phase() call.
++    std::array<size_t, static_cast<size_t>( mapgen_phase::last ) + 1> offsets{};
++    for( const jmapgen_obj &obj : objects ) {
++        offsets[static_cast<size_t>( obj.second->phase() ) + 1]++;
++    }
++    for( size_t i = 1; i < offsets.size(); i++ ) {
++        offsets[i] += offsets[i - 1];
++    }
++    std::vector<jmapgen_obj> sorted( objects.size() );
++    std::array<size_t, static_cast<size_t>( mapgen_phase::last ) + 1> cursor = offsets;
++    for( jmapgen_obj &obj : objects ) {
++        const mapgen_phase phase = obj.second->phase();
++        cata_assert( phase != mapgen_phase::last );
++        sorted[cursor[static_cast<size_t>( phase )]++] = std::move( obj );
++    }
++    objects.swap( sorted );
+     objects.shrink_to_fit();
+ }
+ 
