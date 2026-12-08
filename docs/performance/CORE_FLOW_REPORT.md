@@ -497,6 +497,16 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   `apparent_light_helper` for tiles beyond `unimpaired_range()` with no
   camera light (guarded on `recoil >= MAX_RECOIL` to preserve the
   aiming early-return semantics).
+- **Measurement hygiene / periodic hitch**: the save's options have
+  `AUTOSAVE = true`, `AUTOSAVE_TURNS = 50`, `AUTOSAVE_MINUTES = 5`
+  (read from the backup zip's `config/options.json`). Every 50 turns the
+  game serializes and writes the save, which is why the .sav changed
+  mid-measurement and why a save window shows `overmap::serialize` +
+  `JsonOut` samples (~5%). On slow hardware this is a periodic stutter
+  independent of the lightmap path. No FOV option is stored in the
+  save's options, so the z-cone multiplier of the visibility passes is
+  not evidenced; the source of the ~3.7 passes per turn still needs a
+  probe that logs each pass (zlev + caller).
 
 ## 手を付けなかったボトルネック
 
