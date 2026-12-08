@@ -1,5 +1,5 @@
 diff --git a/src/mapgen.cpp b/src/mapgen.cpp
-index eb5b3fd..c7e44a6 100644
+index eb5b3fd..9493604 100644
 --- a/src/mapgen.cpp
 +++ b/src/mapgen.cpp
 @@ -8836,6 +8836,46 @@ std::pair<std::map<ter_id, int>, std::map<furn_id, int>> get_changed_ids_from_up
@@ -15,7 +15,7 @@ index eb5b3fd..c7e44a6 100644
 +    // setup) keep stale entries from surviving a definition reload.
 +    struct ChangedIdsKey {
 +        const void *func;
-+        update_mapgen_id update;
++        ::update_mapgen_id update;
 +        ter_id base_ter;
 +        mapgen_arguments args;
 +        bool operator==( const ChangedIdsKey &other ) const {
@@ -26,7 +26,7 @@ index eb5b3fd..c7e44a6 100644
 +    struct ChangedIdsKeyHash {
 +        size_t operator()( const ChangedIdsKey &key ) const {
 +            size_t result = std::hash<const void *>{}( key.func );
-+            result ^= std::hash<update_mapgen_id>{}( key.update ) + 0x9e3779b9 + ( result << 6 ) + ( result >> 2 );
++            result ^= std::hash<::update_mapgen_id>{}( key.update ) + 0x9e3779b9 + ( result << 6 ) + ( result >> 2 );
 +            result ^= std::hash<ter_id>{}( key.base_ter ) + 0x9e3779b9 + ( result << 6 ) + ( result >> 2 );
 +            result ^= std::hash<mapgen_arguments>{}( key.args ) + 0x9e3779b9 + ( result << 6 ) + ( result >> 2 );
 +            return result;
