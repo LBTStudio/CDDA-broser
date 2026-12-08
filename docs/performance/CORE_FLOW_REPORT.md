@@ -434,6 +434,19 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   frame is fully redrawn every turn). Both are multi-file changes that
   need their own A/B under the 4× CPU throttle; none has been built
   yet.
+- **Long-task attribution under the 4× throttle** (CDP Profiler samples
+  bucketed by long-task time window, anchored on `performance.now()`
+  after `Profiler.start`; 25 waits): 330 of 766 samples fall inside long
+  tasks. Of those, the lightmap cluster dominates and is called from
+  **`game::draw`**: `apparent_light_helper` 73, `apparent_light_at` 46,
+  `build_sunlight_cache` 31, `generate_lightmap` 18 samples (≈51% of
+  long-task samples), while `Creature::sees` accounts for 2. Tile blit
+  functions are ≈5% and the minimap ≈2%. So the remaining throttled jank
+  is **lightmap regeneration on the draw path**, not tile blitting -
+  the next patch should stop the draw from regenerating the lightmap
+  when its inputs are unchanged. The earlier skip patch showed no gain,
+  so a probe build is needed first to see which dirty flag forces the
+  regeneration every frame.
 
 ## 手を付けなかったボトルネック
 
