@@ -72,9 +72,15 @@ on:
           - "asyncify"
           - "jspi"
           - "dual"
+      emit_name_section:
+        description: "プロファイリング用にwasm名前セクションを残す（本番ではfalse）"
+        required: false
+        default: false
+        type: boolean
 
 env:
   CDDA_RUNTIME_BACKEND: ${{ inputs.runtime_backend == 'jspi' && 'jspi' || 'asyncify' }}
+  CDDA_PROFILE_NAMES: ${{ inputs.emit_name_section && '1' || '' }}
   CDDA_EMSDK_VERSION: ${{ inputs.runtime_backend == 'jspi' && '4.0.15' || '3.1.51' }}
   # Single source for the upstream Cataclysm-DDA revision. Bump here only.
   CDDA_UPSTREAM_REPO: CleverRaven/Cataclysm-DDA
