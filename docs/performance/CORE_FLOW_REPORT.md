@@ -447,6 +447,21 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   when its inputs are unchanged. The earlier skip patch showed no gain,
   so a probe build is needed first to see which dirty flag forces the
   regeneration every frame.
+- **Probe result (negative, probe removed)**: two probe builds (CI
+  48142867097, then 48149509081 adding `fflush(stdout)`) printed
+  `[lm-probe] calls=… seen_dirty=… turn=…` once per second from
+  `map::generate_lightmap`; the probe string was verified present in
+  the served wasm. With the zoo map displayed and turns processing
+  (~42ms/turn, 2400+ presses over ~160s), **no probe line was ever
+  observed**. So `generate_lightmap` is not called during steady-state
+  turn processing, and the earlier long-task attribution of lightmap
+  samples to `game::draw` must reflect the immediate post-load window
+  (draw/lightmap caches dirty right after load), not steady state. The
+  dirty-flag hypothesis is unconfirmed; the remaining per-turn cost is
+  not draw-path lightmap regeneration. Next instrumentation should
+  count `build_map_cache` calls and their callers in the turn path,
+  not assume a regeneration per frame. The probe was reverted
+  (`b0d2047`, verify-static PASS 122).
 
 ## 手を付けなかったボトルネック
 
