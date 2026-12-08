@@ -9,7 +9,7 @@ const start = persistenceJs.indexOf('function migrateJapaneseDefault(');
 assert(start >= 0, 'find the actual shell persistence warning logic');
 const source = persistenceJs.slice(start, persistenceJs.indexOf('\n  return {', start));
 
-function environment(persist = () => Promise.resolve(true), rendererValue = 'game') {
+function environment(persist = () => Promise.resolve(true), rendererValue = 'game', usageRatio = 0.1) {
   const warning = { hidden: true, textContent: '' };
   const notices = [];
   const files = new Map();
@@ -22,7 +22,7 @@ function environment(persist = () => Promise.resolve(true), rendererValue = 'gam
   const window = { Module: { FS: fakeFs } };
   const context = vm.createContext({
     window, Module: window.Module, FS: fakeFs,
-    navigator: { storage: { persist } },
+    navigator: { storage: { persist, estimate: () => Promise.resolve({ usage: usageRatio * 1000, quota: 1000 }) } },
     document: { getElementById(id) {
       assert.equal(id, 'save-warning');
       return warning;
@@ -37,9 +37,9 @@ function environment(persist = () => Promise.resolve(true), rendererValue = 'gam
 
 (async () => {
   {
-    const e = environment(() => Promise.resolve(false));
+    const e = environment(() => Promise.resolve(false), 'game', 0.9);
     await e.context.requestStorageProtection();
-    assert.equal(e.warning.hidden, false, 'a denied persistence request needs a persistent warning');
+    assert.equal(e.warning.hidden, false, 'denial under storage pressure needs a persistent warning');
     assert(e.warning.textContent.includes('Persistent-storage protection was not granted'));
     assert(e.warning.textContent.includes('Export Saves'));
 
@@ -64,7 +64,7 @@ function environment(persist = () => Promise.resolve(true), rendererValue = 'gam
   }
 
   {
-    const e = environment(() => Promise.reject(new Error('permission request rejected')));
+    const e = environment(() => Promise.reject(new Error('permission request rejected')), 'game', 0.9);
     await e.context.requestStorageProtection();
     assert.equal(e.warning.hidden, false);
     assert(e.warning.textContent.includes('Persistent-storage protection was not granted'));
@@ -72,7 +72,7 @@ function environment(persist = () => Promise.resolve(true), rendererValue = 'gam
   }
 
   {
-    const e = environment(() => { throw new Error('permission request threw'); });
+    const e = environment(() => { throw new Error('permission request threw'); }, 'game', 0.9);
     await e.context.requestStorageProtection();
     assert.equal(e.warning.hidden, false);
     assert(e.warning.textContent.includes('Persistent-storage protection was not granted'));
@@ -98,6 +98,24 @@ function environment(persist = () => Promise.resolve(true), rendererValue = 'gam
     await e.context.requestStorageProtection();
     assert.equal(e.warning.hidden, true, 'granted protection with healthy storage shows no warning');
     console.log('PASS storage warning: no false positive when browser grants protection');
+  }
+
+  {
+    // Denial is the normal state for most origins (persist() is only
+    // granted silently with engagement/install); without quota pressure
+    // it must not raise the eviction banner.
+    const e = environment(() => Promise.resolve(false));
+    await e.context.requestStorageProtection();
+    assert.equal(e.warning.hidden, true, 'denial without storage pressure shows no warning');
+    assert(!e.warning.textContent.includes('Persistent-storage protection was not granted'));
+    console.log('PASS storage warning: denial without pressure is not warned');
+  }
+
+  {
+    const e = environment(undefined);
+    await e.context.requestStorageProtection();
+    assert.equal(e.warning.hidden, true, 'missing persist API shows no warning');
+    console.log('PASS storage warning: unavailable persist API is not warned');
   }
 
   {

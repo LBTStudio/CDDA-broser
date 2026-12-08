@@ -126,27 +126,56 @@ window.CDDA_PERSISTENCE = (() => {
   }
 
   window.CDDA_ON_STORAGE_PERSIST = function (granted) {
-    cddaStorageProtectionGranted = granted === true;
+    // Tri-state: true = granted, false = denied under storage pressure
+    // (warn), null = denied/unknown without pressure (no warning).
+    cddaStorageProtectionGranted = granted === true ? true : (granted === false ? false : null);
     updateSaveWarning();
   };
+
+  /* persist() is denied by default for most origins (browsers grant it
+     silently only with engagement/install), so denial alone is not a
+     user-visible problem. Warn only when the origin is actually close
+     to its quota, where eviction of non-persistent storage becomes
+     plausible. */
+  function storageUnderPressure() {
+    try {
+      if (navigator.storage && typeof navigator.storage.estimate === "function") {
+        return Promise.resolve(navigator.storage.estimate()).then(est => {
+          if (!est || !est.quota) return false;
+          return est.usage / est.quota >= 0.85;
+        }, () => false);
+      }
+    } catch (_) { /* fall through to no-pressure */ }
+    return Promise.resolve(false);
+  }
+
+  function settleStorageProtection(granted) {
+    if (granted === true) {
+      window.CDDA_ON_STORAGE_PERSIST(true);
+      return Promise.resolve(true);
+    }
+    return storageUnderPressure().then(pressure => {
+      window.CDDA_ON_STORAGE_PERSIST(pressure ? false : null);
+      return !pressure;
+    });
+  }
 
   function requestStorageProtection() {
     try {
       if (navigator.storage && typeof navigator.storage.persist === "function") {
         return Promise.resolve(navigator.storage.persist()).then(
-          granted => { window.CDDA_ON_STORAGE_PERSIST(granted === true); },
+          granted => settleStorageProtection(granted === true),
           error => {
             console.warn("Persistent storage protection request failed:", error);
-            window.CDDA_ON_STORAGE_PERSIST(false);
+            return settleStorageProtection(false);
           }
         );
       }
-      window.CDDA_ON_STORAGE_PERSIST(false);
+      window.CDDA_ON_STORAGE_PERSIST(null);
       return Promise.resolve(false);
     } catch (error) {
       console.warn("Persistent storage protection request failed:", error);
-      window.CDDA_ON_STORAGE_PERSIST(false);
-      return Promise.resolve(false);
+      return settleStorageProtection(false);
     }
   }
 
