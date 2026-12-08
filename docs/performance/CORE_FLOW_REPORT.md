@@ -320,6 +320,18 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
    ~34% of busy samples including callees; the safe-zone scan rewrite
    landed a measured median improvement there and is kept, while the
    get_changed_ids memoization measured no gain and was reverted).
+   Re-profiling worldgen on the name-section build after the safe-zone
+   patch confirms the placement cluster collapsed (`can_place_special`
+   833→46 samples); the next clusters are `get_changed_ids_from_update`
+   (185), tile-atlas creation (`texSubImage2D` 119,
+   `create_textures_from_tile_atlas` 66, color-pixel filters ≈87) and
+   phase sorting (≈135 combined). One targeted experiment there —
+   dispatching the built-in tile color filters directly so
+   `apply_color_filter` inlines the converter (sepia variants excluded:
+   `color_pixel_mixer` is inline-only in sdl_utils.cpp and direct
+   references fail to link) — measured no gain (boot 2409ms/2.992s vs
+   2216ms/2.873s baseline; worldgen 19.359s within the pre-patch
+   distribution) and was reverted like the earlier attempts.
 3. **wasm compile variance (~250–1000ms)**: machine-dependent; overlaps
    nothing on the current critical path after this change's ordering.
 4. **CPU usage**: now directly sampled per phase via CDP process
