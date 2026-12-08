@@ -1,8 +1,8 @@
 diff --git a/src/mapgen.cpp b/src/mapgen.cpp
-index eb5b3fd..2163ecf 100644
+index eb5b3fd..a7edf84 100644
 --- a/src/mapgen.cpp
 +++ b/src/mapgen.cpp
-@@ -5418,7 +5418,26 @@ bool mapgen_function_json_base::setup_common( const JsonObject &jo )
+@@ -5418,7 +5418,31 @@ bool mapgen_function_json_base::setup_common( const JsonObject &jo )
  
      objects.finalize();
  
@@ -18,19 +18,24 @@ index eb5b3fd..2163ecf 100644
 +        for( size_t i = 1; i < offsets.size(); i++ ) {
 +            offsets[i] += offsets[i - 1];
 +        }
-+        std::vector<jmapgen_setmap> sorted( setmap_points.size() );
++        std::vector<size_t> order( setmap_points.size() );
 +        std::array<size_t, static_cast<size_t>( mapgen_phase::last ) + 1> cursor = offsets;
-+        for( jmapgen_setmap &elem : setmap_points ) {
-+            const mapgen_phase phase = compare_phases.get_phase( elem );
++        for( size_t i = 0; i < setmap_points.size(); i++ ) {
++            const mapgen_phase phase = compare_phases.get_phase( setmap_points[i] );
 +            cata_assert( phase != mapgen_phase::last );
-+            sorted[cursor[static_cast<size_t>( phase )]++] = std::move( elem );
++            order[cursor[static_cast<size_t>( phase )]++] = i;
++        }
++        std::vector<jmapgen_setmap> sorted;
++        sorted.reserve( setmap_points.size() );
++        for( const size_t idx : order ) {
++            sorted.push_back( std::move( setmap_points[idx] ) );
 +        }
 +        setmap_points.swap( sorted );
 +    }
  
      if( !mapgen_defer::defer ) {
          is_ready = true; // skip setup attempts from any additional pointers
-@@ -5535,7 +5554,24 @@ void update_mapgen::add( std::unique_ptr<update_mapgen_function_json> &&p )
+@@ -5535,7 +5559,24 @@ void update_mapgen::add( std::unique_ptr<update_mapgen_function_json> &&p )
  
  void jmapgen_objects::finalize()
  {
