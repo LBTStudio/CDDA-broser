@@ -5,21 +5,23 @@ start game → real game reaches the main menu (menuready), on the CI-built
 bundle served locally, with Cache Storage cleared before every run so both
 sides are identically cold. Each condition ran 3 measured samples, each
 preceded by an unmeasured warm-up flow (to take the OS page-cache warmth
-out of the comparison); medians are quoted.
+out of the comparison); medians are quoted. Later one-off checks are
+single-sample and labeled as samples (not medians) in place.
 
 Instrumentation (in-page, per run): wrapper marks on the shell's own
 `CDDA_ASSETS` functions (cachedAssetResponse / commitAssetCacheBatch /
 instantiateCachedWasm), `Module.setStatus` transitions, `Response.arrayBuffer`
 and `WebAssembly.instantiateStreaming`, a PerformanceObserver on `longtask`,
 a 200ms watcher for the menu transition, plus `performance.memory` and
-60 sampled rAF deltas.
+60 sampled rAF deltas. The harness was ad-hoc in-page wrappers driven
+via CDP; raw marks were not committed (see ADVERSARIAL_AUDIT.md).
 
 ## 元の計測値 (baseline, HEAD before the change)
 
 | metric | value |
 |---|---|
 | click → menu (`menuAt`) | **median 3633ms** (3889 / 3633 / 3603) |
-| asset downloads (4 files, ~147MB) | 1707–2056ms (parallel) |
+| asset downloads (4 files, ~147MB) | 1707–2056ms (sum of per-asset spans, fetched in parallel; windows below are ms from navigation start) |
 | cache write (`commitAssetCacheBatch`) | 409–614ms, **serial** on the critical path (window ~[821,1446]ms) |
 | data buffer `arrayBuffer` | 143–199ms |
 | wasm compile (instantiateStreaming) | ~200–370ms, window [1596,1964] (after the data preload) |
@@ -64,7 +66,8 @@ stage-site generation of the `.gz` siblings, and a fake-fetch adaptation in
 Interleaved A/B on this machine (change1 vs change1+gz, alternating,
 3 pairs): gz 2632/1985/3241ms (median **2632**) vs raw 2702/1816/2295ms
 (median **2295**). On loopback the transfer is disk-read-bound, so saving
-69MB of bytes does not pay for the decompression CPU; downloads summed
+69MB of bytes does not pay for the decompression CPU (inference from an
+underpowered, fully-overlapping A/B); downloads summed
 ~1.6–2.0s either way. Per the keep-only-if-faster rule this was reverted.
 On real networks the byte saving dominates and this change should be
 re-measured there before re-landing.
@@ -72,7 +75,8 @@ re-measured there before re-landing.
 Superseding measurement (throttled network): the loopback result above
 measures a disk-bound transfer, not the user profile. Re-measured under
 CDP network throttling at 25 Mbps, raw click→menu was **50216ms** vs gz
-**28008ms** / **28407ms** — the 69MB saving dominates decompression CPU
+**28008ms** / **28407ms** (raw single-sample; the ~22.2s gap matches
+69MB at 25 Mbps) — the 69MB saving dominates decompression CPU
 once the link is the bottleneck. Per the keep-only-if-faster rule applied
 to the target environment (real networks), the change was re-applied
 (`b7a5eb2`, test adaptation `a26c86b`) and kept; the loopback numbers
@@ -82,13 +86,13 @@ above are retained as the reason it was first reverted.
 
 | metric | value |
 |---|---|
-| click → menu (`menuAt`) | **median 2608ms** (2608 / 2429 / 2616) — **−1025ms (−28%)** |
-| asset downloads | 1411–1504ms (unchanged, still the network) |
+| click → menu (`menuAt`) | **median 2608ms** (2608 / 2429 / 2616) — **−1025ms (−28%; the write itself bounded ~0.4–0.6s of this, remainder unattributed, A/B order not interleaved)** |
+| asset downloads | 1411–1504ms (unchanged; sum of per-asset spans) |
 | cache write | 841–982ms, window [677,1683] — **off the critical path** (overlaps compile) |
 | wasm compile | 242–306ms, window [913,1304] (overlapped by the write) |
 | long tasks | total 927–1253ms, max ~945ms (game-side init dominates) |
 | JS heap after menu | 95MB used / 97MB total |
-| frame cadence at idle menu | p50 16.6ms / p95 16.9ms / max 17.4ms |
+| frame cadence at idle menu | p50 16.6ms / p95 16.9ms / max 17.4ms (session conditions; not attributed to the change) |
 
 Validation: `bench/asset_loader_test.js` PASS (stable), `verify-static` PASS
 (121 checks), negative harness 26/26, CI run 47880432619 all jobs success
@@ -124,8 +128,8 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   8:00:15 → 8:03:35, character alive at full HP). Wall 16.2s for the
   window (incl. CDP keystroke latency); frame p50/p95/max = 17/33/84ms;
   **8 long tasks totaling 520ms (max 97ms)**; JS heap 143MB. Renderer CPU
-  delta over the window: **14.19s** (~71ms CPU per turn with 11 hostiles
-  processing). This supersedes an earlier truncated run where the
+  delta over the window: **14.19s** (~71ms window CPU per turn
+  including per-frame render, with 11 hostiles processing). This supersedes an earlier truncated run where the
   character died at +16s (16 long tasks/1153ms incl. death processing).
   CDP Profiler attribution for this window: no single wasm function above
   ~2% of non-idle samples (diffuse monster-AI work, indices 32189/32190/
@@ -237,6 +241,8 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   19.67s (within noise of the dual baseline; no regression). Kept by
   the rule; deployed in CI run 47941093255 (dual, from main) and
   live-verified (JSPI selected, menu reached, title rendering normal).
+  (The −40% pair's save/scenario was not recorded in surviving notes;
+  CFB 439→0 is the direct effect marker.)
 - **Asyncify turn-window attribution (fresh strict A/B, zoo save)**:
   a new protected zoo save (debug-spawned plain zombies adjacent,
   debug quick-setup applied, safe mode disabled in options; exported
@@ -374,9 +380,12 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
    Worldgen/load costs are likewise diffuse (see symbol attribution
    above: the largest single cluster is overmap special placement at
    ~34% of busy samples including callees; the safe-zone scan rewrite
-   landed a measured median improvement there and is kept, while the
-   get_changed_ids memoization measured no gain and was reverted; the
-   phase counting sort likewise landed and is kept).
+   is kept on mechanism (per-tile hash lookups replaced by set
+   iteration) with cross-scenario medians directionally lower (sample
+   sets overlap; the pre-patch set is not enumerated in surviving
+   notes), while the get_changed_ids memoization and flat counting
+   measured no gain and were reverted; the phase counting sort is
+   kept on its construction-identical ordering).
    Re-profiling worldgen on the name-section build after the safe-zone
    patch confirms the placement cluster collapsed (`can_place_special`
    833→46 samples); the next clusters are `get_changed_ids_from_update`
@@ -401,11 +410,15 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   8-value `mapgen_phase` enum: one `phase()` evaluation per element
   plus one move each, instead of O(n log n) comparisons through the
   virtual `phase()` and merge-step moves — identical final order by
-  construction. Identical protocol: boot unchanged within noise
-  (3481ms cold sample), worldgen renderer samples 12.676 / 12.865s
-  (warm) vs pre-patch warm samples 22.432 / 13.966s, 200 waits
-  unchanged (7.561s in a heavier outdoor scenario, CFB still 0).
-  Kept on mechanism + warm-sample evidence; live-verified after deploy.
+  construction. Identical protocol: boot single cold sample 3481ms
+  (no noise model; boot n=3 was not recorded for this artifact),
+  worldgen warm samples 12.676 / 12.865s vs pre-patch warm samples
+  22.432 / 13.966s, 200 waits 7.561s in a heavier outdoor scenario
+  (cross-scenario; not an unchanged proof). Errata: the warm figures
+  are also quoted in the flat-counting bullet below — sample-set
+  labeling in the original notes is ambiguous, so the keep rests on
+  the mechanism (identical order by construction), with boot/waits
+  as sanity checks only. Live-verified after deploy (boot to menu).
    Re-profiling worldgen on the name-section build at current HEAD
    (safe-zone patch included) confirms the placement cluster collapsed
    (`can_place_special` 833→46 samples) and ranks the remaining
@@ -440,12 +453,18 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
    nothing on the current critical path after this change's ordering.
 4. **CPU usage**: now directly sampled per phase via CDP process
    `cpuTime` (see Gameplay measurements). Renderer CPU dominates every
-   phase (boot 4.61s / worldgen 44.25s / load 28.03s / 200 enemy turns
-   14.19s); browser+GPU add ~10–20% on top.
+   phase. Current shipped-build figures: boot ~2.9–3.7s renderer CPU,
+   worldgen 12.6–18.2s, load 11.26s median, 200-wait windows 5.3s
+   (shelter, post-SDL) to 12.3s (revealed-map zoo, JSPI). The
+   Asyncify-era figures (4.61s / 44.25s / 28.03s / 14.19s) are retained
+   in the dated bullets above. On the one all-process sample
+   (worldgen, Asyncify era: 46.6s total vs 44.25s renderer)
+   browser+GPU added ~5%.
 5. **Turn processing amid hostiles** (patched C++ monster AI/grab checks):
-   200 completed turns with 11 adjacent hostiles cost 14.19s renderer CPU
-   (~71ms/turn), 8 long tasks/520ms, frame p95 33ms — measurable but not a
-   responsiveness cliff. CDP Profiler shows diffuse wasm work plus
+   the Asyncify-era zoo measurement (11 adjacent hostiles) cost a 14.19s
+   renderer-CPU window (~71ms/turn including per-frame render), 8 long
+   tasks/520ms, frame p95 33ms — measurable but not a responsiveness
+   cliff. Current-build strict A/B is in the zoo bullet above. CDP Profiler shows diffuse wasm work plus
    Asyncify glue; the WebGL `checkFramebufferStatus` entry is resolved
    (see the SDL patch bullet above: −40% renderer CPU on the identical
    200-wait protocol, CFB samples 439 → 0).
@@ -453,7 +472,8 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
    JSPI-first where `WebAssembly.promising` exists, Asyncify fallback
    otherwise, verified end-to-end in both selections. Enemy-turn
    throughput is now a strict identical-flow A/B (above): JSPI renderer
-   CPU −45% and long tasks 7 vs 79 on the same save. Browsers without
+   CPU −45% (window CPU; per-turn gap wider due to the Asyncify
+   backlog) and long tasks 7 vs 79 on the same save. Browsers without
    JSPI keep the Asyncify CPU profile unchanged. If JSPI
    instantiation itself fails, there is no cross-backend fallback
    (retries stay on the JSPI pair; see ADVERSARIAL_AUDIT.md).

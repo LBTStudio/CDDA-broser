@@ -173,3 +173,36 @@ P5 concrete failure scenario. Findings are numbered F1… and marked
   same order. **Sound.**
 - P1: the retest's "deterministic" load claim is relative (finalize
   work identical; save-read differs) — wording fixed under F4.
+
+## Addendum — traceability pass over quoted figures (F13–F20)
+
+A second solo pass attacked every quoted number for provenance
+(build, patch state, sample count, scenario). Dispositions:
+
+- F13 (P4, high, **fixed**): the phase-sort and flat-counting bullets
+  quote the same warm samples (12.676/12.865s) on opposite sides of
+  their comparisons. Errata added to the phase bullet: labeling in
+  the original notes is ambiguous; the keep rests on the mechanism.
+- F14 (P4, high, **fixed**): bottleneck items 4–5 quoted Asyncify-era
+  single figures (4.61/44.25/28.03/14.19s) as current. Re-tagged by
+  era with current shipped-build figures.
+- F15 (P1, medium, **fixed**): the −1025ms boot gain exceeds the
+  ~0.4–0.6s mechanism bound and the A/B order was not interleaved.
+  The remainder is now marked unattributed.
+- F16 (P1, medium, **fixed**): window brackets had no defined epoch
+  and the downloads figure contradicted them. Epoch defined
+  (ms from navigation start); downloads figure restated as the sum
+  of per-asset spans fetched in parallel.
+- F17 (P1, medium, **fixed**): safe-zone median comparator set was
+  never enumerated. Claim downgraded to mechanism + directional
+  medians (see S3 for the equivalence verdict).
+- F18 (P1, medium, **fixed**): "~71ms CPU per turn" included
+  per-frame render cost in the window delta. Reworded.
+- F19 (P1, medium, **fixed**): SDL −40% comparator run's
+  save/scenario was not recorded. Scoped to the direct CFB marker.
+- F20 (P1, medium, **fixed**): protocol header promised n=3 for all
+  conditions; most later checks are n=1/n=2. Header now states
+  one-off checks are labeled samples. Related: the measurement
+  harness itself (ad-hoc CDP wrappers) was never committed — raw
+  marks are not re-derivable from the repo; recorded here and in
+  the report header.
