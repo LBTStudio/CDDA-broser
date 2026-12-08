@@ -61,7 +61,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/main.cpp` | `idbfs-debounce` → `runtime-efficiency` → `browser-runtime` |
 | `src/map.cpp` | `browser-runtime` → `large-entity-churn` |
 | `src/mapbuffer.cpp` | `browser-runtime` → `mapbuffer-fixed-arrays` |
-| `src/mapgen.cpp` | `world-yield` → `activity-and-ime` → `mapgen-phase-counting-sort` → `mapgen-changed-ids-cache` |
+| `src/mapgen.cpp` | `world-yield` → `activity-and-ime` → `mapgen-phase-counting-sort` |
 | `src/overmap.cpp` | `world-yield` → `activity-and-ime` → `overmap-safe-zone-scan` |
 | `src/sdltiles.cpp` | `world-yield` → `activity-and-ime` → `input-queue` → `runtime-efficiency` |
 | `src/ui_manager.cpp` | `world-yield` → `activity-and-ime` |
