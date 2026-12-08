@@ -390,7 +390,12 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   session: three consecutive 100-wait blocks cost renderer CPU
   5.570 / 4.237 / 4.178s (no collapse in later blocks, so presses are
   neither dropped nor coalesced, and per-100 cost matches the
-  200-wait runs). A HUD pixel comparison against the baseline was
+  200-wait runs). A mid-measurement autosave then gave direct evidence:
+  the written .sav records turn 5213250 = starting 5212800 + 450 for
+  450 of the 500 issued waits at snapshot time (the remaining 50 were
+  still queued), i.e. exactly one turn per press - queued rapid waits
+  are neither dropped nor merged. A HUD pixel comparison against the
+  baseline was
   inconclusive (the time widget rows could not be identified with
   certainty) and is not used as evidence. Kept on
   `perf/core-flow-baseline`; not yet deployed to Pages.
