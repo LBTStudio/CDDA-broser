@@ -273,6 +273,90 @@ window.CDDA_BOOT = (() => {
       noticeMessage("エクスポートに失敗しました: " + error + " / Export failed.");
     }
   };
+  /* Recovery path for evicted/lost browser storage: restore an Export
+     Saves zip into the current profile's save root. Entries are
+     validated (paths, duplicates, expanded sizes) before any write. */
+  document.getElementById("import-saves").onclick = async () => {
+    if (!CDDA_MODS.fsReady()) {
+      noticeMessage("セーブ領域の復元が終わってからインポートしてください。 / Wait until the save filesystem has finished loading, then import.");
+      return;
+    }
+    try {
+      await CDDA_ASSETS.ensureUtilityLibrary("vendor/jszip-3.10.1.min.js", "JSZip");
+      document.getElementById("saves-zip-input").click();
+    } catch (error) {
+      console.error("Import failed:", error);
+      noticeMessage("インポートに失敗しました: " + error + " / Import failed.");
+    }
+  };
+  document.getElementById("saves-zip-input").addEventListener("change", async (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    ev.target.value = "";
+    if (!file) return;
+    const MAX_SAVE_ZIP_BYTES = 128 * 1024 * 1024;
+    const MAX_SAVE_ZIP_ENTRIES = 20000;
+    const MAX_SAVE_ENTRY_BYTES = 256 * 1024 * 1024;
+    const MAX_SAVE_EXPANDED_BYTES = 512 * 1024 * 1024;
+    try {
+      if (!Number.isSafeInteger(file.size) || file.size <= 0 || file.size > MAX_SAVE_ZIP_BYTES) {
+        noticeMessage("ZIPが空か、圧縮サイズ上限128 MiBを超えています。 / ZIP is empty or exceeds the 128 MiB archive limit.");
+        return;
+      }
+      noticeMessage("セーブをインポートしています... / Importing saves...");
+      const zip = await JSZip.loadAsync(await file.arrayBuffer());
+      function safeSaveZipPath(value) {
+        if (typeof value !== "string" || !value || value.startsWith("/") ||
+            value.includes("\\") || /^[A-Za-z]:/.test(value)) return null;
+        const parts = [];
+        for (const part of value.split("/")) {
+          if (!part || part === ".") continue;
+          if (part === ".." || /[\u0000-\u001f]/.test(part)) return null;
+          parts.push(part);
+        }
+        return parts.length ? parts.join("/") : null;
+      }
+      const saveRoot = CDDA_PROFILES.profileSaveRoot(window.CDDA_PROFILE);
+      const planned = [];
+      const seenPaths = new Set();
+      let expandedBytes = 0;
+      let hasSav = false;
+      zip.forEach((relPath, entry) => {
+        if (entry.dir) return;
+        const uncompressedBytes = entry && entry._data && entry._data.uncompressedSize;
+        if (!Number.isSafeInteger(uncompressedBytes) || uncompressedBytes < 0 ||
+            uncompressedBytes > MAX_SAVE_ENTRY_BYTES) {
+          throw new Error("a file exceeds the per-file expansion limit or has an invalid size");
+        }
+        expandedBytes += uncompressedBytes;
+        if (!Number.isSafeInteger(expandedBytes) || expandedBytes > MAX_SAVE_EXPANDED_BYTES) {
+          throw new Error("total expanded size exceeds 512 MiB");
+        }
+        const safePath = safeSaveZipPath(relPath);
+        if (!safePath || seenPaths.has(safePath)) throw new Error("invalid or duplicate path in ZIP: " + relPath);
+        seenPaths.add(safePath);
+        if (safePath.endsWith(".sav")) hasSav = true;
+        planned.push([safePath, entry]);
+        if (planned.length > MAX_SAVE_ZIP_ENTRIES) throw new Error("more than 20000 ZIP entries");
+      });
+      if (!planned.length) throw new Error("ZIP contains no files");
+      if (!hasSav) throw new Error("no .sav file found — this does not look like an Export Saves zip");
+      const fs = Module.FS || window.FS;
+      for (const [safePath, entry] of planned) {
+        const dest = saveRoot + "/" + safePath;
+        const slash = dest.lastIndexOf("/");
+        if (slash > 0) fs.mkdirTree(dest.slice(0, slash));
+        fs.writeFile(dest, await entry.async("uint8array"));
+      }
+      await new Promise((resolve, reject) => {
+        try { fs.syncfs(false, (e) => (e ? reject(e) : resolve())); }
+        catch (e) { reject(e); }
+      });
+      noticeMessage("インポートが完了しました。再読み込みするとロード画面に表示されます。 / Import complete. Reload the page to see the character in the load list.");
+    } catch (error) {
+      console.error("Import failed:", error);
+      noticeMessage("インポートに失敗しました: " + error + " / Import failed.");
+    }
+  });
   return {
     boot,
     noticeMessage,
