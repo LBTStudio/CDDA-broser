@@ -66,8 +66,10 @@ cp -a "$BUILD_DIR/." "$SITE_DIR/"
 # The raw files stay staged as the fallback for older browsers and the
 # stock Emscripten loader.
 for f in "$CDDA_TARGET_WASM" "$CDDA_TARGET_DATA"; do
-  gzip -6 -n -c "$SITE_DIR/$f" > "$SITE_DIR/$f.gz"
-  test -s "$SITE_DIR/$f.gz"
+  if [ -s "$SITE_DIR/$f" ]; then
+    gzip -6 -n -c "$SITE_DIR/$f" > "$SITE_DIR/$f.gz"
+    test -s "$SITE_DIR/$f.gz"
+  fi
 done
 if [ -s "$SITE_DIR/$CDDA_TARGET_WASM_JSPI" ]; then
   gzip -6 -n -c "$SITE_DIR/$CDDA_TARGET_WASM_JSPI" > "$SITE_DIR/$CDDA_TARGET_WASM_JSPI.gz"
@@ -75,7 +77,16 @@ if [ -s "$SITE_DIR/$CDDA_TARGET_WASM_JSPI" ]; then
 fi
 
 for f in index.html "$CDDA_TARGET_JS" "$CDDA_TARGET_WASM" "$CDDA_TARGET_DATA" "$CDDA_TARGET_DATA_JS" Terminus.ttf favicon.ico; do
-  test -s "$SITE_DIR/$f"
+  if [ -s "$SITE_DIR/$f" ]; then
+    test -s "$SITE_DIR/$f"
+  elif [ "$f" = "$CDDA_TARGET_JS" ] || [ "$f" = "$CDDA_TARGET_WASM" ]; then
+    if [ ! -s "$SITE_DIR/$CDDA_TARGET_WASM_JSPI" ]; then
+      echo "ERROR: $f missing from the staged site (and no JSPI pair either)" >&2
+      exit 1
+    fi
+  else
+    test -s "$SITE_DIR/$f"
+  fi
 done
 if [ -s "$SITE_DIR/$CDDA_TARGET_WASM_JSPI" ]; then
   test -s "$SITE_DIR/$CDDA_TARGET_JS_JSPI"

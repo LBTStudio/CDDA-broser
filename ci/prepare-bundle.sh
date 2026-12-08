@@ -73,12 +73,17 @@ check_input() {
 
 check_input "$CDDA_TARGET_DATA"    "data ジョブ / prepare-data.sh"
 check_input "$CDDA_TARGET_DATA_JS" "data ジョブ / prepare-data.sh"
-check_input "$CDDA_TARGET_JS"        "link ジョブ / link.sh"
-check_input "$CDDA_TARGET_WASM"      "link ジョブ / link.sh"
-# JSPI pair (dual-backend builds only): both files or neither.
+# 少なくとも一方のバックエンドペアが必要（dual=両方、単一=そのペアのみ）。
+if [ -s "$CDDA_TARGET_JS" ] || [ -s "$CDDA_TARGET_WASM" ]; then
+    check_input "$CDDA_TARGET_JS"        "link ジョブ / link.sh"
+    check_input "$CDDA_TARGET_WASM"      "link ジョブ / link.sh"
+fi
 if [ -s "$CDDA_TARGET_JS_JSPI" ] || [ -s "$CDDA_TARGET_WASM_JSPI" ]; then
     check_input "$CDDA_TARGET_JS_JSPI"   "link ジョブ (jspi) / link.sh"
     check_input "$CDDA_TARGET_WASM_JSPI" "link ジョブ (jspi) / link.sh"
+fi
+if [ ! -s "$CDDA_TARGET_JS" ] && [ ! -s "$CDDA_TARGET_JS_JSPI" ]; then
+    check_input "$CDDA_TARGET_JS" "link ジョブ / link.sh"
 fi
 check_input build-data/web/index.html "CDDA ソース"
 check_input data/font/Terminus.ttf   "CDDA ソース"
@@ -105,8 +110,10 @@ mkdir -p build
 cp build-data/web/index.html build/
 cp "$CDDA_TARGET_DATA"     build/
 cp "$CDDA_TARGET_DATA_JS"  build/
-cp "$CDDA_TARGET_JS"        build/
-cp "$CDDA_TARGET_WASM"      build/
+if [ -s "$CDDA_TARGET_JS" ] && [ -s "$CDDA_TARGET_WASM" ]; then
+    cp "$CDDA_TARGET_JS"        build/
+    cp "$CDDA_TARGET_WASM"      build/
+fi
 if [ -s "$CDDA_TARGET_JS_JSPI" ] && [ -s "$CDDA_TARGET_WASM_JSPI" ]; then
     cp "$CDDA_TARGET_JS_JSPI"   build/
     cp "$CDDA_TARGET_WASM_JSPI" build/
@@ -122,14 +129,11 @@ echo "[BUNDLE] === 手順 3/3: 成果物の検証 ==="
 # 上流ワークフローが test -s していたものと同一の一覧。
 # 【ここを削ってはいけない】。1 個でも欠けると
 # ブラウザで真っ白な画面になり、原因が分かりにくい。
-for f in \
-    build/index.html \
-    build/$CDDA_TARGET_DATA \
-    build/$CDDA_TARGET_DATA_JS \
-    build/$CDDA_TARGET_JS \
-    build/$CDDA_TARGET_WASM \
-    build/Terminus.ttf \
-    build/favicon.ico
+verify_files="build/index.html build/$CDDA_TARGET_DATA build/$CDDA_TARGET_DATA_JS build/Terminus.ttf build/favicon.ico"
+if [ -s "build/$CDDA_TARGET_WASM" ]; then
+    verify_files="$verify_files build/$CDDA_TARGET_JS build/$CDDA_TARGET_WASM"
+fi
+for f in $verify_files
 do
     if [ ! -s "$f" ]; then
         echo "ERROR: 成果物が欠けています: $f" >&2
@@ -152,7 +156,11 @@ fi
 # 載せ、.wasm もコンパイル済みコードとしてメモリに持つ。
 # したがってこの 2 つの合計は、そのままメモリ消費の下限になる。
 data_mib=$(( $( wc -c < "build/$CDDA_TARGET_DATA" ) / 1048576 ))
-wasm_mib=$(( $( wc -c < "build/$CDDA_TARGET_WASM" ) / 1048576 ))
+if [ -s "build/$CDDA_TARGET_WASM" ]; then
+    wasm_mib=$(( $( wc -c < "build/$CDDA_TARGET_WASM" ) / 1048576 ))
+else
+    wasm_mib=$(( $( wc -c < "build/$CDDA_TARGET_WASM_JSPI" ) / 1048576 ))
+fi
 total_mib="$(( data_mib + wasm_mib ))"
 
 echo "=================================================================="
