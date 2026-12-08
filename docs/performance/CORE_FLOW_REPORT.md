@@ -385,7 +385,14 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   Chromebook estimate: the 50ms+ freezes removed here would be several
   hundred ms there). Turn count was verified 200/200 for the JSPI
   build before slicing; the slice only inserts suspension points and
-  does not read or discard queued SDL events. Kept on
+  does not read or discard queued SDL events. Input integrity on the
+  sliced build was additionally checked by press-count scaling in one
+  session: three consecutive 100-wait blocks cost renderer CPU
+  5.570 / 4.237 / 4.178s (no collapse in later blocks, so presses are
+  neither dropped nor coalesced, and per-100 cost matches the
+  200-wait runs). A HUD pixel comparison against the baseline was
+  inconclusive (the time widget rows could not be identified with
+  certainty) and is not used as evidence. Kept on
   `perf/core-flow-baseline`; not yet deployed to Pages.
 
 ## 手を付けなかったボトルネック
