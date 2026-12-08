@@ -59,8 +59,6 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/input_context.cpp` | `world-yield` → `activity-and-ime` |
 | `src/input_popup.cpp` | `activity-and-ime` → `runtime-efficiency` |
 | `src/main.cpp` | `idbfs-debounce` → `runtime-efficiency` → `browser-runtime` |
-| `src/level_cache.h` | `turn-lightmap-cache` |
-| `src/lightmap.cpp` | `turn-lightmap-cache` |
 | `src/map.cpp` | `browser-runtime` → `large-entity-churn` → `turn-lightmap-cache` |
 | `src/mapbuffer.cpp` | `browser-runtime` → `mapbuffer-fixed-arrays` |
 | `src/mapgen.cpp` | `world-yield` → `activity-and-ime` → `mapgen-phase-counting-sort` |
