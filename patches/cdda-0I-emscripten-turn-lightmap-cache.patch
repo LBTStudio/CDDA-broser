@@ -14,7 +14,7 @@ index ccc586e..ecd4361 100644
          // if false, means tile is under the roof ("inside"), true means tile is "outside"
          // "inside" tiles are protected from sun, rain, etc. (see ter_furn_flag::TFLAG_INDOORS flag)
 diff --git a/src/lightmap.cpp b/src/lightmap.cpp
-index 3cd5505..46ab7bf 100644
+index 3cd5505..a91d183 100644
 --- a/src/lightmap.cpp
 +++ b/src/lightmap.cpp
 @@ -727,6 +727,40 @@ map::apparent_light_info map::apparent_light_helper( const level_cache &map_cach
@@ -29,7 +29,7 @@ index 3cd5505..46ab7bf 100644
 +    struct ApparentLightStamp {
 +        time_point turn;
 +        tripoint_bub_ms player_pos;
-+        int recoil;
++        double recoil;
 +        double range;
 +        bool operator==( const ApparentLightStamp &o ) const {
 +            return turn == o.turn && player_pos == o.player_pos && recoil == o.recoil && range == o.range;
