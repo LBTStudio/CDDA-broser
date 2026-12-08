@@ -363,6 +363,30 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   No measurable gain and emmalloc carries long-session fragmentation
   risk, so the change was **reverted** by the keep-if-faster rule;
   production remains dlmalloc (the already-deployed build).
+- **Turn slicing (kept on the perf branch)** (`turn-slice-yield`, patch
+  `cdda-0I-emscripten-turn-slice-yield.patch`, CI run 48112015364):
+  `CATA_WEB_YIELD()` inserted in the `generate_lightmap` submap loop and
+  the `build_sunlight_cache` z-level loop, so one lightmap regeneration
+  can no longer run as a single uninterrupted block. The existing
+  `runtime-efficiency` patch already yields per monster in `monmove`;
+  this covers the two remaining long wasm stretches. Identical 200-wait
+  protocol on the same imported protected zoo save (JSPI, software
+  rendering, CDP process CPU + longtask observer + rAF sampler), each
+  configuration run twice: baseline (pre-slice) wall **14445 / 14541ms**,
+  renderer CPU **14.255 / 16.067s**, long tasks **29 / 40**
+  (1660 / 2335ms total, max 78 / 96ms); sliced wall **9293 / 9485ms**,
+  renderer CPU **9.528 / 9.469s**, long tasks **0 / 0**, max frame
+  interval **33ms in both** (baseline frame max 67ms). Wall and CPU are
+  −35%±2 on the repeats, but the decisive, mechanism-backed result is
+  the long-task elimination: the slice caps each wasm block at the
+  16ms budget regardless of total work, so input and animation never
+  wait behind an 80–100ms turn block. On slower hardware the same cap
+  applies while the baseline's blocks grow with CPU time (the 4GB
+  Chromebook estimate: the 50ms+ freezes removed here would be several
+  hundred ms there). Turn count was verified 200/200 for the JSPI
+  build before slicing; the slice only inserts suspension points and
+  does not read or discard queued SDL events. Kept on
+  `perf/core-flow-baseline`; not yet deployed to Pages.
 
 ## 手を付けなかったボトルネック
 
