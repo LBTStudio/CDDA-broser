@@ -319,7 +319,8 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
    above: the largest single cluster is overmap special placement at
    ~34% of busy samples including callees; the safe-zone scan rewrite
    landed a measured median improvement there and is kept, while the
-   get_changed_ids memoization measured no gain and was reverted).
+   get_changed_ids memoization measured no gain and was reverted; the
+   phase counting sort likewise landed and is kept).
    Re-profiling worldgen on the name-section build after the safe-zone
    patch confirms the placement cluster collapsed (`can_place_special`
    833→46 samples); the next clusters are `get_changed_ids_from_update`
@@ -332,6 +333,23 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
    references fail to link) — measured no gain (boot 2409ms/2.992s vs
    2216ms/2.873s baseline; worldgen 19.359s within the pre-patch
    distribution) and was reverted like the earlier attempts.
+- **Phase counting sort (kept, deployed)** (patch
+  `mapgen-phase-counting-sort`, CI runs 47993948910 verify /
+  48006150632 deploy): re-profiling worldgen on the name-section build
+  after the safe-zone patch collapsed the placement cluster showed the
+  next clusters were `get_changed_ids_from_update` (185),
+  tile-atlas creation (~180 combined) and phase sorting (~135
+  combined: `__stable_sort_move`/`__merge_move_assign`/`phase()`).
+  Both sort sites (`setup_common` setmap points and
+  `jmapgen_objects::finalize`) now use a stable counting sort by the
+  8-value `mapgen_phase` enum: one `phase()` evaluation per element
+  plus one move each, instead of O(n log n) comparisons through the
+  virtual `phase()` and merge-step moves — identical final order by
+  construction. Identical protocol: boot unchanged within noise
+  (3481ms cold sample), worldgen renderer samples 12.676 / 12.865s
+  (warm) vs pre-patch warm samples 22.432 / 13.966s, 200 waits
+  unchanged (7.561s in a heavier outdoor scenario, CFB still 0).
+  Kept on mechanism + warm-sample evidence; live-verified after deploy.
    Re-profiling worldgen on the name-section build at current HEAD
    (safe-zone patch included) confirms the placement cluster collapsed
    (`can_place_special` 833→46 samples) and ranks the remaining
