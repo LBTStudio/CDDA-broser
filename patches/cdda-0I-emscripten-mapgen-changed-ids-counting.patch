@@ -1,0 +1,51 @@
+diff --git a/src/mapgen.cpp b/src/mapgen.cpp
+index eb5b3fd..09600ff 100644
+--- a/src/mapgen.cpp
++++ b/src/mapgen.cpp
+@@ -8843,18 +8843,42 @@ std::pair<std::map<ter_id, int>, std::map<furn_id, int>> get_changed_ids_from_up
+     fake_md.skip = { mapgen_phase::zones };
+ 
+     if( update_function->second.funcs()[0]->update_map( fake_md ).success() ) {
++        // Count into flat arrays indexed by id value instead of per-tile
++        // std::map insertions (tree walk + node refcount per tile), then
++        // build the result maps from the nonzero entries only. The
++        // returned maps are identical to the per-tile counting version.
++        std::vector<int> ter_counts;
++        std::vector<int> furn_counts;
+         for( int z = -OVERMAP_DEPTH; z <= OVERMAP_DEPTH; z++ ) {
+             for( const tripoint_omt_ms &pos : tmp_map.points_on_zlevel( z ) ) {
+-                const ter_id &ter_at_pos = tmp_map.ter( pos );
++                const ter_id ter_at_pos = tmp_map.ter( pos );
+                 if( ter_at_pos != base_ter ) {
+-                    terrains[ter_at_pos] += 1;
++                    const int idx = ter_at_pos.to_i();
++                    if( idx >= static_cast<int>( ter_counts.size() ) ) {
++                        ter_counts.resize( idx + 1, 0 );
++                    }
++                    ter_counts[idx] += 1;
+                 }
+                 if( tmp_map.has_furn( pos ) ) {
+-                    const furn_id &furn_at_pos = tmp_map.furn( pos );
+-                    furnitures[furn_at_pos] += 1;
++                    const furn_id furn_at_pos = tmp_map.furn( pos );
++                    const int idx = furn_at_pos.to_i();
++                    if( idx >= static_cast<int>( furn_counts.size() ) ) {
++                        furn_counts.resize( idx + 1, 0 );
++                    }
++                    furn_counts[idx] += 1;
+                 }
+             }
+         }
++        for( size_t i = 0; i < ter_counts.size(); i++ ) {
++            if( ter_counts[i] > 0 ) {
++                terrains[ter_id( static_cast<int>( i ) )] = ter_counts[i];
++            }
++        }
++        for( size_t i = 0; i < furn_counts.size(); i++ ) {
++            if( furn_counts[i] > 0 ) {
++                furnitures[furn_id( static_cast<int>( i ) )] = furn_counts[i];
++            }
++        }
+     }
+     return std::make_pair( terrains, furnitures );
+ }
