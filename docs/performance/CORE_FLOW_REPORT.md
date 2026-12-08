@@ -332,6 +332,20 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
    references fail to link) — measured no gain (boot 2409ms/2.992s vs
    2216ms/2.873s baseline; worldgen 19.359s within the pre-patch
    distribution) and was reverted like the earlier attempts.
+   Re-profiling worldgen on the name-section build at current HEAD
+   (safe-zone patch included) confirms the placement cluster collapsed
+   (`can_place_special` 833→46 samples) and ranks the remaining
+   clusters: `get_changed_ids_from_update` (185), tile-atlas creation
+   (`texSubImage2D` 119 + atlas/color ≈180 combined) and phase sorting
+   (≈135 combined). One targeted experiment there — flat-array
+   counting in `get_changed_ids_from_update` instead of per-tile
+   `std::map` insertions (patch `mapgen-changed-ids-counting`) —
+   measured against the identical protocol: boot 2409ms/2.992s (vs
+   2216ms/2.873s baseline), worldgen renderer samples 19.359 (cold) /
+   12.676 / 12.865 (warm) vs pre-patch 18.198 / 22.432 / 13.966 —
+   distributions overlap heavily under scenario variance and no gain
+   is measurable at n=3, so it was **reverted** like the earlier
+   attempts. Production patches remain the safe-zone rewrite only.
 3. **wasm compile variance (~250–1000ms)**: machine-dependent; overlaps
    nothing on the current critical path after this change's ordering.
 4. **CPU usage**: now directly sampled per phase via CDP process
