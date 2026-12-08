@@ -53,6 +53,7 @@ browser-runtime
 mapbuffer-fixed-arrays
 visible-creature-position-cache
 large-entity-churn
+vis-probe
 target-view-controls
 treatment-highlight
 overmap-safe-zone-scan
@@ -137,6 +138,7 @@ grep -q "CDDA_SET_TEXT_INPUT"                      src/sdltiles.cpp
 grep -q "cdda_web_wants_ime"                       src/sdltiles.cpp
 grep -q "cddaImeState"                             src/sdltiles.cpp
 grep -q "for_each_unique_vehicle_turn_work_item" src/map.cpp
+grep -q "vis-probe.log"                          src/map.cpp
 grep -Fq "get_vehicle_zones( int zlev, bool refresh_cache = true )" src/map.h
 grep -Fq "if( rebuild && refresh_cache )" src/map.cpp
 grep -Fq "get_vehicle_zones( here.get_abs_sub().z(), /* refresh_cache = */ false )" src/clzones.cpp

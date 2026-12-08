@@ -1,0 +1,50 @@
+diff --git a/src/map.cpp b/src/map.cpp
+index f1731ee..afecc72 100644
+--- a/src/map.cpp
++++ b/src/map.cpp
+@@ -6,6 +6,7 @@
+ #include <array>
+ #include <climits>
+ #include <cmath>
++#include <cstdio>
+ #include <cstdlib>
+ #include <optional>
+ #include <ostream>
+@@ -6778,6 +6779,37 @@ void map::update_visibility_cache( const int zlev )
+         return;
+     }
+ 
++    // [CDDA-BROWSER] TEMPORARY PROBE (remove after measurement): per-second
++    // count of visibility-cache passes by z-level, to find why the full
++    // bubble is recomputed several times per turn. printf is not observable
++    // in the browser console, so write to the VFS instead.
++    {
++        static int probe_runs = 0;
++        static int probe_z[OVERMAP_HEIGHT + OVERMAP_DEPTH + 1] = {};
++        static double probe_last = 0.0;
++        ++probe_runs;
++        ++probe_z[clamp( zlev, -OVERMAP_DEPTH, OVERMAP_HEIGHT ) + OVERMAP_DEPTH];
++        const double probe_now = cata_web::now_ms();
++        if( probe_now - probe_last >= 1000.0 ) {
++            FILE *fp = std::fopen( "/tmp/vis-probe.log", "a" );
++            if( fp ) {
++                std::fprintf( fp, "runs=%d", probe_runs );
++                for( int i = 0; i < OVERMAP_HEIGHT + OVERMAP_DEPTH + 1; ++i ) {
++                    if( probe_z[i] ) {
++                        std::fprintf( fp, " z%d=%d", i - OVERMAP_DEPTH, probe_z[i] );
++                    }
++                }
++                std::fprintf( fp, "\\n" );
++                std::fclose( fp );
++            }
++            probe_runs = 0;
++            for( int &v : probe_z ) {
++                v = 0;
++            }
++            probe_last = probe_now;
++        }
++    }
++
+     if( pos.z() - zlev < fov_3d_z_range && zlev > -OVERMAP_DEPTH ) {
+         update_visibility_cache( zlev - 1 );
+     }
