@@ -417,9 +417,11 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   `cata_tiles.cpp` at the pinned 0.I tree, no build): (a) the full
   draw-points regeneration runs whenever `map::build_map_cache` sees a
   dirty seen cache (`src/map.cpp` calls
-  `tilecontext->set_draw_cache_dirty()`), which in a busy scene is
-  every turn (`draw_points_cache_dirty` clear + rebuild loop over rows ×
-  z-levels in `cata_tiles::draw`); (b) `apparent_light_at` is NOT
+  `tilecontext->set_draw_cache_dirty()` inside `if( seen_cache_dirty )`);
+  whether that fires every turn in a busy scene is **not yet measured**
+  and needs an instrumented build before the invalidation-narrowing idea
+  can be judged - the regeneration loop over rows × z-levels lives in
+  `cata_tiles::draw`; (b) `apparent_light_at` is NOT
   called from `cata_tiles.cpp` at all - its 6.5-9.8% is creature/vision
   code, so renderer work will not touch the top profile entry; (c) the
   renderer's own cost is scattered across `draw`,
