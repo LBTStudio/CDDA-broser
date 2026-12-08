@@ -1,5 +1,5 @@
 diff --git a/src/lightmap.cpp b/src/lightmap.cpp
-index 3cd5505..71c5177 100644
+index 3cd5505..c343092 100644
 --- a/src/lightmap.cpp
 +++ b/src/lightmap.cpp
 @@ -16,6 +16,7 @@
@@ -32,56 +32,3 @@ index 3cd5505..71c5177 100644
          for( int smy = 0; smy < my_MAPSIZE; ++smy ) {
              const submap *cur_submap = get_submap_at_grid( tripoint_rel_sm{ smx, smy, zlev } );
              if( cur_submap == nullptr ) {
-@@ -727,9 +736,13 @@ map::apparent_light_info map::apparent_light_helper( const level_cache &map_cach
- {
-     avatar const &u = get_avatar();
-     const int dist = rl_dist( u.pos_bub(), p );
-+    // [CDDA-BROWSER] Hoist the per-tile invariants: unimpaired_range() is
-+    // recomputed up to 9 times per tile (once here plus once per visible
-+    // neighbour in the opaque case) and get_avatar() twice more below.
-+    const int range = u.unimpaired_range();
-     const float abs_vis =
-         std::max( map_cache.seen_cache[p.x()][p.y()], map_cache.camera_cache[p.x()][p.y()] );
--    const float vis = dist > u.unimpaired_range() ? map_cache.camera_cache[p.x()][p.y()] : abs_vis;
-+    const float vis = dist > range ? map_cache.camera_cache[p.x()][p.y()] : abs_vis;
-     const bool obstructed = vis <= LIGHT_TRANSPARENCY_SOLID + 0.1;
-     const bool abs_obstructed = abs_vis <= LIGHT_TRANSPARENCY_SOLID + 0.1;
- 
-@@ -739,8 +752,8 @@ map::apparent_light_info map::apparent_light_helper( const level_cache &map_cach
-     };
- 
-     // possibly reduce view if aiming (also blocks light)
--    if( get_avatar().recoil < MAX_RECOIL ) {
--        if( get_avatar().cant_see( p ) ) {
-+    if( u.recoil < MAX_RECOIL ) {
-+        if( u.cant_see( p ) ) {
-             return { true, true, 0.0 };
-         }
-     }
-@@ -778,7 +791,7 @@ map::apparent_light_info map::apparent_light_helper( const level_cache &map_cach
-             if( is_opaque( neighbour ) ) {
-                 continue;
-             }
--            if( ( rl_dist( u.pos_bub().xy(), neighbour ) > u.unimpaired_range() &&
-+            if( ( rl_dist( u.pos_bub().xy(), neighbour ) > range &&
-                   map_cache.camera_cache[neighbour.x()][neighbour.y()] == 0 ) ||
-                 ( map_cache.seen_cache[neighbour.x()][neighbour.y()] == 0 &&
-                   map_cache.camera_cache[neighbour.x()][neighbour.y()] == 0 ) ) {
-@@ -803,6 +816,8 @@ lit_level map::apparent_light_at( const tripoint_bub_ms &p,
- {
-     Character &player_character = get_player_character();
-     const int dist = rl_dist( player_character.pos_bub(), p );
-+    // [CDDA-BROWSER] Computed once and reused by the range check below.
-+    const int range = player_character.unimpaired_range();
- 
-     // Clairvoyance overrides everything.
-     if( cache.u_clairvoyance > 0 && dist <= cache.u_clairvoyance ) {
-@@ -816,7 +831,7 @@ lit_level map::apparent_light_at( const tripoint_bub_ms &p,
- 
-     // Unimpaired range is an override to strictly limit vision range based on various conditions,
-     // but the player can still see light sources
--    if( dist > player_character.unimpaired_range() && map_cache.camera_cache[p.x()][p.y()] == 0.0 ) {
-+    if( dist > range && map_cache.camera_cache[p.x()][p.y()] == 0.0 ) {
-         if( !a.abs_obstructed && map_cache.sm[p.x()][p.y()] > 0.0 ) {
-             return lit_level::BRIGHT_ONLY;
-         }
