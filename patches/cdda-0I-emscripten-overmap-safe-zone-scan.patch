@@ -1,0 +1,46 @@
+diff --git a/src/overmap.cpp b/src/overmap.cpp
+index d068ac0..abf150c 100644
+--- a/src/overmap.cpp
++++ b/src/overmap.cpp
+@@ -7186,13 +7186,34 @@ bool overmap::can_place_special( const overmap_special &special, const tripoint_
+     const overmap_special_spawns &spawns = special.get_monster_spawns();
+     if( spawns.group ) {
+         const point_abs_omt base = coords::project_to<coords::omt>( this->pos() );
+-        for( int x = p.x() - spawns.radius.max; x <= p.x() + spawns.radius.max; x++ ) {
+-            for( int y = p.y() - spawns.radius.max; y <= p.y() + spawns.radius.max; y++ ) {
+-                const tripoint_abs_omt target = tripoint_abs_omt{ base, p.z() } + point_rel_omt{ x, y };
+-                if( overmap_buffer.get_existing( coords::project_to<coords::om>( target.xy() ) ) ) {
+-                    const std::optional<overmap_special_id> spec = overmap_buffer.overmap_special_at( target );
+-                    if( spec.has_value() &&
+-                        spec.value().obj().has_flag( "SAFE_AT_WORLDGEN" ) ) {
++        const tripoint_abs_omt center{ base, p.z() };
++        const int r = spawns.radius.max;
++        // Equivalent to scanning every tile in the box for a SAFE_AT_WORLDGEN
++        // special (place_special maintains safe_at_worldgen for exactly
++        // those locations), but visits only the safe locations in the
++        // overlapping overmaps instead of a hash lookup per tile.
++        const tripoint_abs_omt lo = center + point_rel_omt{ -r, -r };
++        const tripoint_abs_omt hi = center + point_rel_omt{ r, r };
++        const point_abs_om om_min = coords::project_to<coords::om>( lo.xy() );
++        const point_abs_om om_max = coords::project_to<coords::om>( hi.xy() );
++        for( int omx = om_min.x(); omx <= om_max.x(); omx++ ) {
++            for( int omy = om_min.y(); omy <= om_max.y(); omy++ ) {
++                const tripoint_abs_omt tile =
++                    lo + point_rel_omt{ omx * OMAPX - lo.x(), omy * OMAPY - lo.y() };
++                const overmap *om = overmap_buffer.get_existing(
++                                        coords::project_to<coords::om>( tile.xy() ) );
++                if( !om ) {
++                    continue;
++                }
++                const point_abs_omt om_base = coords::project_to<coords::omt>( om->pos() );
++                for( const tripoint_om_omt &loc : om->safe_at_worldgen ) {
++                    if( loc.z() != p.z() ) {
++                        continue;
++                    }
++                    const tripoint_abs_omt target = tripoint_abs_omt{ om_base, loc.z() } +
++                                                    point_rel_omt{ loc.x(), loc.y() };
++                    if( target.x() >= lo.x() && target.x() <= hi.x() &&
++                        target.y() >= lo.y() && target.y() <= hi.y() ) {
+                         return false;
+                     }
+                 }

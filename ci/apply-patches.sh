@@ -55,6 +55,7 @@ visible-creature-position-cache
 large-entity-churn
 target-view-controls
 treatment-highlight
+overmap-safe-zone-scan
 "
 
 for name in $PATCHES; do
@@ -119,6 +120,7 @@ grep -q "World mod interactions were not covered"  src/init.cpp
 # activity-and-ime パッチが共通マクロ + 日本語コメントに置き換えるため、
 # 最終状態の目印はマクロ名で確認する。
 grep -q "CATA_WEB_YIELD"                           src/mapgen.cpp
+grep -q "instead of a hash lookup per tile"        src/overmap.cpp
 grep -q "fsSyncDebounceMs"                         src/main.cpp
 grep -q "mount_idbfs( idbfs_dir.c_str() )"         src/main.cpp
 grep -q "fsPersistenceReady"                       src/main.cpp
