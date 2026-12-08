@@ -413,6 +413,25 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   not to draw blocks. Chromebook-class smoothness needs draw-path work
   (draw-cache invalidation / per-tile caching), which is a renderer
   project outside this patch.
+- **Renderer scoping for the next project** (source read of
+  `cata_tiles.cpp` at the pinned 0.I tree, no build): (a) the full
+  draw-points regeneration runs whenever `map::build_map_cache` sees a
+  dirty seen cache (`src/map.cpp` calls
+  `tilecontext->set_draw_cache_dirty()`), which in a busy scene is
+  every turn (`draw_points_cache_dirty` clear + rebuild loop over rows ×
+  z-levels in `cata_tiles::draw`); (b) `apparent_light_at` is NOT
+  called from `cata_tiles.cpp` at all - its 6.5-9.8% is creature/vision
+  code, so renderer work will not touch the top profile entry; (c) the
+  renderer's own cost is scattered across `draw`,
+  `draw_terrain`, `get_terrain_orientation`, `draw_critter_above`
+  (each 1-3%) plus the minimap (~3.7%), i.e. no single function to
+  patch. Candidate structural changes, in risk order: invalidate the
+  draw points cache only when terrain/items/visibility changed rather
+  than on any map-cache dirty (needs a finer signal from map.cpp), and
+  skip the per-turn draw while input is queued (during rapid turns the
+  frame is fully redrawn every turn). Both are multi-file changes that
+  need their own A/B under the 4× CPU throttle; none has been built
+  yet.
 
 ## 手を付けなかったボトルネック
 
