@@ -258,6 +258,25 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   not a discrete game hot loop; JSPI-first selection (current
   production default) is the mitigation, and the remaining exposure
   is browsers without `WebAssembly.promising`.
+  Symbol identification of the JSPI turn leaders (31372/31373 cluster)
+  on a current-HEAD name-section JSPI build under normal conditions
+  (no debug map-reveal; debug-spawned zombies adjacent, safe mode
+  disabled; window truncated by character death at ~96 turns, so
+  indicative only): top self-time is
+  `creature_tracker::flood_fill_zone` 92 samples (7.3% of busy) and
+  `map::apparent_light_helper` 92 (7.3%), followed by
+  `map::build_sunlight_cache` 87 (6.9%), `map::apparent_light_at` 81
+  (6.4%), `map::field_at` 56 (4.4%) and `map::generate_lightmap` 45
+  (3.6%) — the lightmap functions plus castLight variants total
+  ≈31% of busy samples. Both leaders are already the optimized
+  paths: flood_fill_zone is zone-memoized per turn (only the first
+  monster in a zone fills), and build_sunlight_cache has
+  fully-outside/fully-inside fast fills. The remaining equivalents
+  (single-maptile predicate fusion in the flood-fill lambda,
+  per-turn apparent-light caching) promise at most ~2–3% of turn
+  CPU — below the ±10% run-to-run variance of the 200-wait protocol —
+  with non-trivial semantic risk, so no patch was kept on this
+  evidence; the cluster is inherent per-turn lightmap regeneration.
 - **Measurement save protection** (process, learned from lost
   characters): quicksave at game start writes only world metadata, and
   a reload/browser reset landing inside the debounced IDBFS sync loses
