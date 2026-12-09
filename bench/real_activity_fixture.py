@@ -186,13 +186,23 @@ script = r'''
     console.log('fixture:newgame', mode);
     await pause(30000 * T); await shot();
     if (mode === 'read') {
-        key('F5'); await pause(1200 * T);
+        // The character must (a) be in-game and (b) have taken one action
+        // before quicksave() is eligible (it early-returns while
+        // moves_since_last_save is 0). A '.' wait sent now is held by the
+        // input queue and executes on the first in-game turn, which makes the
+        // following F5 land; both keys keep their order through the queue.
+        // Under CPU throttle worldgen finishes long after these keypresses,
+        // so a fixed pause here was inherently racy (observed: F5 during
+        // worldgen ignored, then F5 during reading ignored - no save ever).
+        key('.'); key('F5'); await waitSave(180000);
         // The spawned skill book is the only book in the starting inventory.
         key('R'); await pause(500 * T); key('Enter'); await pause(2500 * T); await shot();
         // First read identifies the book. Capture the verified level-4 state
         // before beginning timed reading; never infer it from the setup command.
+        // The save already on disk is the '.'+F5 one taken before reading
+        // started; F5 during reading is ignored, so just read that file.
         if (initialLevel === 4) {
-            await quickSaveToDisk(30000, 6); initialSave = readPlayerSave();
+            initialSave = await waitSave(60000);
             if (initialSave.player.skills.mechanics.knowledgeLevel !== 4) {
                 throw new Error('Level-4 fixture initialization was not confirmed in save');
             }
@@ -220,7 +230,12 @@ script = r'''
         // after completion it gives us a verified current ACT_NULL snapshot.
         // Blindly sending Y after completion opens the zone manager instead
         // of answering an interruption, swallowing F5 and returning stale data.
-        await quickSaveToDisk(30000, 6);
+        key('F5');
+        // During reading F5 is ignored; the pre-reading save from the
+        // '.'+F5 above is what readPlayerSave would return here. The
+        // savedComplete check below therefore fails while reading, which is
+        // the intended trigger for the '.'+Y interruption.
+        try { await waitSave(8000); } catch (_) {}
         const snapshot = readPlayerSave();
         const savedComplete = snapshot.turn > initialSave.turn &&
             snapshot.player.activity.type === 'ACT_NULL';
