@@ -59,7 +59,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/input_context.cpp` | `world-yield` → `activity-and-ime` |
 | `src/input_popup.cpp` | `activity-and-ime` → `runtime-efficiency` |
 | `src/main.cpp` | `idbfs-debounce` → `runtime-efficiency` → `browser-runtime` |
-| `src/map.cpp` | `browser-runtime` → `large-entity-churn` → `visibility-narrow` |
+| `src/map.cpp` | `browser-runtime` → `large-entity-churn` → `visibility-parallel` |
 | `src/mapbuffer.cpp` | `browser-runtime` → `mapbuffer-fixed-arrays` |
 | `src/mapgen.cpp` | `world-yield` → `activity-and-ime` → `mapgen-phase-counting-sort` |
 | `src/overmap.cpp` | `world-yield` → `activity-and-ime` → `overmap-safe-zone-scan` |
