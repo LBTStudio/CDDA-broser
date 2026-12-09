@@ -523,6 +523,18 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   slice-only 26–44 / 2108–3670ms / max 141–151ms / p95 83–117ms - no
   clear throttled change within the spread. Kept by the renderer-CPU
   rule; deployed to Pages together with the slice.
+- **Input-pending draw throttle (reverted)** (`input-draw-throttle`,
+  removed in `7377044`): `cata_web::input_pending()` (sdltiles pending
+  queue) used by `cata_tiles::draw` to cap map redraws at 20fps while
+  input is queued. Unthrottled 200 waits: wall 9030ms, renderer 8.650s,
+  long tasks 0 vs the narrow build's 9137/10852ms, 8.679/6.982s,
+  1/0 - no difference beyond variance. Under the 4× throttle (valid
+  window, 5479ms): 45 long tasks / 3839ms / max 150ms / p95 100ms vs
+  the narrow build's 32 / 3143ms / 171 / 117 and slice-only
+  26-44 / 2108-3670ms - no improvement. Reverted by the keep-if-faster
+  rule; CI also caught two real compile issues first (a merged include
+  line and a cata_web_yield.h hunk that no longer matched), fixed by
+  declaring `input_pending` locally.
 - **Per-block attribution under the 4× throttle** (narrow build, fresh
   page, anchored profiler samples bucketed into each long-task window):
   the 25-wait window contained **zero long tasks**, so no block chain
