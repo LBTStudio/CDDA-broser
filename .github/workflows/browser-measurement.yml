@@ -131,7 +131,7 @@ jobs:
           BUNDLE="$GITHUB_WORKSPACE/bench/out/browser-measurement/bundle"
           mkdir -p "$BUNDLE"
           BASE_URL="${BASE_URL%/}"
-          for asset in index.html cataclysm-tiles.js cataclysm-tiles.wasm cataclysm-tiles.data cataclysm-tiles.data.js Terminus.ttf favicon.ico; do
+          for asset in index.html shell.css profile.js asset-cache.js ime-bridge.js shell.js boot.js persistence.js mod-installer.js error-reporting.js cataclysm-tiles.js cataclysm-tiles.wasm cataclysm-tiles-jspi.js cataclysm-tiles-jspi.wasm cataclysm-tiles.data cataclysm-tiles.data.js Terminus.ttf favicon.ico; do
             echo "[download] $asset"
             curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
               -H 'Cache-Control: no-cache' "$BASE_URL/$asset" -o "$BUNDLE/$asset"
@@ -162,7 +162,7 @@ jobs:
         run: |
           set -euo pipefail
           BUNDLE="$GITHUB_WORKSPACE/bench/out/browser-measurement/bundle"
-          for asset in index.html cataclysm-tiles.js cataclysm-tiles.wasm cataclysm-tiles.data cataclysm-tiles.data.js Terminus.ttf favicon.ico; do
+          for asset in index.html shell.css profile.js asset-cache.js ime-bridge.js shell.js boot.js persistence.js mod-installer.js error-reporting.js cataclysm-tiles.js cataclysm-tiles.wasm cataclysm-tiles-jspi.js cataclysm-tiles-jspi.wasm cataclysm-tiles.data cataclysm-tiles.data.js Terminus.ttf favicon.ico; do
             test -s "$BUNDLE/$asset" || { echo "::error::Missing full-build artifact asset: $asset"; exit 1; }
           done
           (cd "$BUNDLE" && sha256sum *) | tee "$GITHUB_WORKSPACE/bench/out/browser-measurement/bundle-sha256.txt"
