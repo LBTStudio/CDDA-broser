@@ -507,6 +507,22 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   save's options, so the z-cone multiplier of the visibility passes is
   not evidenced; the source of the ~3.7 passes per turn still needs a
   probe that logs each pass (zlev + caller).
+- **Visibility narrowing (kept)** (`visibility-narrow`, patch
+  `cdda-0I-emscripten-visibility-narrow.patch`, CI 48281159163): the
+  pass probe showed every visibility update walking **z1 down to z-9**
+  (11 levels, ~19 top-level calls/s = one per turn), each running the
+  full 132×132 apparent-light scan. The patch fills the level's
+  visibility cache with BLANK when its seen and camera caches are all
+  zero (clairvoyance falls back to the full scan, so the result is
+  semantically identical; verified visually - the rendered map is
+  unchanged, 74.5% non-black as before). Unthrottled 200-wait A/B vs
+  slice-only: renderer CPU **8.679 / 6.982s vs 9.528 / 9.469s**
+  (−9% / −26% on repeats), wall 9137 / 10852ms vs 9293 / 9485ms,
+  long tasks 1 (55ms) / 0 vs 0 / 0. Under 4× CPU throttling (fresh page,
+  single observer): 32 long tasks / 3143ms / max 171ms / p95 117ms vs
+  slice-only 26–44 / 2108–3670ms / max 141–151ms / p95 83–117ms - no
+  clear throttled change within the spread. Kept by the renderer-CPU
+  rule; deployed to Pages together with the slice.
 - **Deployed**: `turn-slice-yield` (with the whole measured perf stack at
   branch HEAD `b2173ae`) was fast-forwarded to `main` and deployed to
   Pages in workflow run 48178320687 (main `fc03dcd` → `b2173ae`). Live
