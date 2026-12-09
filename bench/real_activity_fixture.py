@@ -243,6 +243,23 @@ script = r'''
 '''.replace('MODE', json.dumps(mode)).replace('VARIANT', json.dumps(variant)).replace(
     'POPULATION', json.dumps(population)).replace('INITIAL_LEVEL', str(initial_level)).replace(
     'GRAPHICS_BACKEND', json.dumps(renderer)).replace('FIXTURE', json.dumps(fixture))
+# Load the instrumentation as the LAST deferred script instead of an inline
+# script before </body>. Inline scripts run before every deferred one, so the
+# fixture used to reference `Module` (and CDDA_ON_IDBFS_MOUNTED) before
+# shell.js/persistence.js had created them - a ReferenceError at line 135 that
+# killed the whole fixture after the shell was split into deferred files
+# (every CI browser-measurement run since then died with
+# "No fixture:newgame marker in 180 seconds"). As the last deferred script it
+# runs after error-reporting.js: window.Module exists, the IDBFS-mount hook
+# can be wrapped, and Module.arguments/onRuntimeInitialized are still consumed
+# only when boot.js's asynchronous runtime start reaches them.
+js_body = script.strip()
+assert js_body.startswith('<script>') and js_body.endswith('</script>')
+js_body = js_body[len('<script>'): -len('</script>')]
+instrumentation = bundle / ('fixture-instrumentation-' + variant + '.js')
+instrumentation.write_text(js_body, encoding='utf-8', newline='\n')
 output = bundle / ('fixture-' + variant + '.html')
-output.write_text(html.replace('</body>', script + '</body>'))
+output.write_text(
+    html.replace('</body>', '<script defer src="' + instrumentation.name + '"></script></body>'),
+    encoding='utf-8', newline='\n')
 print(output)
