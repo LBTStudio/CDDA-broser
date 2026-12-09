@@ -226,21 +226,18 @@ script = r'''
     const beforeInterrupt = initialLevel === 4 ?
         await shot('before-interruption') : null;
     if (initialLevel === 4) {
-        // First try a normal save. During reading/modal input F5 is ignored;
-        // after completion it gives us a verified current ACT_NULL snapshot.
-        // Blindly sending Y after completion opens the zone manager instead
-        // of answering an interruption, swallowing F5 and returning stale data.
-        key('F5');
-        // During reading F5 is ignored; the pre-reading save from the
-        // '.'+F5 above is what readPlayerSave would return here. The
-        // savedComplete check below therefore fails while reading, which is
-        // the intended trigger for the '.'+Y interruption.
-        try { await waitSave(8000); } catch (_) {}
+        // Retry F5 until a save actually lands. During reading F5 is
+        // ignored, so this waits out the tail of the reading whatever its
+        // wall-clock end is; the moment the book finishes (or is
+        // interrupted) the next F5 produces a fresh ACT_NULL snapshot.
+        // Never send 'Y' blind here: with no interruption prompt on screen
+        // it opens the zone manager, which swallows every later keypress
+        // (observed: the movement phase then measured turn delta 0).
+        await quickSaveToDisk(30000, 12);
         const snapshot = readPlayerSave();
-        const savedComplete = snapshot.turn > initialSave.turn &&
-            snapshot.player.activity.type === 'ACT_NULL';
-        if (!savedComplete) {
-            key('.'); await pause(700 * T); key('Y'); await pause(700 * T);
+        if (!(snapshot.turn > initialSave.turn &&
+              snapshot.player.activity.type === 'ACT_NULL')) {
+            throw new Error('post-observation save is not a fresh ACT_NULL snapshot');
         }
     }
     // Debug-started sleep does not increment ordinary action save bookkeeping.
