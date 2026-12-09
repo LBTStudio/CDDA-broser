@@ -531,6 +531,17 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   too large for a single window to decide the next narrowing target.
   The reliable throttled statement stays: no clear improvement yet,
   and the remaining blocks are not yet attributed.
+- **Real-device feedback (user)**: after the `5ca9cf6` deployment, mashing
+  movement keys still feels laggy on the user's hardware. This is the
+  first real-device signal and it says the smoothness target is not met
+  there, consistent with the throttled proxy. Next structural step is a
+  renderer redesign (draw-points cache is rebuilt every turn because
+  creatures are part of the cached layers, so a tile-level cache or a
+  draw-skip while input is queued is the remaining direction), not a
+  micro-optimization. The multi-window harness now has a validity gate
+  (a window counts only if 60 waits take >5 s under 4x throttle), which
+  rejected several earlier "zero long task" windows as menu-state
+  artifacts.
 - **Deployed**: `turn-slice-yield` (with the whole measured perf stack at
   branch HEAD `b2173ae`) was fast-forwarded to `main` and deployed to
   Pages in workflow run 48178320687 (main `fc03dcd` → `b2173ae`). Live
