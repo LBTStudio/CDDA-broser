@@ -519,6 +519,16 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   Reverted to the serial narrowing; the -pthread/COI/pool build
   infrastructure stays. Next attempt would need PROXY_TO_PTHREAD or
   pre-initialized workers plus a way to dump worker state on hang.
+  Current branch state (`6b5b8c3`, TEMPORARY probe, not deployed): the
+  patch in `cdda-0I-emscripten-visibility-parallel.patch` now spawns
+  **one** worker (`thread_count = min(levels.size(), 1)`, dynamic work
+  stealing over the level list) so the next run isolates thread
+  startup/join from multi-worker contention; the narrowing's BLANK fill
+  is preserved inside the same patch. Review note (static): per-level
+  writes go to disjoint `visibility_cache` slots and `seen_counts`
+  entries, and `overmap_buffer.set_seen` stays on the main-thread tail,
+  so the single-worker probe is data-race-free by construction; the
+  remaining runtime risk is the same join-servicing deadlock hypothesis.
 - **VFS-probe timing of the lightmap path** (probe written to
   `/tmp/lm-probe2.log` and read back through the page's FS; printf was
   unobservable; probe reverted in `57a4bd1`): idle, `generate_lightmap`
@@ -546,8 +556,9 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   save's options, so the z-cone multiplier of the visibility passes is
   not evidenced; the source of the ~3.7 passes per turn still needs a
   probe that logs each pass (zlev + caller).
-- **Visibility narrowing (kept)** (`visibility-narrow`, patch
-  `cdda-0I-emscripten-visibility-narrow.patch`, CI 48281159163): the
+- **Visibility narrowing (kept)** (`visibility-narrow`; the narrowing now
+  lives inside patch `cdda-0I-emscripten-visibility-parallel.patch` — the
+  separate `-narrow` patch file no longer exists, CI 48281159163): the
   pass probe showed every visibility update walking **z1 down to z-9**
   (11 levels, ~19 top-level calls/s = one per turn), each running the
   full 132×132 apparent-light scan. The patch fills the level's
@@ -600,6 +611,51 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   boots with `WebAssembly.promising` available (JSPI pair selected),
   the shell reaches the game and the canvas becomes active at
   1280x720 (cold network boot; assets downloaded in the same session).
+- **Round-1 review (input→turn path), kept**: `autosave-input-defer` (patch
+  `cdda-0I-emscripten-autosave-input-defer.patch`, commit `31122bf`). The
+  save's options hold `AUTOSAVE=true, AUTOSAVE_TURNS=50`; every 50 turns
+  `do_turn.cpp` calls `game::autosave()` → `quicksave()` → `save()`, whose
+  serialization blocked the main thread for a measured ~435ms (quicksave
+  pending) to ~1042ms (Save&Quit, 830ms long task) — landing mid-mash it
+  stalls the turn loop behind queued keystrokes, which is exactly the
+  real-device "mashing still laggy" report. The patch postpones the trigger
+  while `cata_web::input_backlog_pending()` (new accessor over the input
+  FIFO, EMSCRIPTEN-only) is true and forces the save after
+  `AUTOSAVE_TURNS/2` postponed turns; `autosave()`/`quicksave()` keep their
+  own gates so a postponed trigger can still be a no-op exactly as
+  upstream. Native builds keep the byte-identical `#else` trigger. Not yet
+  measured on device (needs a CI build + real-device A/B per the
+  keep-if-faster rule); kept on the branch on mechanism.
+- **Round-2 review (draw/visibility path): the open probe question is
+  answered statically — there is no dirty flag to find.** The report asked
+  "which dirty flag forces the regeneration every frame" before a
+  lightmap-skip patch could be judged. Source reading of the patched 0.I
+  tree answers it: `game::draw()` (`src/game.cpp:4191-4192`) calls
+  `here.build_map_cache( ter_view_p.z() )` with defaults on every draw, and
+  `map::build_map_cache( const int zlev, bool skip_lightmap )`
+  (`src/map.cpp:9803`) ends with an unconditional
+  `if( !skip_lightmap ) { generate_lightmap( zlev ); }`
+  (`src/map.cpp:9867-9869`) — the `skip_lightmap` knob exists upstream but
+  **no caller in the tree passes `true`**, so the draw path regenerates the
+  full-bubble lightmap every draw (the measured ≈7% of turn samples plus the
+  `build_sunlight_cache` share). `update_visibility_cache`, called right
+  after, is separately guarded internally
+  (`map.cpp:6928-6931`: early-return unless `visibility_cache_dirty` or the
+  player moved), so its ≈12% is per-turn-inherent (upstream `do_turn`
+  invalidates it every turn) and already narrowed. A safe skip therefore
+  needs an input latch, not a dirty flag: the lightmap is a pure function of
+  (a) the propagation caches (covered by `seen_cache_dirty`), (b)
+  `natural_light_level` (time/weather), (c) luminous monsters
+  (`effect_onfire` → luminance 8, or `type->luminance > 0` — plain zombies
+  contribute nothing), (d) vehicle lights, and (e) fields with
+  `light_emitted`. The non-obvious trap for any future patch: `map::
+  on_field_modified` (`map.cpp:6781-6795`) only dirties the seen cache when
+  a field is opaque or `dirty_transparency_cache` — a transparent fire
+  igniting changes the lightmap while leaving every existing dirty flag
+  clean, so the latch must include fields' `light_emitted` explicitly. No
+  skip patch was kept on this evidence alone (semantic risk + no device
+  A/B); the latch requirement list above is the deliverable for the next
+  measured experiment.
 
 ## 手を付けなかったボトルネック
 
