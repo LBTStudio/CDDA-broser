@@ -53,7 +53,7 @@ browser-runtime
 mapbuffer-fixed-arrays
 visible-creature-position-cache
 large-entity-churn
-visibility-parallel
+visibility-narrow
 target-view-controls
 treatment-highlight
 overmap-safe-zone-scan
