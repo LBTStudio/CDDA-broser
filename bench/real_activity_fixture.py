@@ -185,7 +185,10 @@ script = r'''
         let options = [];
         try { options = JSON.parse(fs.readFile(file, { encoding: 'utf8' })); } catch (_) {}
         // Isolate baseline noise/AI and use the normal renderer and tileset.
-        const settings = { SPAWN_DENSITY: '0.00', CITY_SIZE: '8' };
+        // AUTOSAVE off: the 50-turn autosave fired mid-observation/retries and
+        // overwrote the quicksave with an ACT_READ snapshot, which both
+        // polluted the reading window and broke the freshness assertion.
+        const settings = { SPAWN_DENSITY: '0.00', CITY_SIZE: '8', AUTOSAVE: false };
         if (renderer !== 'game') settings.RENDERER = renderer;
         for (const [name, value] of Object.entries(settings)) {
             const entry = options.find(o => o.name === name);
