@@ -20,7 +20,8 @@ if (!Number.isInteger(population) || population < 0 || population > 200) throw n
 if (population !== 0 && scenario !== 'sleep') throw new Error('Monster population stress is only valid for the sleep scenario');
 
 const outputRoot = path.resolve('bench/out/browser-measurement');
-const out = path.join(outputRoot, scenario + '-' + renderer);
+const cpuThrottleArg = Number(process.argv[7] ?? '0');
+const out = path.join(outputRoot, scenario + '-' + renderer + (Number.isFinite(cpuThrottleArg) && cpuThrottleArg > 1 ? '-cpu' + cpuThrottleArg : ''));
 fs.mkdirSync(out, { recursive: true });
 const captured = { screens: [], result: null, other: [] };
 const consoleLog = [], pageErrors = [], requestFailures = [];
@@ -305,6 +306,15 @@ async function main() {
   context = await browser.newContext({ viewport: { width: 1365, height: 768 }, deviceScaleFactor: 1 });
   await context.tracing.start({ screenshots: true, snapshots: true, sources: false }); tracing = true;
   page = await context.newPage();
+  // Optional CPU throttle (Chromium emulation of a slower device, e.g. the
+  // 4GB-Chromebook target). argv[7] = multiplier, 0 (default) = off; the
+  // unthrottled protocol is unchanged when omitted.
+  const cpuThrottle = Number(process.argv[7] ?? '0');
+  if (Number.isFinite(cpuThrottle) && cpuThrottle > 1) {
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuThrottle });
+    console.log('[measure] CPU throttling rate set to', cpuThrottle);
+  }
   let fixtureScreenshotSequence = 0;
   const fixtureScreens = [];
   await page.exposeBinding('__cddaCaptureFixtureScreenshot', async (source, label) => {

@@ -1,0 +1,71 @@
+CDDA 0.I browser: slice the per-z-level cache passes in build_map_cache.
+
+Measured context:
+- Steady-state call-chain attribution (CORE_FLOW_REPORT, 150 waits, name-section
+  profiler): the map_cache phase (build_map_cache + update_visibility_cache)
+  is 32.6% of samples - the second largest after render.
+- On 3D maps build_map_cache walks ~11 z-levels in three passes (outside/
+  transparency/floor, vehicle caching, vision-transparency) and is called on
+  the turn path from game::move_character as well as from game::draw, so one
+  call can run as a single multi-tens-of-ms wasm block between input events.
+- The turn-slice-yield patch proved the technique: slicing the lightmap
+  regeneration eliminated long tasks (29/40 -> 0/0) on the identical
+  200-wait protocol.
+
+Change (EMSCRIPTEN only; native loops byte-identical under #else):
+- One budgeted CATA_WEB_YIELD() per z-level in each of the three passes.
+  Each level writes only its own caches and the passes are sequential over
+  levels, so suspending between levels is unobservable. The yield is a
+  budgeted no-op when the previous yield was recent, so the steady-state
+  call count is unchanged.
+
+Not changed: cache contents, ordering, dirty-flag semantics, or any
+native-build behavior.
+
+--- 
+diff --git a/src/map.cpp b/src/map.cpp
+index 3e4462f..59005ef 100644
+--- a/src/map.cpp
++++ b/src/map.cpp
+@@ -9806,6 +9806,33 @@ void map::build_map_cache( const int zlev, bool skip_lightmap )
+     const int maxz = zlevels ? OVERMAP_HEIGHT : zlev;
+     bool seen_cache_dirty = false;
+     bool camera_cache_dirty = false;
++#if defined(EMSCRIPTEN)
++    // [CDDA-BROWSER] Slice the per-z-level cache passes: on 3D maps this loop
++    // walks ~11 levels and each level rebuilds outside/transparency/floor
++    // caches, so one call can run as a single multi-tens-of-ms block on the
++    // turn path (build_map_cache is called from game::move_character) and on
++    // the draw path. Each level writes only its own caches, so suspending
++    // between levels is unobservable. CATA_WEB_YIELD() is budgeted and a
++    // no-op when the last yield was recent.
++    for( int z = minz; z <= maxz; z++ ) {
++        CATA_WEB_YIELD();
++        build_outside_cache( z );
++        build_transparency_cache( z );
++        bool floor_cache_was_dirty = build_floor_cache( z );
++        seen_cache_dirty |= floor_cache_was_dirty;
++        seen_cache_dirty |= get_cache( z ).seen_cache_dirty;
++    }
++    // needs a separate pass as it changes the caches on neighbour z-levels (e.g. floor_cache);
++    // otherwise such changes might be overwritten by main cache-building logic
++    for( int z = minz; z <= maxz; z++ ) {
++        CATA_WEB_YIELD();
++        do_vehicle_caching( z );
++    }
++    for( int z = minz; z <= maxz; z++ ) {
++        CATA_WEB_YIELD();
++        seen_cache_dirty |= build_vision_transparency_cache( z );
++    }
++#else
+     for( int z = minz; z <= maxz; z++ ) {
+         build_outside_cache( z );
+         build_transparency_cache( z );
+@@ -9821,6 +9848,7 @@ void map::build_map_cache( const int zlev, bool skip_lightmap )
+     for( int z = minz; z <= maxz; z++ ) {
+         seen_cache_dirty |= build_vision_transparency_cache( z );
+     }
++#endif
+ 
+     if( seen_cache_dirty ) {
+         skew_vision_cache.clear();
