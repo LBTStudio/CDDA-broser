@@ -29,6 +29,11 @@ population = int(sys.argv[3]) if len(sys.argv) > 3 else None
 assert population is None or 0 <= population <= 200
 renderer = sys.argv[4] if len(sys.argv) > 4 else 'game'
 assert renderer in ('game', 'software', 'opengles2')
+# CPU throttle factor used by the harness (argv[7] there); setup pauses scale
+# with it so menus/worldgen keep up on a throttled CPU, while the measured
+# windows stay wall-clock.
+throttle = int(sys.argv[5]) if len(sys.argv) > 5 else 1
+assert throttle >= 1
 variant = scenario if population is None else f'{scenario}_z{population}'
 workspace = Path(__file__).resolve().parents[1]
 assert bundle.is_relative_to(workspace)
@@ -77,6 +82,7 @@ script = r'''
 (async function() {
     const mode = MODE, variant = VARIANT, population = POPULATION, initialLevel = INITIAL_LEVEL;
     const renderer = GRAPHICS_BACKEND;
+    const T = THROTTLE;
     let initialSave = null, readingRequestedAt = null, observationEndAt = null;
     const readPlayerSave = () => {
         const fs = Module.FS || FS, base = '/home/perf_' + variant + '/.cataclysm-dda/save';
@@ -89,6 +95,18 @@ script = r'''
             }
         }
         throw new Error('No player save found');
+    };
+    // Fixed pauses after F5 are wall-clock and too short on a throttled CPU;
+    // synchronization points must poll instead so the throttle only slows the
+    // measured windows, never breaks the fixture itself.
+    const waitSave = async (timeoutMs) => {
+        const t0 = performance.now();
+        let lastError = null;
+        while (performance.now() - t0 < timeoutMs) {
+            try { return readPlayerSave(); } catch (error) { lastError = error; }
+            await pause(500);
+        }
+        throw new Error('No player save found within ' + timeoutMs + ' ms: ' + lastError);
     };
     const pause = ms => new Promise(r => setTimeout(r, ms));
     const send = (name, body) => fetch('/capture-' + name, { method: 'POST', body }).catch(() => {});
@@ -151,23 +169,23 @@ script = r'''
     };
     document.querySelector('#profile-input').value = 'perf_' + variant;
     document.querySelector('#profile-start').click();
-    await pause(8000); await shot(); key('D');
+    await pause(8000 * T); await shot(); key('D');
     console.log('fixture:newgame', mode);
-    await pause(30000); await shot();
+    await pause(30000 * T); await shot();
     if (mode === 'read') {
-        key('F5'); await pause(1200);
+        key('F5'); await pause(1200 * T);
         // The spawned skill book is the only book in the starting inventory.
-        key('R'); await pause(500); key('Enter'); await pause(2500); await shot();
+        key('R'); await pause(500 * T); key('Enter'); await pause(2500 * T); await shot();
         // First read identifies the book. Capture the verified level-4 state
         // before beginning timed reading; never infer it from the setup command.
         if (initialLevel === 4) {
-            key('F5'); await pause(1200); initialSave = readPlayerSave();
+            key('F5'); await waitSave(30000); initialSave = readPlayerSave();
             if (initialSave.player.skills.mechanics.knowledgeLevel !== 4) {
                 throw new Error('Level-4 fixture initialization was not confirmed in save');
             }
         }
         // Open the identified book again for actual chapter work.
-        key('R'); await pause(500); key('Enter'); await pause(700); key('Enter');
+        key('R'); await pause(500 * T); key('Enter'); await pause(700 * T); key('Enter');
         readingRequestedAt = performance.now();
         console.log('fixture:reading requested', initialLevel);
     }
@@ -189,19 +207,19 @@ script = r'''
         // after completion it gives us a verified current ACT_NULL snapshot.
         // Blindly sending Y after completion opens the zone manager instead
         // of answering an interruption, swallowing F5 and returning stale data.
-        key('F5'); await pause(1200);
+        key('F5'); await waitSave(30000);
         const snapshot = readPlayerSave();
         const savedComplete = snapshot.turn > initialSave.turn &&
             snapshot.player.activity.type === 'ACT_NULL';
         if (!savedComplete) {
-            key('.'); await pause(700); key('Y'); await pause(700);
+            key('.'); await pause(700 * T); key('Y'); await pause(700 * T);
         }
     }
     // Debug-started sleep does not increment ordinary action save bookkeeping.
     // One normal wait after waking makes quicksave eligible. Inspect the saved
     // sleep effect/activity: if still asleep, this run is incomplete, not a pass.
-    if (mode === 'sleep') { key('.'); await pause(700); }
-    key('F5'); await pause(3000); await shot();
+    if (mode === 'sleep') { key('.'); await pause(700 * T); }
+    key('F5'); await pause(3000 * T); await shot();
     const fs = Module.FS || FS;
     const saves = {}, base = '/home/perf_' + variant + '/.cataclysm-dda/save';
     try {
@@ -220,7 +238,7 @@ script = r'''
     console.log('fixture:snapshot', Object.keys(saves), error);
     let reading = null;
     if (initialLevel === 4) {
-        const finalSave = readPlayerSave();
+        const finalSave = await waitSave(30000);
         const skill = finalSave.player.skills.mechanics;
         reading = {initialLevel, book: 'textbook_mechanics', initialTurn: initialSave.turn,
             finalTurn: finalSave.turn, gameSecondsBetweenSaves: finalSave.turn - initialSave.turn,
@@ -242,7 +260,8 @@ script = r'''
 </script>
 '''.replace('MODE', json.dumps(mode)).replace('VARIANT', json.dumps(variant)).replace(
     'POPULATION', json.dumps(population)).replace('INITIAL_LEVEL', str(initial_level)).replace(
-    'GRAPHICS_BACKEND', json.dumps(renderer)).replace('FIXTURE', json.dumps(fixture))
+    'GRAPHICS_BACKEND', json.dumps(renderer)).replace('FIXTURE', json.dumps(fixture)).replace(
+    'THROTTLE', str(throttle))
 # Load the instrumentation as the LAST deferred script instead of an inline
 # script before </body>. Inline scripts run before every deferred one, so the
 # fixture used to reference `Module` (and CDDA_ON_IDBFS_MOUNTED) before
