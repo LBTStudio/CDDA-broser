@@ -59,7 +59,6 @@ treatment-highlight
 overmap-safe-zone-scan
 mapgen-phase-counting-sort
 turn-slice-yield
-input-draw-throttle
 "
 
 for name in $PATCHES; do

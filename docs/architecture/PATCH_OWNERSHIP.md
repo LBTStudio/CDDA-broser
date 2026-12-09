@@ -63,7 +63,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/mapbuffer.cpp` | `browser-runtime` → `mapbuffer-fixed-arrays` |
 | `src/mapgen.cpp` | `world-yield` → `activity-and-ime` → `mapgen-phase-counting-sort` |
 | `src/overmap.cpp` | `world-yield` → `activity-and-ime` → `overmap-safe-zone-scan` |
-| `src/sdltiles.cpp` | `world-yield` → `activity-and-ime` → `input-queue` → `runtime-efficiency` → `input-draw-throttle` |
+| `src/sdltiles.cpp` | `world-yield` → `activity-and-ime` → `input-queue` → `runtime-efficiency` |
 | `src/ui_manager.cpp` | `world-yield` → `activity-and-ime` |
 
 ## Deletion Test — can any patch be merged away?
