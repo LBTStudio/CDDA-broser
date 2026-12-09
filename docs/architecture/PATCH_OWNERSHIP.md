@@ -50,7 +50,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `data/raw/keybindings.json` | `gear-guide` → `target-view-controls` |
 | `src/activity_actor.cpp` | `activity-perf` → `runtime-efficiency` |
 | `src/cata_web_yield.cpp` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime` |
-| `src/cata_web_yield.h` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime` → `input-draw-throttle` |
+| `src/cata_web_yield.h` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime` |
 | `src/character.cpp` | `runtime-efficiency` → `visible-creature-position-cache` |
 | `src/creature_tracker.cpp` | `snapshot-sharing` → `large-entity-churn` |
 | `src/do_turn.cpp` | `activity-and-ime` → `activity-perf` → `runtime-efficiency` → `browser-runtime` |

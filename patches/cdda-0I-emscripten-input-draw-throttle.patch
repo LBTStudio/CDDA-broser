@@ -1,16 +1,36 @@
 diff --git a/src/cata_tiles.cpp b/src/cata_tiles.cpp
-index 8fb96a1..c2aab2b 100644
+index 8fb96a1..f2a7515 100644
 --- a/src/cata_tiles.cpp
 +++ b/src/cata_tiles.cpp
-@@ -28,6 +28,7 @@
+@@ -28,8 +28,8 @@
  #include "cata_assert.h"
  #include "cata_path.h"
  #include "cata_utility.h"
+-#include "catacharset.h"
+-#include "character.h"
 +#include "cata_web_yield.h"
- #include "catacharset.h"
- #include "character.h"
++#include "catacharset.h"#include "character.h"
  #include "character_id.h"
-@@ -1343,6 +1344,22 @@ void cata_tiles::draw( const point &dest, const tripoint_bub_ms &center, int wid
+ #include "clzones.h"
+ #include "colony.h"
+@@ -99,6 +99,16 @@
+ 
+ #define dbg(x) DebugLog((x),D_SDL) << __FILE__ << ":" << __LINE__ << ": "
+ 
++#if defined(EMSCRIPTEN)
++namespace cata_web
++{
++// Defined in sdltiles.cpp (input queue side): true while more input is
++// already queued. Declared here instead of cata_web_yield.h so this patch
++// does not depend on that header's current shape.
++bool input_pending();
++} // namespace cata_web
++#endif
++
+ static const efftype_id effect_ridden( "ridden" );
+ 
+ static const itype_id itype_corpse( "corpse" );
+@@ -1343,6 +1353,22 @@ void cata_tiles::draw( const point &dest, const tripoint_bub_ms &center, int wid
      }
  #endif
  
@@ -33,25 +53,6 @@ index 8fb96a1..c2aab2b 100644
      {
          //set clipping to prevent drawing over stuff we shouldn't
          SDL_Rect clipRect = {dest.x, dest.y, width, height};
-diff --git a/src/cata_web_yield.h b/src/cata_web_yield.h
-index c014e4a..71cc1c5 100644
---- a/src/cata_web_yield.h
-+++ b/src/cata_web_yield.h
-@@ -87,6 +87,14 @@ void yield_paint();
-  */
- bool yield_if_due( double &last_yield_ms, double budget_ms = default_budget_ms );
- 
-+/**
-+ * 入力イベントが既にキューに溜まっているか（ブラウザ・タイル描画用）。
-+ *
-+ * 連打中は 1 ターンの処理が入力の到着より遅いため、毎フレーム
-+ * マップ全体を描き直すとターン処理が遅れ、体感の遅延になる。
-+ * 定義は sdltiles.cpp の入力キュー側にある。
-+ */
-+bool input_pending();
- 
- } // namespace cata_web
- 
 diff --git a/src/sdltiles.cpp b/src/sdltiles.cpp
 index 98e1f2b..1995299 100644
 --- a/src/sdltiles.cpp
