@@ -506,6 +506,19 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   runtime is now usable; the pool has a startup/memory cost that has
   not been measured yet, and nothing is deployed from this branch
   state.
+- **Parallel visibility passes (reverted - hang)**
+  (`9a90d80`, CI 48327173464 success; removed in `72cd1e0`): the z-level
+  list collected explicitly, each level processed on a 4-worker
+  `std::thread` pool with a per-thread copy of the variables, and the
+  overmap `set_seen` / draw-cache invalidation / last-pos tail kept on
+  the main thread after join. At runtime the game became unresponsive -
+  even a trivial `page.evaluate` timed out, so the main thread never
+  returned from the threaded section (a pthread startup/join deadlock is
+  the leading hypothesis: the main thread blocks while pool workers
+  still need main-thread-serviced messages). No stack was captured.
+  Reverted to the serial narrowing; the -pthread/COI/pool build
+  infrastructure stays. Next attempt would need PROXY_TO_PTHREAD or
+  pre-initialized workers plus a way to dump worker state on hang.
 - **VFS-probe timing of the lightmap path** (probe written to
   `/tmp/lm-probe2.log` and read back through the page's FS; printf was
   unobservable; probe reverted in `57a4bd1`): idle, `generate_lightmap`
