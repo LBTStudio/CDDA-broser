@@ -111,15 +111,29 @@ script = r'''
     // F5 dispatched while the game is still loading the world is simply
     // ignored, so a single F5+poll is not enough on a throttled CPU. Retry
     // the whole quicksave until a save file actually lands (F5 in-game is
-    // idempotent: extra presses only re-run the quicksave).
-    const quickSaveToDisk = async (timeoutMs, attempts) => {
+    // idempotent: extra presses only re-run the quicksave). With `prev`
+    // given, "lands" means the file CHANGED (turn/bytes/mtime/position)
+    // relative to that snapshot - waiting for mere existence would return
+    // the stale pre-reading save instantly.
+    const quickSaveToDisk = async (timeoutMs, attempts, prev) => {
         for (let attempt = 0; attempt < attempts; ++attempt) {
             key('F5');
-            try { return await waitSave(timeoutMs); }
-            catch (error) { console.log('fixture:quicksave retry', attempt, String(error).slice(0, 120)); }
+            const t0 = performance.now();
+            while (performance.now() - t0 < timeoutMs) {
+                try {
+                    const snap = readPlayerSave();
+                    const changed = !prev || !prev.available ||
+                        snap.turn !== prev.turn || snap.bytes !== prev.bytes ||
+                        snap.mtimeMs !== prev.mtimeMs ||
+                        JSON.stringify(snap.position) !== JSON.stringify(prev.position);
+                    if (changed) return snap;
+                } catch (error) { /* no save yet */ }
+                await pause(500);
+            }
+            console.log('fixture:quicksave retry', attempt);
             await pause(5000 * T);
         }
-        throw new Error('quicksave never produced a save file (' + attempts + ' attempts)');
+        throw new Error('quicksave never produced a new save file (' + attempts + ' attempts)');
     };
     const pause = ms => new Promise(r => setTimeout(r, ms));
     const send = (name, body) => fetch('/capture-' + name, { method: 'POST', body }).catch(() => {});
@@ -226,15 +240,16 @@ script = r'''
     const beforeInterrupt = initialLevel === 4 ?
         await shot('before-interruption') : null;
     if (initialLevel === 4) {
-        // Retry F5 until a save actually lands. During reading F5 is
+        // Retry F5 until a save actually CHANGES. During reading F5 is
         // ignored, so this waits out the tail of the reading whatever its
-        // wall-clock end is; the moment the book finishes (or is
-        // interrupted) the next F5 produces a fresh ACT_NULL snapshot.
-        // Never send 'Y' blind here: with no interruption prompt on screen
-        // it opens the zone manager, which swallows every later keypress
+        // wall-clock end is; the moment the book finishes the next F5
+        // produces a fresh ACT_NULL snapshot. prev=initialSave makes
+        // "lands" mean "different from the pre-reading save" - waiting for
+        // mere existence would return that stale file instantly. Never
+        // send 'Y' blind here: with no interruption prompt on screen it
+        // opens the zone manager, which swallows every later keypress
         // (observed: the movement phase then measured turn delta 0).
-        await quickSaveToDisk(30000, 12);
-        const snapshot = readPlayerSave();
+        const snapshot = await quickSaveToDisk(30000, 12, initialSave);
         if (!(snapshot.turn > initialSave.turn &&
               snapshot.player.activity.type === 'ACT_NULL')) {
             throw new Error('post-observation save is not a fresh ACT_NULL snapshot');
@@ -244,7 +259,8 @@ script = r'''
     // One normal wait after waking makes quicksave eligible. Inspect the saved
     // sleep effect/activity: if still asleep, this run is incomplete, not a pass.
     if (mode === 'sleep') { key('.'); await pause(700 * T); }
-    await quickSaveToDisk(30000, 6); await shot();
+    key('.');
+    await quickSaveToDisk(30000, 6, initialSave); await shot();
     const fs = Module.FS || FS;
     const saves = {}, base = '/home/perf_' + variant + '/.cataclysm-dda/save';
     try {
