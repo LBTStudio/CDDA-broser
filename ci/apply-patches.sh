@@ -59,6 +59,7 @@ treatment-highlight
 overmap-safe-zone-scan
 mapgen-phase-counting-sort
 turn-slice-yield
+input-draw-throttle
 "
 
 for name in $PATCHES; do
@@ -126,6 +127,8 @@ grep -q "CATA_WEB_YIELD"                           src/mapgen.cpp
 grep -q "instead of a hash lookup per tile"        src/overmap.cpp
 grep -q "Counting sort by phase"                   src/mapgen.cpp
 grep -q "Slice the full-bubble"                    src/lightmap.cpp
+grep -q "input_pending"                            src/cata_tiles.cpp
+grep -q "input_pending"                            src/sdltiles.cpp
 grep -q "fsSyncDebounceMs"                         src/main.cpp
 grep -q "mount_idbfs( idbfs_dir.c_str() )"         src/main.cpp
 grep -q "fsPersistenceReady"                       src/main.cpp

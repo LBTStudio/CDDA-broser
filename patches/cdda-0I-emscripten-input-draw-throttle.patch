@@ -1,0 +1,77 @@
+diff --git a/src/cata_tiles.cpp b/src/cata_tiles.cpp
+index 8fb96a1..c2aab2b 100644
+--- a/src/cata_tiles.cpp
++++ b/src/cata_tiles.cpp
+@@ -28,6 +28,7 @@
+ #include "cata_assert.h"
+ #include "cata_path.h"
+ #include "cata_utility.h"
++#include "cata_web_yield.h"
+ #include "catacharset.h"
+ #include "character.h"
+ #include "character_id.h"
+@@ -1343,6 +1344,22 @@ void cata_tiles::draw( const point &dest, const tripoint_bub_ms &center, int wid
+     }
+ #endif
+ 
++#if defined(EMSCRIPTEN)
++    // [CDDA-BROWSER] While more input is already queued, skip most map
++    // redraws: turns can then run back-to-back and the map catches up when
++    // the queue drains. Without this every queued press pays a full frame
++    // (draw-points rebuild + all tile layers), which is what makes mashing
++    // movement keys feel delayed.
++    if( cata_web::input_pending() ) {
++        static double last_map_draw_ms = 0.0;
++        const double now = cata_web::now_ms();
++        if( now - last_map_draw_ms < 50.0 ) {
++            return;
++        }
++        last_map_draw_ms = now;
++    }
++#endif
++
+     {
+         //set clipping to prevent drawing over stuff we shouldn't
+         SDL_Rect clipRect = {dest.x, dest.y, width, height};
+diff --git a/src/cata_web_yield.h b/src/cata_web_yield.h
+index c014e4a..71cc1c5 100644
+--- a/src/cata_web_yield.h
++++ b/src/cata_web_yield.h
+@@ -87,6 +87,14 @@ void yield_paint();
+  */
+ bool yield_if_due( double &last_yield_ms, double budget_ms = default_budget_ms );
+ 
++/**
++ * 入力イベントが既にキューに溜まっているか（ブラウザ・タイル描画用）。
++ *
++ * 連打中は 1 ターンの処理が入力の到着より遅いため、毎フレーム
++ * マップ全体を描き直すとターン処理が遅れ、体感の遅延になる。
++ * 定義は sdltiles.cpp の入力キュー側にある。
++ */
++bool input_pending();
+ 
+ } // namespace cata_web
+ 
+diff --git a/src/sdltiles.cpp b/src/sdltiles.cpp
+index 98e1f2b..1995299 100644
+--- a/src/sdltiles.cpp
++++ b/src/sdltiles.cpp
+@@ -209,6 +209,18 @@ static std::deque<input_event> pending_input_queue;
+ static constexpr size_t pending_input_queue_max = 64;
+ static std::optional<SDL_Keysym> pending_key_repeat;
+ static bool web_repeat_focused = true;
++
++namespace cata_web
++{
++// True while deliberate input events are already waiting to be consumed.
++// The tiles renderer uses this to skip redundant map redraws so queued
++// turns can be processed back-to-back (mashing keys stays responsive).
++bool input_pending()
++{
++    return !pending_input_queue.empty() || pending_key_repeat.has_value();
++}
++} // namespace cata_web
++
+ static input_event sdl_keysym_to_keycode_evt( const SDL_Keysym &keysym );
+ 
+ // Called after ImGui receives the original event. Text/IME is not coalesced.

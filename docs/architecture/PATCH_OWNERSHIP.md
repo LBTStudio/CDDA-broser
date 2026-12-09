@@ -50,7 +50,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `data/raw/keybindings.json` | `gear-guide` → `target-view-controls` |
 | `src/activity_actor.cpp` | `activity-perf` → `runtime-efficiency` |
 | `src/cata_web_yield.cpp` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime` |
-| `src/cata_web_yield.h` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime` |
+| `src/cata_web_yield.h` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime` → `input-draw-throttle` |
 | `src/character.cpp` | `runtime-efficiency` → `visible-creature-position-cache` |
 | `src/creature_tracker.cpp` | `snapshot-sharing` → `large-entity-churn` |
 | `src/do_turn.cpp` | `activity-and-ime` → `activity-perf` → `runtime-efficiency` → `browser-runtime` |
@@ -63,7 +63,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/mapbuffer.cpp` | `browser-runtime` → `mapbuffer-fixed-arrays` |
 | `src/mapgen.cpp` | `world-yield` → `activity-and-ime` → `mapgen-phase-counting-sort` |
 | `src/overmap.cpp` | `world-yield` → `activity-and-ime` → `overmap-safe-zone-scan` |
-| `src/sdltiles.cpp` | `world-yield` → `activity-and-ime` → `input-queue` → `runtime-efficiency` |
+| `src/sdltiles.cpp` | `world-yield` → `activity-and-ime` → `input-queue` → `runtime-efficiency` → `input-draw-throttle` |
 | `src/ui_manager.cpp` | `world-yield` → `activity-and-ime` |
 
 ## Deletion Test — can any patch be merged away?
