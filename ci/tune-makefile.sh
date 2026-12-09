@@ -351,6 +351,10 @@ fi
 # JSPI ブロックの後に置く（同ブロックは EMCC_COMMON_FLAGS を完全一致で検査する）。
 sed -i 's/^\(  EMCC_COMMON_FLAGS = .*\)$/\1 -pthread/' Makefile
 grep -q -- '-pthread' Makefile
+# プールを張る: 起動時に 4 worker を生成し、pthread_create がメインスレッドを
+# ブロックしないようにする（プール生成には worker ファイルが必要）。
+sed -i '/LDFLAGS += -sMAX_WEBGL_VERSION=2/a\  LDFLAGS += -sPTHREAD_POOL_SIZE=4' Makefile
+grep -q -- '-sPTHREAD_POOL_SIZE=4' Makefile
 
 # ------------------------------------------------------------------
 # 検証
