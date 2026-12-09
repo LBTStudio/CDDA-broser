@@ -480,6 +480,20 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   not beat the slice-only build (the run landed in the zoo scenario's
   slow tail), so it was reverted by the keep-if-faster rule; no
   production patch changed.
+- **pthread runtime enablement (infrastructure, not deployed)**
+  (`19d77c4`, CI 48311789965): `-pthread` appended to the emscripten
+  `EMCC_COMMON_FLAGS` in `ci/tune-makefile.sh` (after the JSPI block,
+  which matches that line exactly). Result: the wasm no longer defines
+  its memory section - the memory is imported from JS (shared-memory
+  capable), and the glue contains SharedArrayBuffer handling. However
+  no `*.worker.js` is emitted into the artifact (the packaging also has
+  no worker handling), and the page still boots without cross-origin
+  isolation (COOP/COEP absent), so threads are not usable at runtime
+  yet. Next prerequisites: `coi-serviceworker` on Pages (GitHub Pages
+  cannot set COOP/COEP headers), `PTHREAD_POOL_SIZE`, then the
+  parallelization of the visibility passes with a thread-local
+  `visibility_variables`. The deployed site is unchanged (still the
+  visibility-narrow build `5ca9cf6`).
 - **VFS-probe timing of the lightmap path** (probe written to
   `/tmp/lm-probe2.log` and read back through the page's FS; printf was
   unobservable; probe reverted in `57a4bd1`): idle, `generate_lightmap`
