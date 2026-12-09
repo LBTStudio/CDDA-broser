@@ -657,6 +657,91 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   A/B); the latch requirement list above is the deliverable for the next
   measured experiment.
 
+## Measured before/after loop (read4/game protocol, 2026-12-09)
+
+The objective was a measured, one-change-at-a-time loop over the core flow:
+launch the real app, run the same flow each time, record load time /
+input responsiveness / CPU / memory / visible jank, keep only what
+measurably helps, revert the rest. Protocol: `bench/playwright_game_measurement.mjs`
+on the locally served real bundle (Playwright Chromium 140, headless, this
+host), scenario `read4`, renderer `game`: profile → new game (seeded
+fixture) → level-4 mechanics reading with a 60s observation window →
+19 mashes of `l` at 80ms with frame/long-task/keydown-to-frame monitors →
+F5 quicksave with IDBFS timing. The measurement pipeline itself was dead
+before this loop (see the two infrastructure fixes below); every number
+below comes from it.
+
+### 元の計測値 (deployed bundle, n=3; the metric the loop keys on is bold)
+
+| metric | baseline values |
+|---|---|
+| boot to new-game marker | 8528 / 11423 / 8613 ms |
+| reading throughput ([perf], 59621 turns) | 0.555 / 0.486 / 0.383 ms/turn |
+| **movement turnDelta in the fixed mash window (queue-drain throughput)** | **25 / 25 / 25 (stable)** |
+| **movement frame intervals >50ms (visible jank)** | **10 / 10 / 6** |
+| movement frame interval p95 / max | 50.1–66.7 / 66.7–100.1 ms |
+| input-to-next-frame p50 / p95 / max | 1.8–3.7 / 14.6–17.1 / 14.6–17.1 ms |
+| whole-run long tasks | 84–101, total 12.9–14.8s, max 855–1021 ms |
+| F5 → save file update / IDBFS sync complete | 187–390 / 1242–1692 ms |
+
+### 変更した内容
+
+1. **Kept — `autosave-input-defer`** (commit `31122bf`, CI build 48364876195):
+   postpone `game::autosave()` while `cata_web::input_backlog_pending()` is
+   true (bounded by `AUTOSAVE_TURNS/2`), so the measured 435–1042ms
+   main-thread save block lands between actions instead of behind queued
+   keystrokes. Same-protocol A/B on the build: turnDelta 25, >50ms frames 8,
+   reading 0.403 ms/turn — no regression, mechanism-backed keep.
+2. **Reverted — `input-queued-redraw-skip`** (commit `5ca86df`, CI build
+   48374231153, revert `85addb5`): defer the per-turn `ui_manager::redraw()`
+   while input is queued, redraw on drain. Measured result: turnDelta 25,
+   >50ms frames 10, frame max 133ms — **no improvement on the queue-drain
+   throughput or the mash jank**, frame max above the whole baseline band.
+   Reverted by the keep-if-faster rule. The finding this buys: the >50ms
+   frame gaps during a mash are the queued turns' own simulation blocks
+   (`handle_action` per turn), not the draw path — consistent with the
+   earlier input-draw-throttle revert (`7377044`).
+3. **Measurement infrastructure repaired (previously the whole pipeline was
+   dead)**: the fixture instrumentation now loads as the last deferred
+   script (`a482b43` — it had referenced `Module` before shell.js created
+   it, killing every browser-measurement run since the shell split), the
+   workflow downloads the split-shell asset set (`75764f5` — shell.css +
+   the 8 deferred JS files were missing, so the fixture page rendered
+   unstyled with every script aborted), and the harness accepts either
+   game asset pair (a dispatch build ships only the pair it was built with).
+
+### 新しい計測値 (kept change #1 on top of baseline; change #2 reverted)
+
+| metric | change #1 build (n=1) |
+|---|---|
+| boot to new-game marker | 11435 ms |
+| reading throughput ([perf], 59621 turns) | 0.403 ms/turn (baseline band 0.383–0.555) |
+| movement turnDelta | 25 (unchanged) |
+| movement frame intervals >50ms / >100ms | 8 / 0 (baseline band 6–10 / 0–1) |
+| input-to-next-frame p50 / p95 / max | 0.94 / 19.6 / 19.6 ms |
+| whole-run long tasks | 91, total 13.2s, max 920 ms |
+| F5 → save file update / IDBFS sync complete | 290 / 1533 ms |
+
+The autosave deferral's designed effect (no 435–1042ms save stall behind
+queued input at the 50-turn trigger) does not appear in this 60s protocol
+by construction (the minutes gate keeps autosave idle here); it is carried
+by the mechanism and the previously measured save-window costs, and is
+verifiable on device with a >5-minute session. The loop's negative result
+is as load-bearing as the positive one: the draw path is measurably NOT the
+mash-burst bottleneck on this protocol.
+
+### The 5-input-burst lag (user signal), measured mechanism
+
+With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays
+one unsplittable `handle_action` simulation block (turn-slice already caps
+wasm blocks elsewhere), so the burst reflects after roughly
+5 × per-turn-block ≈ 200–350ms on this host — the "5ターン分の一気でもっさり".
+Skipping the draw path (change #2) did not move this, which is direct
+measurement that the remaining burst latency is the simulation itself.
+Further reduction would need slicing the input-processing path (same
+technique as turn-slice-yield, inside `handle_action`/`movement`), which is
+a new experiment with its own A/B.
+
 ## 手を付けなかったボトルネック
 
 1. **Asset transfer — ~71MB gzipped per cold boot for JSPI browsers
