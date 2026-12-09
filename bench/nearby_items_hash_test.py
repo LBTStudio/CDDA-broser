@@ -18,7 +18,7 @@ out.mkdir(exist_ok=True)
 
 def upstream(name):
     return subprocess.check_output(
-        ["git", "-C", str(source), "show", "HEAD:src/" + name], text=True)
+        ["git", "-C", str(source), "show", "HEAD:src/" + name], text=True, encoding="utf-8")
 
 
 def function(text, signature):
@@ -32,7 +32,7 @@ def function(text, signature):
 
 
 old_game = upstream("game.cpp")
-new_game = (source / "src" / "game.cpp").read_text()
+new_game = (source / "src" / "game.cpp").read_text(encoding="utf-8")
 old_add = function(old_game, "static void add_item_recursive(")
 old_find = function(old_game, "std::vector<map_item_stack> game::find_nearby_items(")
 opt_add = function(new_game, "static void add_item_recursive(")
@@ -80,11 +80,11 @@ base_find = base_find.replace(base_finish, old_finish, 1)
 assert "std::unordered_map" not in base_add + base_find
 assert "std::vector<std::string> &item_order" in base_add
 
-stack_h = (source / "src/map_item_stack.h").read_text()
+stack_h = (source / "src/map_item_stack.h").read_text(encoding="utf-8")
 stack_h = stack_h[
     stack_h.index("class map_item_stack\n"):
     stack_h.index("\nstd::vector<map_item_stack> filter_item_stacks")]
-stack_cpp = (source / "src/map_item_stack.cpp").read_text()
+stack_cpp = (source / "src/map_item_stack.cpp").read_text(encoding="utf-8")
 stack_cpp = stack_cpp[
     stack_cpp.index("map_item_stack::item_group::item_group()"):
     stack_cpp.index("bool map_item_stack::compare_item_names")]

@@ -32,7 +32,7 @@ assert renderer in ('game', 'software', 'opengles2')
 variant = scenario if population is None else f'{scenario}_z{population}'
 workspace = Path(__file__).resolve().parents[1]
 assert bundle.is_relative_to(workspace)
-html = (bundle / 'index.html').read_text()
+html = (bundle / 'index.html').read_text(encoding="utf-8")
 common = [
     {'u_add_trait': 'DEAF'},  # quiet baseline; no changes to production safety checks
     {'u_lose_trait': 'ILLITERATE'},

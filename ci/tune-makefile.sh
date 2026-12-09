@@ -242,7 +242,12 @@ else
     # 【なぜ 1 行にまとめるのか】
     # BINARYEN_EXTRA_PASSES はカンマ区切りで複数指定できる。
     # 別々に 2 回書くと後の指定が前を上書きしてしまう。
-    sed -i "${lz4_line}a\\    LDFLAGS += -sBINARYEN_EXTRA_PASSES=--one-caller-inline-max-function-size=${CDDA_INLINE_LIMIT}" Makefile
+    # 冪等ガード: 再適用でフラグを二重化しない（jspi_build_test が再適用不変を
+    # 検証する）。インライン上限を変えたい場合はバックエンド切替と同じく
+    # クリーンなツリーが前提。
+    if ! grep -q -- '-sBINARYEN_EXTRA_PASSES=' Makefile; then
+        sed -i "${lz4_line}a\\    LDFLAGS += -sBINARYEN_EXTRA_PASSES=--one-caller-inline-max-function-size=${CDDA_INLINE_LIMIT}" Makefile
+    fi
     echo "[TUNE] インライン展開を制限しました（V8 の 1 関数上限対策）"
     echo "[TUNE]   -ocimfs=${CDDA_INLINE_LIMIT}（既定の -1=無制限をやめる）"
     echo "[TUNE]   ※ #75 はこの制限が無く 7,657,177B の関数ができて起動不能でした"
@@ -313,7 +318,9 @@ if [ "$CDDA_RUNTIME_BACKEND" = "jspi" ]; then
     python3 - <<'PY'
 from pathlib import Path
 p = Path('Makefile')
-text = p.read_text()
+# 明示的な encoding と newline: 既定では cp932 ロケール／os.linesep に従い、
+# Windows では UTF-8 の日本語コメントが壊れ、改行が CRLF に化ける。
+text = p.read_text(encoding="utf-8")
 common = 'EMCC_COMMON_FLAGS = -sUSE_SDL=2 -sUSE_SDL_IMAGE=2 -sUSE_SDL_TTF=2 -sSDL2_IMAGE_FORMATS=[\'png\'] -fexceptions'
 native = common.replace('-fexceptions', '-fwasm-exceptions')
 assert text.count(common) + text.count(native) == 1, 'unexpected exception flags'
@@ -322,7 +329,7 @@ text = text.replace('  LDFLAGS += -sASYNCIFY\n',
                     "  LDFLAGS += -sJSPI\n  LDFLAGS += -sJSPI_EXPORTS=['main']\n  LDFLAGS += -sSUPPORT_LONGJMP=wasm\n")
 text = '\n'.join(line for line in text.split('\n') if '-sASYNCIFY_STACK_SIZE=' not in line)
 assert '-sJSPI\n' in text and '-sASYNCIFY' not in text, 'mixed suspension backends'
-p.write_text(text)
+p.write_text(text, newline="\n")
 PY
 else
     if grep -q -- '-sJSPI' Makefile; then
@@ -349,11 +356,17 @@ fi
 # SharedArrayBuffer になる（実行時は COOP/COEP が必要 - 別途）。
 # プールは張らない（PTHREAD_POOL_SIZE なし = 必要時にだけ生成）。
 # JSPI ブロックの後に置く（同ブロックは EMCC_COMMON_FLAGS を完全一致で検査する）。
-sed -i 's/^\(  EMCC_COMMON_FLAGS = .*\)$/\1 -pthread/' Makefile
+# 冪等ガード: 再適用（ジョブ再実行・テストの2回呼び出し）でフラグが
+# 二重化しない。クリーンな Makefile では何も変わらない。
+if ! grep -q -- '-pthread' Makefile; then
+    sed -i 's/^\(  EMCC_COMMON_FLAGS = .*\)$/\1 -pthread/' Makefile
+fi
 grep -q -- '-pthread' Makefile
 # プールを張る: 起動時に 4 worker を生成し、pthread_create がメインスレッドを
 # ブロックしないようにする（プール生成には worker ファイルが必要）。
-sed -i '/LDFLAGS += -sMAX_WEBGL_VERSION=2/a\  LDFLAGS += -sPTHREAD_POOL_SIZE=4' Makefile
+if ! grep -q -- '-sPTHREAD_POOL_SIZE=4' Makefile; then
+    sed -i '/LDFLAGS += -sMAX_WEBGL_VERSION=2/a\  LDFLAGS += -sPTHREAD_POOL_SIZE=4' Makefile
+fi
 grep -q -- '-sPTHREAD_POOL_SIZE=4' Makefile
 
 # ------------------------------------------------------------------

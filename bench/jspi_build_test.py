@@ -12,7 +12,7 @@ import tempfile
 
 root = Path(__file__).resolve().parent.parent
 source = Path(sys.argv[1]).resolve()
-original = subprocess.check_output(['git', '-C', str(source), 'show', 'HEAD:Makefile'], text=True)
+original = subprocess.check_output(['git', '-C', str(source), 'show', 'HEAD:Makefile'], text=True, encoding="utf-8")
 out = root / 'bench/out'
 out.mkdir(exist_ok=True)
 script = root / 'ci/tune-makefile.sh'
@@ -20,6 +20,9 @@ script = root / 'ci/tune-makefile.sh'
 with tempfile.TemporaryDirectory(prefix='backend-config-', dir=out) as directory:
     work = Path(directory)
     makefile = work / 'Makefile'
+    # tune-makefile.sh asserts a CDDA tree (Makefile + src) before editing; this
+    # fixture validates the Makefile rewrite only, so provide an empty src/.
+    (work / 'src').mkdir()
 
     def tune(backend=None):
         env = dict(os.environ)
@@ -29,14 +32,16 @@ with tempfile.TemporaryDirectory(prefix='backend-config-', dir=out) as directory
         if backend is not None:
             env['CDDA_RUNTIME_BACKEND'] = backend
         return subprocess.run(['bash', str(script)], cwd=work, env=env,
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8")
 
     configured = {}
     for backend in [None, 'asyncify', 'jspi']:
-        makefile.write_text(original)
+        # newline="\n": the fixture is consumed by bash (sed/awk in
+        # tune-makefile.sh), and a Python-default CRLF would corrupt it.
+        makefile.write_text(original, newline="\n")
         result = tune(backend)
         assert result.returncode == 0, result.stdout + result.stderr
-        text = makefile.read_text()
+        text = makefile.read_text(encoding="utf-8")
         configured[str(backend)] = text
         for flag in ['-sINITIAL_MEMORY=256MB', '-sMAXIMUM_MEMORY=2GB', '-sSTACK_SIZE=4194304',
                      'LDFLAGS += -O2', 'OPTLEVEL = -O3']:
@@ -53,14 +58,14 @@ with tempfile.TemporaryDirectory(prefix='backend-config-', dir=out) as directory
         # Reapplying the same backend must not duplicate flags or alter output.
         result = tune(backend)
         assert result.returncode == 0, result.stdout + result.stderr
-        assert makefile.read_text() == text
+        assert makefile.read_text(encoding="utf-8") == text
     assert configured['None'] == configured['asyncify'], 'default must stay unchanged'
     assert hashlib.sha256(configured['jspi'].encode()).digest() != hashlib.sha256(configured['asyncify'].encode()).digest()
 
-    makefile.write_text(original)
+    makefile.write_text(original, newline="\n")
     result = tune('invalid')
-    assert result.returncode != 0 and makefile.read_text() == original
-    makefile.write_text(configured['jspi'])
+    assert result.returncode != 0 and makefile.read_text(encoding="utf-8") == original
+    makefile.write_text(configured['jspi'], newline="\n")
     assert tune('asyncify').returncode != 0, 'backend switch requires a clean source tree'
 
 print('PASS build configuration: unchanged default, native EH/JSPI pairing, memory bounds, repeatability, invalid/mixed backend rejection')

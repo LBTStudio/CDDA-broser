@@ -59,6 +59,7 @@ treatment-highlight
 overmap-safe-zone-scan
 mapgen-phase-counting-sort
 turn-slice-yield
+autosave-input-defer
 "
 
 for name in $PATCHES; do

@@ -12,7 +12,7 @@ import sys
 source = Path(sys.argv[1]).resolve()
 out = Path(__file__).resolve().parent / 'out/gear-guide'
 out.mkdir(parents=True, exist_ok=True)
-ui = (source / 'src/armor_layers.cpp').read_text()
+ui = (source / 'src/armor_layers.cpp').read_text(encoding="utf-8")
 start = ui.index('// Read-only, on-demand advice.')
 end = ui.index('void outfit::sort_armor(', start)
 guide = ui[start:end]
@@ -32,9 +32,9 @@ for inc in ['cata_gear_guide.h', 'calendar.h', 'weather.h', 'ret_val.h', 'visita
 rest = rest.replace('    ctxt.register_action( "GEAR_GUIDE" );\n', '')
 rest = rest.replace('std::string header_title = _( "Sort Armor" ) + string_format( " [%s] 装備ナビ", ctxt.get_desc( "GEAR_GUIDE" ) );', 'std::string header_title = _( "Sort Armor" );')
 rest = rest.replace('        } else if( action == "GEAR_GUIDE" ) {\n            show_gear_guide( guy, worn );\n', '')
-old = subprocess.check_output(['git', '-C', str(source), 'show', 'HEAD:src/armor_layers.cpp'], text=True)
+old = subprocess.check_output(['git', '-C', str(source), 'show', 'HEAD:src/armor_layers.cpp'], text=True, encoding="utf-8")
 assert rest == old
-bindings = json.loads((source / 'data/raw/keybindings.json').read_text())
+bindings = json.loads((source / 'data/raw/keybindings.json').read_text(encoding="utf-8"))
 entries = [b for b in bindings if b.get('category') == 'SORT_ARMOR' and b.get('id') == 'GEAR_GUIDE']
 assert len(entries) == 1 and entries[0]['bindings'] == [
     {'input_method': 'keyboard_any', 'key': 'F2'},

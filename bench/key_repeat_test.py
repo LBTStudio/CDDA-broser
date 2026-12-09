@@ -15,7 +15,7 @@ source = Path(sys.argv[1]).resolve()
 root = Path(__file__).resolve().parent
 out = root / 'out/key-repeat'
 out.mkdir(parents=True, exist_ok=True)
-sdl = (source / 'src/sdltiles.cpp').read_text()
+sdl = (source / 'src/sdltiles.cpp').read_text(encoding="utf-8")
 
 
 def function(text, signature):
@@ -118,7 +118,7 @@ struct input_manager {
 };
 static input_manager manager;
 '''
-first_input = function((source / 'src/input.cpp').read_text(), 'int input_event::get_first_input() const')
+first_input = function((source / 'src/input.cpp').read_text(encoding="utf-8"), 'int input_event::get_first_input() const')
 # Retain the production drain prelude/filter and normalizer. Only the unrelated
 # renderer/Android/gamepad branches and text-to-Unicode conversion are stubbed.
 check_harness = 'static void CheckMessages() {\nlast_input = input_event();\nSDL_Event ev;\n' + prefix + r'''

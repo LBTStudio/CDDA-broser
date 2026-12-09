@@ -1,6 +1,6 @@
 # Patch Ownership Map
 
-Date: 2026-12-01. Derived mechanically from `ci/apply-patches.sh` order and each patch's `diff --git` headers.
+Date: 2026-12-10. Derived mechanically from `ci/apply-patches.sh` order and each patch's `diff --git`/`+++ b/` headers.
 
 **SSOT for apply order**: `ci/apply-patches.sh` (`PATCHES` manifest). This document is a map, not a second authority.
 **Guard**: `node scripts/verify-static.mjs` fails when a patch on disk is not in the manifest, when the manifest lists a
@@ -25,8 +25,13 @@ missing patch, or when the documented order invariants below are violated.
 | 13 | `mapbuffer-fixed-arrays` | 2.4 KB | 1 | no | Fixed arrays for four-submap save setup |
 | 14 | `visible-creature-position-cache` | 1.6 KB | 1 | no | Cache positions during visible-creature filtering |
 | 15 | `large-entity-churn` | 5.2 KB | 2 | no | Reduce cost of large monster/object churn |
-| 16 | `target-view-controls` | 2.4 KB | 2 | no | Restore targeting view; enable keyboard panning |
-| 17 | `treatment-highlight` | 2.2 KB | 3 | no | Amber selection background for the treatment body-part menu only; on main it was applied by a special-cased block after the manifest loop, folded into the manifest at the end in Round 43 |
+| 16 | `visibility-parallel` | 6.7 KB | 1 | no | TEMPORARY single-worker visibility pass probe at HEAD (the 4-thread variant hung after pthread join and was reverted in `72cd1e0`; this isolates thread startup/join from contention) |
+| 17 | `target-view-controls` | 2.4 KB | 2 | no | Restore targeting view; enable keyboard panning |
+| 18 | `treatment-highlight` | 2.2 KB | 3 | no | Amber selection background for the treatment body-part menu only; on main it was applied by a special-cased block after the manifest loop, folded into the manifest at the end in Round 43 |
+| 19 | `overmap-safe-zone-scan` | 2.9 KB | 1 | no | O(safe locations) monster-safety check in overmap placement (replaces the per-tile `(2r+1)²` hash lookups) |
+| 20 | `mapgen-phase-counting-sort` | 2.9 KB | 1 | no | Stable counting sort by `mapgen_phase` in the two mapgen sort sites (identical final order by construction) |
+| 21 | `turn-slice-yield` | 1.6 KB | 1 | no | Slice the lightmap regeneration (`generate_lightmap` submap loop, `build_sunlight_cache` z-level loop) so one rebuild cannot freeze the frame |
+| 22 | `autosave-input-defer` | 4.8 KB | 2 | no | Defer the autosave while the input FIFO is non-empty (bounded by `AUTOSAVE_TURNS/2` postponed turns), so the multi-hundred-ms save block lands between actions, not behind queued keystrokes |
 
 ## Order invariants (load-bearing, asserted by CI)
 
@@ -53,7 +58,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/cata_web_yield.h` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime` |
 | `src/character.cpp` | `runtime-efficiency` → `visible-creature-position-cache` |
 | `src/creature_tracker.cpp` | `snapshot-sharing` → `large-entity-churn` |
-| `src/do_turn.cpp` | `activity-and-ime` → `activity-perf` → `runtime-efficiency` → `browser-runtime` |
+| `src/do_turn.cpp` | `activity-and-ime` → `activity-perf` → `runtime-efficiency` → `browser-runtime` → `autosave-input-defer` |
 | `src/game.cpp` | `world-yield` → `activity-and-ime` → `runtime-efficiency` → `snapshot-sharing` |
 | `src/init.cpp` | `init-yield` → `activity-and-ime` |
 | `src/input_context.cpp` | `world-yield` → `activity-and-ime` |
@@ -63,7 +68,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/mapbuffer.cpp` | `browser-runtime` → `mapbuffer-fixed-arrays` |
 | `src/mapgen.cpp` | `world-yield` → `activity-and-ime` → `mapgen-phase-counting-sort` |
 | `src/overmap.cpp` | `world-yield` → `activity-and-ime` → `overmap-safe-zone-scan` |
-| `src/sdltiles.cpp` | `world-yield` → `activity-and-ime` → `input-queue` → `runtime-efficiency` |
+| `src/sdltiles.cpp` | `world-yield` → `activity-and-ime` → `input-queue` → `runtime-efficiency` → `autosave-input-defer` |
 | `src/ui_manager.cpp` | `world-yield` → `activity-and-ime` |
 
 ## Deletion Test — can any patch be merged away?

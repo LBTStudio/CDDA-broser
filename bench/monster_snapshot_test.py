@@ -22,7 +22,7 @@ out.mkdir(parents=True, exist_ok=True)
 
 def original(name):
     return subprocess.check_output(
-        ['git', '-C', str(source), 'show', 'HEAD:src/' + name], text=True)
+        ['git', '-C', str(source), 'show', 'HEAD:src/' + name], text=True, encoding="utf-8")
 
 
 def body(text, signature):
@@ -38,13 +38,13 @@ def body(text, signature):
 
 files = ('game.h', 'game.cpp', 'creature_tracker.h', 'creature_tracker.cpp', 'savegame.cpp')
 old = {name: original(name) for name in files}
-new = {name: (source / 'src' / name).read_text() for name in files}
+new = {name: (source / 'src' / name).read_text(encoding="utf-8") for name in files}
 # Fail closed if upstream introduces an unreviewed membership mutation.
 mutations = []
 for path in sorted((source / 'src').glob('*')):
     if path.suffix not in ('.h', '.cpp'):
         continue
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         if 'monsters_list.' in line and any(token in line for token in
                 ('emplace', 'push_', 'erase', 'clear', 'insert', 'assign', 'swap', 'resize')):
             mutations.append((path.name, line.strip()))

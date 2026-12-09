@@ -19,7 +19,7 @@ out.mkdir(parents=True, exist_ok=True)
 
 def upstream(name):
     return subprocess.check_output(
-        ["git", "-C", str(source), "show", "HEAD:src/" + name], text=True)
+        ["git", "-C", str(source), "show", "HEAD:src/" + name], text=True, encoding="utf-8")
 
 
 def function(text, signature):
@@ -33,7 +33,7 @@ def function(text, signature):
 
 
 old_source = upstream("character.cpp")
-new_source = (source / "src" / "character.cpp").read_text()
+new_source = (source / "src" / "character.cpp").read_text(encoding="utf-8")
 signature = "std::vector<Creature *> Character::get_visible_creatures("
 old_body = function(old_source, signature)
 new_body = function(new_source, signature)

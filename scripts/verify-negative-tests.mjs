@@ -144,11 +144,11 @@ const CASES = [
         'const saveRoot = "/home/" + (window.CDDA_PROFILE || "web_user") + "/.cataclysm-dda";'));
     },
     needle: 'builds a home path by hand' },
-  { guard: 'checkAssetNameSSOT', label: 'asset base name literal in boot.js fetch',
+  { guard: 'checkAssetNameSSOT', label: 'asset base name literal in boot.js',
     setup() {
-      mutate('shell/boot.js', t => replaceOnce(t,
-        'fetch(CDDA_ASSETS.ASSET_WASM, { cache: "reload" })',
-        'fetch("cataclysm-tiles.wasm", { cache: "reload" })'));
+      // Anchored on the file, not a specific call site: the fetch line was
+      // renamed to CDDA_ASSETS.ACTIVE_WASM and the old anchor rotted.
+      mutate('shell/boot.js', t => t + '\nconst probeWasmUrl = "cataclysm-tiles" + ".wasm";\n');
     },
     needle: 'hardcodes the asset base name' },
   { guard: 'checkBenchTierAccounting', label: 'unlisted bench test file',
@@ -166,6 +166,13 @@ const CASES = [
   { guard: 'checkShellInterfaces', label: 'undeclared top-level global + bare cross-file private reference in boot.js',
     setup() { mutate('shell/boot.js', t => t + '\nconst probeNewGlobal = 1;\nconst probeBare = profileHome("probe");\nconst probeBareTpl = `${profileHome("probe")}`;\nconst probeBareNested = `${`x${profileHome("probe")}`}`;\n'); },
     needles: ['undeclared top-level probeNewGlobal', 'bare-references profileHome'] },
+  { guard: 'checkPythonUtf8Reads', label: 'locale-dependent reads reintroduced in a bench test',
+    setup() {
+      mutate('bench/runtime_efficiency_test.py', t => replaceOnce(
+        t.replace('text=True, encoding="utf-8"', 'text=True'),
+        "read_text(encoding=\"utf-8\")", "read_text()"));
+    },
+    needles: ['read_text() without encoding', 'text=True without encoding'] },
 ];
 
 // ---------- coverage self-check ----------

@@ -1484,6 +1484,48 @@ function checkVerifyStaticInCi() {
   ok.push('CI runs verify-static in the plan job (guards are enforced, not advisory)');
 }
 
+function checkPythonUtf8Reads() {
+  // The source-anchored harness reads patched C++ that is UTF-8 with Japanese comments. A
+  // read_text() / text-mode open() without an explicit encoding uses the process locale — on a
+  // Windows dev box that is cp932 and every such read dies with UnicodeDecodeError, while CI
+  // (UTF-8 locale) stays green. The encoding must be explicit at each read site.
+  const dir = path.join(root, 'bench');
+  if (!fs.existsSync(dir)) { errors.push('bench/ missing; cannot verify python read encodings'); return; }
+  const problems = [];
+  let encodedReads = 0;
+  for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.py')).sort()) {
+    const rel = `bench/${f}`;
+    const src = fs.readFileSync(path.join(dir, f), 'utf8');
+    for (const m of src.matchAll(/read_text\(\s*\)/g)) {
+      const line = src.slice(0, m.index).split('\n').length;
+      problems.push(`${rel}:${line}: read_text() without encoding (locale-dependent on cp932 hosts)`);
+    }
+    // subprocess text=True decodes with the locale too: git-show of upstream
+    // sources garbles on cp932 and byte-comparison asserts then fail.
+    for (const m of src.matchAll(/text\s*=\s*True(?![,\s]*(?:encoding|errors)\s*=)/g)) {
+      const line = src.slice(0, m.index).split('\n').length;
+      problems.push(`${rel}:${line}: subprocess text=True without encoding (locale-dependent on cp932 hosts)`);
+    }
+    for (const m of src.matchAll(/\bopen\(([^)]*)\)/g)) {
+      const args = m[1];
+      const mode = args.match(/['"]([rwxabt+]+)['"]/);
+      const isBinary = mode && /b/.test(mode[1]);
+      if (!isBinary && !/encoding\s*=/.test(args)) {
+        const line = src.slice(0, m.index).split('\n').length;
+        problems.push(`${rel}:${line}: text-mode open() without encoding (locale-dependent on cp932 hosts)`);
+      }
+    }
+    encodedReads += (src.match(/read_text\(\s*encoding\s*=/g) || []).length;
+  }
+  // Anti-vacuity: the harness today has dozens of encoded reads; a regex that stopped matching
+  // must fail loudly instead of passing on a scan of nothing.
+  if (encodedReads < 30) {
+    problems.push(`only ${encodedReads} explicitly-encoded text reads found in bench/*.py (floor 30); the scan is not covering the harness`);
+  }
+  if (problems.length) errors.push(...problems);
+  else ok.push(`bench python reads are locale-independent (${encodedReads} encoded reads)`);
+}
+
 function checkPatchManifest() {
   const apply = path.join(root, 'ci/apply-patches.sh');
   const patchDir = path.join(root, 'patches');
@@ -1558,6 +1600,7 @@ checkShellInterfaces();
 checkPatchOverlapMap();
 checkVerifyStaticInCi();
 checkPatchManifest();
+checkPythonUtf8Reads();
 
 if (errors.length) {
   console.error(`verify-static: FAIL (${errors.length} errors, ${ok.length} passed)`);

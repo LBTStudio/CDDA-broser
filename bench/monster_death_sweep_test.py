@@ -17,7 +17,7 @@ out.mkdir(parents=True, exist_ok=True)
 
 def original(path: str) -> str:
     return subprocess.check_output(
-        ["git", "-C", str(source), "show", "HEAD:src/" + path], text=True
+        ["git", "-C", str(source), "show", "HEAD:src/" + path], text=True, encoding="utf-8"
     )
 
 
