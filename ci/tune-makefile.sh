@@ -340,6 +340,19 @@ if [ "${CDDA_PROFILE_NAMES:-}" = "1" ] && ! grep -q -- ' -g3' Makefile; then
 fi
 
 # ------------------------------------------------------------------
+# wasm スレッド・ランタイム（-pthread）
+# ------------------------------------------------------------------
+# 将来の並列化（可視性パスの z 段並列など）の前提として、
+# スレッド対応のランタイムを有効にする。ここではフラグのみで、
+# ゲームはスレッドを生成しない（挙動は変わらない）。
+# -pthread で Emscripten は worker ファイルを生成し、メモリは
+# SharedArrayBuffer になる（実行時は COOP/COEP が必要 - 別途）。
+# プールは張らない（PTHREAD_POOL_SIZE なし = 必要時にだけ生成）。
+# JSPI ブロックの後に置く（同ブロックは EMCC_COMMON_FLAGS を完全一致で検査する）。
+sed -i 's/^\(  EMCC_COMMON_FLAGS = .*\)$/\1 -pthread/' Makefile
+grep -q -- '-pthread' Makefile
+
+# ------------------------------------------------------------------
 # 検証
 # ------------------------------------------------------------------
 grep -n -E 'INITIAL_MEMORY|MAXIMUM_MEMORY|ASYNCIFY_STACK_SIZE|-sSTACK_SIZE|LDFLAGS \+= -O' Makefile
