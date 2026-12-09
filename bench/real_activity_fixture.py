@@ -108,6 +108,19 @@ script = r'''
         }
         throw new Error('No player save found within ' + timeoutMs + ' ms: ' + lastError);
     };
+    // F5 dispatched while the game is still loading the world is simply
+    // ignored, so a single F5+poll is not enough on a throttled CPU. Retry
+    // the whole quicksave until a save file actually lands (F5 in-game is
+    // idempotent: extra presses only re-run the quicksave).
+    const quickSaveToDisk = async (timeoutMs, attempts) => {
+        for (let attempt = 0; attempt < attempts; ++attempt) {
+            key('F5');
+            try { return await waitSave(timeoutMs); }
+            catch (error) { console.log('fixture:quicksave retry', attempt, String(error).slice(0, 120)); }
+            await pause(5000 * T);
+        }
+        throw new Error('quicksave never produced a save file (' + attempts + ' attempts)');
+    };
     const pause = ms => new Promise(r => setTimeout(r, ms));
     const send = (name, body) => fetch('/capture-' + name, { method: 'POST', body }).catch(() => {});
     let fixtureShotSequence = 0;
@@ -179,7 +192,7 @@ script = r'''
         // First read identifies the book. Capture the verified level-4 state
         // before beginning timed reading; never infer it from the setup command.
         if (initialLevel === 4) {
-            key('F5'); await waitSave(30000); initialSave = readPlayerSave();
+            await quickSaveToDisk(30000, 6); initialSave = readPlayerSave();
             if (initialSave.player.skills.mechanics.knowledgeLevel !== 4) {
                 throw new Error('Level-4 fixture initialization was not confirmed in save');
             }
@@ -207,7 +220,7 @@ script = r'''
         // after completion it gives us a verified current ACT_NULL snapshot.
         // Blindly sending Y after completion opens the zone manager instead
         // of answering an interruption, swallowing F5 and returning stale data.
-        key('F5'); await waitSave(30000);
+        await quickSaveToDisk(30000, 6);
         const snapshot = readPlayerSave();
         const savedComplete = snapshot.turn > initialSave.turn &&
             snapshot.player.activity.type === 'ACT_NULL';
@@ -219,7 +232,7 @@ script = r'''
     // One normal wait after waking makes quicksave eligible. Inspect the saved
     // sleep effect/activity: if still asleep, this run is incomplete, not a pass.
     if (mode === 'sleep') { key('.'); await pause(700 * T); }
-    key('F5'); await pause(3000 * T); await shot();
+    await quickSaveToDisk(30000, 6); await shot();
     const fs = Module.FS || FS;
     const saves = {}, base = '/home/perf_' + variant + '/.cataclysm-dda/save';
     try {
