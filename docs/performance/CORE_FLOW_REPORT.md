@@ -523,6 +523,14 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   slice-only 26–44 / 2108–3670ms / max 141–151ms / p95 83–117ms - no
   clear throttled change within the spread. Kept by the renderer-CPU
   rule; deployed to Pages together with the slice.
+- **Per-block attribution under the 4× throttle** (narrow build, fresh
+  page, anchored profiler samples bucketed into each long-task window):
+  the 25-wait window contained **zero long tasks**, so no block chain
+  could be attributed. This is one window: earlier windows on the same
+  build measured 32 long tasks / 3143ms, so the throttled variance is
+  too large for a single window to decide the next narrowing target.
+  The reliable throttled statement stays: no clear improvement yet,
+  and the remaining blocks are not yet attributed.
 - **Deployed**: `turn-slice-yield` (with the whole measured perf stack at
   branch HEAD `b2173ae`) was fast-forwarded to `main` and deployed to
   Pages in workflow run 48178320687 (main `fc03dcd` → `b2173ae`). Live
