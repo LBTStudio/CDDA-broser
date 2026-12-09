@@ -1,19 +1,16 @@
 diff --git a/src/cata_tiles.cpp b/src/cata_tiles.cpp
-index 8fb96a1..f2a7515 100644
+index 8fb96a1..044ae9f 100644
 --- a/src/cata_tiles.cpp
 +++ b/src/cata_tiles.cpp
-@@ -28,8 +28,8 @@
+@@ -28,6 +28,7 @@
  #include "cata_assert.h"
  #include "cata_path.h"
  #include "cata_utility.h"
--#include "catacharset.h"
--#include "character.h"
 +#include "cata_web_yield.h"
-+#include "catacharset.h"#include "character.h"
+ #include "catacharset.h"
+ #include "character.h"
  #include "character_id.h"
- #include "clzones.h"
- #include "colony.h"
-@@ -99,6 +99,16 @@
+@@ -99,6 +100,16 @@
  
  #define dbg(x) DebugLog((x),D_SDL) << __FILE__ << ":" << __LINE__ << ": "
  
@@ -30,7 +27,7 @@ index 8fb96a1..f2a7515 100644
  static const efftype_id effect_ridden( "ridden" );
  
  static const itype_id itype_corpse( "corpse" );
-@@ -1343,6 +1353,22 @@ void cata_tiles::draw( const point &dest, const tripoint_bub_ms &center, int wid
+@@ -1343,6 +1354,22 @@ void cata_tiles::draw( const point &dest, const tripoint_bub_ms &center, int wid
      }
  #endif
  
