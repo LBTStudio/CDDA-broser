@@ -24,6 +24,15 @@
 
 ## Rounds
 
+### Round 28 — Movement-delay review loop (3 rounds): autosave input deferral + harness portability
+- Status: done
+- Branch: `perf/core-flow-baseline` (commits `31122bf`, `bc1e0bf`); PR #88; runtime-regression CI run 48355492598 success (1m14s).
+- Loop: 3 aggressive reviews of the input→turn→render path, each round feeding the next (details and file:line evidence in `docs/performance/CORE_FLOW_REPORT.md`, round-1/2 bullets).
+- Code: new patch `autosave-input-defer` (postpone `game::autosave()` while `cata_web::input_backlog_pending()`; bounded by `AUTOSAVE_TURNS/2`; EMSCRIPTEN-only) — targets the measured 435–1042ms main-thread save block landing mid-mash; device A/B pending per the keep-if-faster rule.
+- Harness defects found and fixed (all proven by execution on this Windows host): 65 locale-dependent read sites (42 `read_text()` + 23 `text=True`), g++ tier failing instead of skipping, 9 duplicated suite entries, jspi_build_test broken since the Round 12 precondition, CRLF manifest defeating bash `[ -f ]`, three non-idempotent/CP932-CRLF `tune-makefile.sh` appends, stale `checkAssetNameSSOT` negative anchor, PATCH_OWNERSHIP apply-order table missing 4 patches.
+- New guard: `checkPythonUtf8Reads` (floor 30, negative-tested); verify-static now 124 checks, negative harness 27/27, `bench/run-tests.sh` PASS 21 / FAIL 0 / SKIP 23 locally, all 22 patches apply on a fresh 0.I checkout.
+- Pre-existing, not touched: `browser-measurement.yml` fails at "Install pinned Chromium" on every trigger since 2026-12-08 (infrastructure, unrelated to repo content).
+
 ### Round 0 — Baseline mapping
 - Status: done
 - Deliverables: current-state map, dependency/ownership observations, duplication/deviation inventory, task pool, ADR index.
