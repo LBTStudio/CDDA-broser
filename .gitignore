@@ -20,3 +20,4 @@ __pycache__/
 
 # Editor/tooling state
 .serena/
+bench/node_modules/

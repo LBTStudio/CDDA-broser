@@ -521,7 +521,15 @@ async function main() {
     preInterruptScreenshot = 'before-interruption.png';
     fs.writeFileSync(path.join(out, preInterruptScreenshot), Buffer.from(fixtureResult.beforeInterrupt.slice(22), 'base64'));
   }
-  const assets = ['index.html', 'cataclysm-tiles.js', 'cataclysm-tiles.wasm', 'cataclysm-tiles.data', 'cataclysm-tiles.data.js', 'Terminus.ttf', 'favicon.ico'];
+  // The shell selects one game pair per browser capability (JSPI when
+  // WebAssembly.promising exists, else Asyncify); a dispatch-built artifact
+  // ships only the pair it was built with, so accept either pair.
+  const gamePair = fs.existsSync(path.join(bundle, 'cataclysm-tiles.js')) ?
+    ['cataclysm-tiles.js', 'cataclysm-tiles.wasm'] :
+    ['cataclysm-tiles-jspi.js', 'cataclysm-tiles-jspi.wasm'];
+  const assets = ['index.html', 'shell.css', 'profile.js', 'asset-cache.js', 'ime-bridge.js', 'shell.js', 'boot.js',
+    'persistence.js', 'mod-installer.js', 'error-reporting.js', ...gamePair, 'cataclysm-tiles.data', 'cataclysm-tiles.data.js',
+    'Terminus.ttf', 'favicon.ico'];
   const bundleFiles = assets.map(name => {
     const file = path.join(bundle, name);
     return fs.existsSync(file) ? { name, bytes: fs.statSync(file).size } : { name, missing: true };

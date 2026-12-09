@@ -32,6 +32,7 @@ missing patch, or when the documented order invariants below are violated.
 | 20 | `mapgen-phase-counting-sort` | 2.9 KB | 1 | no | Stable counting sort by `mapgen_phase` in the two mapgen sort sites (identical final order by construction) |
 | 21 | `turn-slice-yield` | 1.6 KB | 1 | no | Slice the lightmap regeneration (`generate_lightmap` submap loop, `build_sunlight_cache` z-level loop) so one rebuild cannot freeze the frame |
 | 22 | `autosave-input-defer` | 4.8 KB | 2 | no | Defer the autosave while the input FIFO is non-empty (bounded by `AUTOSAVE_TURNS/2` postponed turns), so the multi-hundred-ms save block lands between actions, not behind queued keystrokes |
+| 23 | `input-queued-redraw-skip` | 4.1 KB | 1 | no | Skip the per-turn full UI redraw while the input FIFO is non-empty (redraw on drain), so burst turns stop paying the per-turn lightmap/draw-points rebuild behind unprocessed keystrokes |
 
 ## Order invariants (load-bearing, asserted by CI)
 
@@ -58,7 +59,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/cata_web_yield.h` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime` |
 | `src/character.cpp` | `runtime-efficiency` → `visible-creature-position-cache` |
 | `src/creature_tracker.cpp` | `snapshot-sharing` → `large-entity-churn` |
-| `src/do_turn.cpp` | `activity-and-ime` → `activity-perf` → `runtime-efficiency` → `browser-runtime` → `autosave-input-defer` |
+| `src/do_turn.cpp` | `activity-and-ime` → `activity-perf` → `runtime-efficiency` → `browser-runtime` → `autosave-input-defer` → `input-queued-redraw-skip` |
 | `src/game.cpp` | `world-yield` → `activity-and-ime` → `runtime-efficiency` → `snapshot-sharing` |
 | `src/init.cpp` | `init-yield` → `activity-and-ime` |
 | `src/input_context.cpp` | `world-yield` → `activity-and-ime` |
