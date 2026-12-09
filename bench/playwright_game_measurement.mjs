@@ -315,6 +315,9 @@ async function main() {
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuThrottle });
     console.log('[measure] CPU throttling rate set to', cpuThrottle);
   }
+  // The fixture's own setup (worldgen, menus, quicksaves) slows down with the
+  // throttle, so every wall-clock timeout that guards it scales too.
+  const throttleFactor = (Number.isFinite(cpuThrottle) && cpuThrottle > 1) ? cpuThrottle : 1;
   let fixtureScreenshotSequence = 0;
   const fixtureScreens = [];
   await page.exposeBinding('__cddaCaptureFixtureScreenshot', async (source, label) => {
@@ -382,7 +385,7 @@ async function main() {
     // health guard below also catches crashes after that promise has settled.
     newGameReject(error);
   });
-  newGameTimer = setTimeout(() => newGameReject(new Error('No fixture:newgame marker in 180 seconds')), 180000);
+  newGameTimer = setTimeout(() => newGameReject(new Error('No fixture:newgame marker in ' + Math.round(180000 * throttleFactor) + ' ms')), 180000 * throttleFactor);
 
   const port = server.address().port, fixture = 'fixture-' + profile + '.html', bootStarted = now();
   await page.goto('http://127.0.0.1:' + port + '/' + fixture, { waitUntil: 'domcontentloaded', timeout: 180000 });
@@ -403,7 +406,7 @@ async function main() {
 
   // Wait until the fixture's save/persistence work is stable; don't inject
   // movement keys while an earlier F5 operation still owns the game loop.
-  await page.waitForSelector('#fixture-finished', { state: 'attached', timeout: 260000 });
+  await page.waitForSelector('#fixture-finished', { state: 'attached', timeout: 260000 * throttleFactor });
   await page.waitForTimeout(300);
   const stableBefore = await waitForStableSave(30000);
   const before = await snapshotSave();
