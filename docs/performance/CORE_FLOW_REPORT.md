@@ -494,6 +494,18 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   parallelization of the visibility passes with a thread-local
   `visibility_variables`. The deployed site is unchanged (still the
   visibility-narrow build `5ca9cf6`).
+- **COI + pthread pool verified** (`b9a2896`, CI 48319364047):
+  `coi-serviceworker.min.js` added to the shell (script tag in
+  `index.html`, staged via `SHELL_ASSETS`) and `-sPTHREAD_POOL_SIZE=4`
+  added to the link flags. Local load of the artifact:
+  `crossOriginIsolated: true`, `SharedArrayBuffer` available, and the
+  game boots to the map (canvas 1280x720). Modern Emscripten reuses the
+  main JS as the worker script (`new Worker(_scriptName)`), so no
+  separate `*.worker.js` exists - the earlier "worker not emitted"
+  observation was a wrong expectation, not a failure. The threaded
+  runtime is now usable; the pool has a startup/memory cost that has
+  not been measured yet, and nothing is deployed from this branch
+  state.
 - **VFS-probe timing of the lightmap path** (probe written to
   `/tmp/lm-probe2.log` and read back through the page's FS; printf was
   unobservable; probe reverted in `57a4bd1`): idle, `generate_lightmap`
