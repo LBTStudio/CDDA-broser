@@ -21,7 +21,7 @@ from pathlib import Path
 
 bundle = Path(sys.argv[1]).resolve()
 scenario = sys.argv[2]
-assert scenario in ('sleep', 'read', 'read4')
+assert scenario in ('sleep', 'read', 'read4', 'move')
 mode = 'read' if scenario == 'read4' else scenario
 initial_level = 4 if scenario == 'read4' else 0
 book_id = 'textbook_mechanics' if initial_level == 4 else 'manual_mechanics'
@@ -59,6 +59,14 @@ if mode == 'sleep':
         {'math': ["u_val('sleepiness') = 700"]},
         {'u_add_effect': 'sleep', 'duration': '4 hours'},
         {'u_message': '[FIXTURE] Four-hour sleep started on a bed (sleepiness 700).'},
+    ]
+elif mode == 'move':
+    # Movement-only scenario: no book, no reading - the harness's movement
+    # phase is the measurement. Exists because the read4 book cannot finish
+    # inside a wall-clock window on a throttled CPU (59621 turns at ~9ms/turn
+    # is 5-9 minutes), which broke every wall-clock synchronization there.
+    common += [
+        {'u_message': '[FIXTURE] movement-only scenario prepared.'},
     ]
 else:
     common += [
@@ -210,7 +218,7 @@ script = r'''
     await pause(8000 * T); await shot(); key('D');
     console.log('fixture:newgame', mode);
     await pause(30000 * T); await shot();
-    if (mode === 'read') {
+    if (mode !== 'sleep') {
         // The character must (a) be in-game and (b) have taken one action
         // before quicksave() is eligible (it early-returns while
         // moves_since_last_save is 0). A '.' wait + F5 pair sent now is held
@@ -227,6 +235,8 @@ script = r'''
         // The quicksave popup is modal while it lasts; an R sent under it is
         // swallowed. Wait it out before opening the book.
         await pause(2000 * T);
+    }
+    if (mode === 'read') {
         // The spawned skill book is the only book in the starting inventory.
         key('R'); await pause(500 * T); key('Enter'); await pause(2500 * T); await shot();
         // First read identifies the book. Capture the verified level-4 state
@@ -246,11 +256,15 @@ script = r'''
     }
     // Populated reading takes longer than the original quiet baseline. This is
     // a bounded observation window, not a completion assertion; verify saves.
-    for (let i = 0; i < 15; ++i) {
-        // Keep both reading and sleep observation windows free from screenshot
-        // capture overhead. Screens are taken before and after the timed window.
-        await pause(4000);
-        console.log('fixture:sample', mode, i, HEAPU8.length);
+    // The movement scenario skips it: the harness's movement phase right
+    // after #fixture-finished IS its measurement window.
+    if (mode !== 'move') {
+        for (let i = 0; i < 15; ++i) {
+            // Keep both reading and sleep observation windows free from screenshot
+            // capture overhead. Screens are taken before and after the timed window.
+            await pause(4000);
+            console.log('fixture:sample', mode, i, HEAPU8.length);
+        }
     }
     observationEndAt = performance.now();
     // Inspect this image before interpreting elapsed time. Never dismiss danger
