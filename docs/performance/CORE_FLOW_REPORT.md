@@ -822,6 +822,31 @@ candidates, in risk order: the cata_tiles draw-points cache rebuild
 (creatures invalidate the layers every turn - a renderer project), and
 slicing `handle_action`'s movement path itself.
 
+### Change #5 — visibility z-level slice (kept; throttled input-to-frame p95 4.6x better)
+
+Fifth one-change loop iteration (`2bd0ba4`, CI build 48593198010): the
+visibility cache pass — the largest per-turn block cluster (~31% of busy
+samples: flood_fill_zone, apparent_light_helper, build_sunlight_cache,
+apparent_light_at) — now runs serially with one budgeted
+`CATA_WEB_YIELD()` per z-level, splitting the 11-level pass into ~11
+pieces. This replaces the temporary pthread probe (4-thread hung after
+join, 1-worker saved no wall time); the pthread/COI infrastructure stays
+for future experiments.
+
+- Throttled 4x move A/B (the discriminating environment): **input-to-frame
+  p95 57.7 → 12.4 ms (4.6x)**, movement >50ms frame gaps **32 → 15**
+  (halved), >100ms 4 → 2, frame interval p50 back to 16.7ms (full frame
+  rate at the median), turnDelta 21 unchanged (slicing distributes work;
+  it does not reduce it — as disclosed in the patch header).
+- Unthrottled no-regression: turnDelta 21, >50ms frames 3, input-to-frame
+  p95 14.3ms, long tasks 78/12.9s — all in the healthy ranges.
+- **Kept.** The user-reported "3 presses/s still lags" maps to the
+  per-press visible reflection (now p95 ~12-14ms) plus the queue drain
+  rate (~4.8 turns/s on the 4x proxy); the remaining queue growth on
+  slower-than-proxy hardware is the diffuse simulation cost documented
+  above, with the cata_tiles draw-points rebuild and handle_action
+  slicing as the recorded next candidates.
+
 ### The 5-input-burst lag (user signal), measured mechanism
 
 With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays
