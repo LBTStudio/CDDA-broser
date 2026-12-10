@@ -730,6 +730,20 @@ verifiable on device with a >5-minute session. The loop's negative result
 is as load-bearing as the positive one: the draw path is measurably NOT the
 mash-burst bottleneck on this protocol.
 
+### Change #3 — mapcache z-level slice (reverted, measured)
+
+Third one-change loop iteration (`60be6af`, CI build 48394439388, revert
+`fd38229`): one budgeted `CATA_WEB_YIELD()` per z-level in each of
+`build_map_cache`'s three per-z-level passes (the map_cache phase = 32.6% of
+steady-state samples). Identical-protocol result: turnDelta 25 (baseline
+25/25/25), >50ms frames 10 (baseline 10/10/6), reading 0.556 ms/turn (band
+0.383–0.555), input-to-frame p95 10.3ms — **no keyed metric moved** →
+reverted. Mechanism reading: those per-z-level passes are already
+internally guard-checked (each `build_*_cache` re-checks its dirty flags),
+so the map_cache share is spread across many small work items instead of
+one sliceable block — unlike the lightmap regeneration that
+turn-slice-yield successfully split.
+
 ### The 5-input-burst lag (user signal), measured mechanism
 
 With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays
