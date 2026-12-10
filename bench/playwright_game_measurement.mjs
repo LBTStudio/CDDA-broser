@@ -14,7 +14,7 @@ const baseUrl = process.argv[5] || 'https://lbtstudio.github.io/CDDA-broser/';
 const population = Number(process.argv[6] ?? '0');
 const profile = scenario + '_z' + population;
 if (!fs.existsSync(path.join(bundle, 'index.html'))) throw new Error('Missing bundle index.html');
-if (!['read4', 'read', 'sleep'].includes(scenario)) throw new Error('Unsupported scenario: ' + scenario);
+if (!['read4', 'read', 'sleep', 'move'].includes(scenario)) throw new Error('Unsupported scenario: ' + scenario);
 if (!['game', 'software', 'opengles2'].includes(renderer)) throw new Error('Unsupported renderer: ' + renderer);
 if (!Number.isInteger(population) || population < 0 || population > 200) throw new Error('Population must be an integer between 0 and 200');
 if (population !== 0 && scenario !== 'sleep') throw new Error('Monster population stress is only valid for the sleep scenario');

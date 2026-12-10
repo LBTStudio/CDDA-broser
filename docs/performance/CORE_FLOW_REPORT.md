@@ -791,6 +791,37 @@ inputs) is a static source fact with no dirty flag to stop it.
   (a shorter book or a scaled observation window) - recorded as the
   follow-up before any further throttled comparison.
 
+### Movement-only throttled profile (post-latch, move scenario, 4x proxy)
+
+A new `move` scenario (new game → in-game confirmation → the harness's
+movement phase; no book, no observation window) exists because the read4
+book cannot finish inside a wall-clock window at throttled speed. Measured
+on the deployed change-#4 build at 4x CPU throttle:
+
+- **Movement throughput: turnDelta 21 in a 4.3s mash window ≈ 206 ms/turn
+  wall ≈ 4.8 turns/s** - above a 3-presses/s tap rate, so on THIS proxy the
+  tap queue drains faster than it fills.
+- Movement-window long tasks: 9 / 598ms / max 85ms - no single turn block
+  exceeds 85ms on the proxy (the turn-slice + latch stack worked: nothing
+  approaches the 16ms cap on the fast host, and the throttled blocks are
+  bounded at ~85ms).
+- Movement frame intervals: p50 33 / p95 100 / max 133ms; >50ms: 32.
+  The visible per-press reflection is the turn's simulation+draw completing
+  (~206ms), not a frozen frame.
+- Input-to-next-frame: p50 2.5 / p95 57.7ms - input delivery is not the
+  delay; the queue is.
+
+The user's device feels laggy at 3 presses/s, which places its per-turn
+wall above ~330ms - slower than this 4x proxy. The remaining per-turn cost
+is the diffuse simulation+draw pipeline (visibility pass ≈31% of busy
+samples in the names-build attribution, monster AI, item/field ticks,
+cata_tiles draw-points rebuild per turn); the two loop nulls (change #2
+draw-skip, change #3 mapcache slice) proved there is no single sliceable
+hotspot left in the paths already measured. The remaining structural
+candidates, in risk order: the cata_tiles draw-points cache rebuild
+(creatures invalidate the layers every turn - a renderer project), and
+slicing `handle_action`'s movement path itself.
+
 ### The 5-input-burst lag (user signal), measured mechanism
 
 With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays
