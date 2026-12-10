@@ -18,7 +18,7 @@ def fingerprint(cwd: Path, manifest: Path, link_opt: str | None = None) -> str:
         env=env,
         check=True,
         capture_output=True,
-        text=True,
+        text=True, encoding="utf-8",
         timeout=30,
     )
     return result.stdout.strip()
@@ -28,7 +28,10 @@ with tempfile.TemporaryDirectory(prefix="cdda-link-fingerprint-") as temp:
     (cwd / "Makefile").write_text("LDFLAGS += -O2\n", encoding="utf-8")
     obj = cwd / "obj" / "tiles" / "one.o"
     manifest = cwd / "objs-all.txt"
-    manifest.write_text(str(obj) + "\n", encoding="utf-8")
+    # newline="\n": the manifest is consumed line-by-line by bash (`read -r`),
+    # and a Python-default CRLF would leave a trailing \r on the path, making
+    # every existing .o invisible to the fingerprint's [ -f ] check.
+    manifest.write_text(str(obj) + "\n", encoding="utf-8", newline="\n")
 
     # The same pre-link state used to be handed to the Actions cache from
     # the plan job; it must explicitly be unusable rather than look valid.

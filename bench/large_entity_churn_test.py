@@ -19,7 +19,7 @@ out.mkdir(parents=True, exist_ok=True)
 
 def original(path):
     return subprocess.check_output(
-        ["git", "-C", str(source), "show", "HEAD:src/" + path], text=True)
+        ["git", "-C", str(source), "show", "HEAD:src/" + path], text=True, encoding="utf-8")
 
 
 def function(text, signature):
@@ -33,7 +33,7 @@ def function(text, signature):
 
 
 old_tracker = original("creature_tracker.cpp")
-new_tracker = (source / "src/creature_tracker.cpp").read_text()
+new_tracker = (source / "src/creature_tracker.cpp").read_text(encoding="utf-8")
 old_update = function(old_tracker, "bool creature_tracker::update_pos(")
 new_update = function(new_tracker, "bool creature_tracker::update_pos(")
 fast_path = """    // Movement normally keeps this position index and monsters_list in sync.
@@ -53,7 +53,7 @@ assert new_update.replace(fast_path, "", 1) == old_update, (
     "update_pos changed beyond its indexed fast path; review upstream changes")
 
 old_map = original("map.cpp")
-new_map = (source / "src/map.cpp").read_text()
+new_map = (source / "src/map.cpp").read_text(encoding="utf-8")
 old_process = function(old_map, "void map::process_items()")
 new_process = function(new_map, "void map::process_items()")
 old_loop_start = "        std::set<tripoint> submaps_with_vehicles;"

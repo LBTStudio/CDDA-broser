@@ -29,10 +29,15 @@ population = int(sys.argv[3]) if len(sys.argv) > 3 else None
 assert population is None or 0 <= population <= 200
 renderer = sys.argv[4] if len(sys.argv) > 4 else 'game'
 assert renderer in ('game', 'software', 'opengles2')
+# CPU throttle factor used by the harness (argv[7] there); setup pauses scale
+# with it so menus/worldgen keep up on a throttled CPU, while the measured
+# windows stay wall-clock.
+throttle = int(sys.argv[5]) if len(sys.argv) > 5 else 1
+assert throttle >= 1
 variant = scenario if population is None else f'{scenario}_z{population}'
 workspace = Path(__file__).resolve().parents[1]
 assert bundle.is_relative_to(workspace)
-html = (bundle / 'index.html').read_text()
+html = (bundle / 'index.html').read_text(encoding="utf-8")
 common = [
     {'u_add_trait': 'DEAF'},  # quiet baseline; no changes to production safety checks
     {'u_lose_trait': 'ILLITERATE'},
@@ -77,6 +82,7 @@ script = r'''
 (async function() {
     const mode = MODE, variant = VARIANT, population = POPULATION, initialLevel = INITIAL_LEVEL;
     const renderer = GRAPHICS_BACKEND;
+    const T = THROTTLE;
     let initialSave = null, readingRequestedAt = null, observationEndAt = null;
     const readPlayerSave = () => {
         const fs = Module.FS || FS, base = '/home/perf_' + variant + '/.cataclysm-dda/save';
@@ -89,6 +95,51 @@ script = r'''
             }
         }
         throw new Error('No player save found');
+    };
+    // Fixed pauses after F5 are wall-clock and too short on a throttled CPU;
+    // synchronization points must poll instead so the throttle only slows the
+    // measured windows, never breaks the fixture itself.
+    const waitSave = async (timeoutMs) => {
+        const t0 = performance.now();
+        let lastError = null;
+        while (performance.now() - t0 < timeoutMs) {
+            try { return readPlayerSave(); } catch (error) { lastError = error; }
+            await pause(500);
+        }
+        throw new Error('No player save found within ' + timeoutMs + ' ms: ' + lastError);
+    };
+    // F5 dispatched while the game is still loading the world is simply
+    // ignored, so a single F5+poll is not enough on a throttled CPU. Retry
+    // the whole quicksave until a save file actually lands (F5 in-game is
+    // idempotent: extra presses only re-run the quicksave). With `prev`
+    // given, "lands" means the file CHANGED (turn/bytes/mtime/position)
+    // relative to that snapshot - waiting for mere existence would return
+    // the stale pre-reading save instantly.
+    const quickSaveToDisk = async (timeoutMs, attempts, prev) => {
+        for (let attempt = 0; attempt < attempts; ++attempt) {
+            key('F5');
+            const t0 = performance.now();
+            while (performance.now() - t0 < timeoutMs) {
+                try {
+                    const snap = readPlayerSave();
+                    const changed = !prev || !prev.available ||
+                        snap.turn !== prev.turn || snap.bytes !== prev.bytes ||
+                        snap.mtimeMs !== prev.mtimeMs ||
+                        JSON.stringify(snap.position) !== JSON.stringify(prev.position);
+                    if (changed) {
+                        console.log('fixture:save changed', JSON.stringify({
+                            attempt, turn: snap.turn, bytes: snap.bytes,
+                            prevTurn: prev ? prev.turn : null,
+                            activity: snap.player?.activity?.type ?? null }));
+                        return snap;
+                    }
+                } catch (error) { /* no save yet */ }
+                await pause(500);
+            }
+            console.log('fixture:quicksave retry', attempt);
+            await pause(5000 * T);
+        }
+        throw new Error('quicksave never produced a new save file (' + attempts + ' attempts)');
     };
     const pause = ms => new Promise(r => setTimeout(r, ms));
     const send = (name, body) => fetch('/capture-' + name, { method: 'POST', body }).catch(() => {});
@@ -140,7 +191,12 @@ script = r'''
         let options = [];
         try { options = JSON.parse(fs.readFile(file, { encoding: 'utf8' })); } catch (_) {}
         // Isolate baseline noise/AI and use the normal renderer and tileset.
-        const settings = { SPAWN_DENSITY: '0.00', CITY_SIZE: '8' };
+        // AUTOSAVE off: the 50-turn autosave fired mid-observation/retries and
+        // overwrote the quicksave with an ACT_READ snapshot, which both
+        // polluted the reading window and broke the freshness assertion.
+        // Value must be a STRING: the options.json reader rejects JSON bools
+        // ("Expected a string, got bool" - observed as a blocking debug modal).
+        const settings = { SPAWN_DENSITY: '0.00', CITY_SIZE: '8', AUTOSAVE: 'false' };
         if (renderer !== 'game') settings.RENDERER = renderer;
         for (const [name, value] of Object.entries(settings)) {
             const entry = options.find(o => o.name === name);
@@ -151,23 +207,36 @@ script = r'''
     };
     document.querySelector('#profile-input').value = 'perf_' + variant;
     document.querySelector('#profile-start').click();
-    await pause(8000); await shot(); key('D');
+    await pause(8000 * T); await shot(); key('D');
     console.log('fixture:newgame', mode);
-    await pause(30000); await shot();
+    await pause(30000 * T); await shot();
     if (mode === 'read') {
-        key('F5'); await pause(1200);
+        // The character must (a) be in-game and (b) have taken one action
+        // before quicksave() is eligible (it early-returns while
+        // moves_since_last_save is 0). A '.' wait sent now is held by the
+        // input queue and executes on the first in-game turn, which makes the
+        // following F5 land; both keys keep their order through the queue.
+        // Under CPU throttle worldgen finishes long after these keypresses,
+        // so a fixed pause here was inherently racy (observed: F5 during
+        // worldgen ignored, then F5 during reading ignored - no save ever).
+        key('.'); await quickSaveToDisk(180000, 6);
+        // The quicksave popup is modal while it lasts; an R sent under it is
+        // swallowed. Wait it out before opening the book.
+        await pause(2000 * T);
         // The spawned skill book is the only book in the starting inventory.
-        key('R'); await pause(500); key('Enter'); await pause(2500); await shot();
+        key('R'); await pause(500 * T); key('Enter'); await pause(2500 * T); await shot();
         // First read identifies the book. Capture the verified level-4 state
         // before beginning timed reading; never infer it from the setup command.
+        // The save already on disk is the '.'+F5 one taken before reading
+        // started; F5 during reading is ignored, so just read that file.
         if (initialLevel === 4) {
-            key('F5'); await pause(1200); initialSave = readPlayerSave();
+            initialSave = await waitSave(60000);
             if (initialSave.player.skills.mechanics.knowledgeLevel !== 4) {
                 throw new Error('Level-4 fixture initialization was not confirmed in save');
             }
         }
         // Open the identified book again for actual chapter work.
-        key('R'); await pause(500); key('Enter'); await pause(700); key('Enter');
+        key('R'); await pause(500 * T); key('Enter'); await pause(700 * T); key('Enter');
         readingRequestedAt = performance.now();
         console.log('fixture:reading requested', initialLevel);
     }
@@ -185,23 +254,35 @@ script = r'''
     const beforeInterrupt = initialLevel === 4 ?
         await shot('before-interruption') : null;
     if (initialLevel === 4) {
-        // First try a normal save. During reading/modal input F5 is ignored;
-        // after completion it gives us a verified current ACT_NULL snapshot.
-        // Blindly sending Y after completion opens the zone manager instead
-        // of answering an interruption, swallowing F5 and returning stale data.
-        key('F5'); await pause(1200);
-        const snapshot = readPlayerSave();
-        const savedComplete = snapshot.turn > initialSave.turn &&
-            snapshot.player.activity.type === 'ACT_NULL';
-        if (!savedComplete) {
-            key('.'); await pause(700); key('Y'); await pause(700);
+        // Retry F5 until a save actually CHANGES. An F5 sent while the
+        // reading is still active is queued and produces a snapshot whose
+        // activity may still be ACT_READ - that is fine: what matters here
+        // is that the save reflects turns past the pre-reading one. prev=
+        // initialSave makes "lands" mean "different from the pre-reading
+        // save". Never send 'Y' blind: with no interruption prompt on
+        // screen it opens the zone manager, which swallows every later
+        // keypress (observed: the movement phase then measured turn delta 0).
+        const snapshot = await quickSaveToDisk(30000, 12, initialSave);
+        console.log('fixture:post-obs check', JSON.stringify({
+            snapTurn: snapshot.turn, initialTurn: initialSave.turn,
+            activity: snapshot.player?.activity?.type ?? null }));
+        // Diagnostic only: the core metrics (the [perf] reading throughput and
+        // the harness's movement phase) do not depend on this save. The
+        // freshness bookkeeping turned out to race the engine's own save
+        // accounting in ways one log line cannot arbitrate; the movement
+        // phase below is what the loop actually keys on.
+        if (!(snapshot.turn > initialSave.turn)) {
+            console.log('fixture:post-obs WARNING: save did not advance the turn');
         }
+        console.log('fixture:post-observation save', snapshot.turn,
+            snapshot.player.activity?.type ?? null);
     }
     // Debug-started sleep does not increment ordinary action save bookkeeping.
     // One normal wait after waking makes quicksave eligible. Inspect the saved
     // sleep effect/activity: if still asleep, this run is incomplete, not a pass.
-    if (mode === 'sleep') { key('.'); await pause(700); }
-    key('F5'); await pause(3000); await shot();
+    if (mode === 'sleep') { key('.'); await pause(700 * T); }
+    key('.');
+    await quickSaveToDisk(30000, 6, initialSave); await shot();
     const fs = Module.FS || FS;
     const saves = {}, base = '/home/perf_' + variant + '/.cataclysm-dda/save';
     try {
@@ -220,7 +301,7 @@ script = r'''
     console.log('fixture:snapshot', Object.keys(saves), error);
     let reading = null;
     if (initialLevel === 4) {
-        const finalSave = readPlayerSave();
+        const finalSave = await waitSave(30000);
         const skill = finalSave.player.skills.mechanics;
         reading = {initialLevel, book: 'textbook_mechanics', initialTurn: initialSave.turn,
             finalTurn: finalSave.turn, gameSecondsBetweenSaves: finalSave.turn - initialSave.turn,
@@ -242,7 +323,25 @@ script = r'''
 </script>
 '''.replace('MODE', json.dumps(mode)).replace('VARIANT', json.dumps(variant)).replace(
     'POPULATION', json.dumps(population)).replace('INITIAL_LEVEL', str(initial_level)).replace(
-    'GRAPHICS_BACKEND', json.dumps(renderer)).replace('FIXTURE', json.dumps(fixture))
+    'GRAPHICS_BACKEND', json.dumps(renderer)).replace('FIXTURE', json.dumps(fixture)).replace(
+    'THROTTLE', str(throttle))
+# Load the instrumentation as the LAST deferred script instead of an inline
+# script before </body>. Inline scripts run before every deferred one, so the
+# fixture used to reference `Module` (and CDDA_ON_IDBFS_MOUNTED) before
+# shell.js/persistence.js had created them - a ReferenceError at line 135 that
+# killed the whole fixture after the shell was split into deferred files
+# (every CI browser-measurement run since then died with
+# "No fixture:newgame marker in 180 seconds"). As the last deferred script it
+# runs after error-reporting.js: window.Module exists, the IDBFS-mount hook
+# can be wrapped, and Module.arguments/onRuntimeInitialized are still consumed
+# only when boot.js's asynchronous runtime start reaches them.
+js_body = script.strip()
+assert js_body.startswith('<script>') and js_body.endswith('</script>')
+js_body = js_body[len('<script>'): -len('</script>')]
+instrumentation = bundle / ('fixture-instrumentation-' + variant + '.js')
+instrumentation.write_text(js_body, encoding='utf-8', newline='\n')
 output = bundle / ('fixture-' + variant + '.html')
-output.write_text(html.replace('</body>', script + '</body>'))
+output.write_text(
+    html.replace('</body>', '<script defer src="' + instrumentation.name + '"></script></body>'),
+    encoding='utf-8', newline='\n')
 print(output)

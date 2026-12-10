@@ -480,6 +480,55 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   not beat the slice-only build (the run landed in the zoo scenario's
   slow tail), so it was reverted by the keep-if-faster rule; no
   production patch changed.
+- **pthread runtime enablement (infrastructure, not deployed)**
+  (`19d77c4`, CI 48311789965): `-pthread` appended to the emscripten
+  `EMCC_COMMON_FLAGS` in `ci/tune-makefile.sh` (after the JSPI block,
+  which matches that line exactly). Result: the wasm no longer defines
+  its memory section - the memory is imported from JS (shared-memory
+  capable), and the glue contains SharedArrayBuffer handling. However
+  no `*.worker.js` is emitted into the artifact (the packaging also has
+  no worker handling), and the page still boots without cross-origin
+  isolation (COOP/COEP absent), so threads are not usable at runtime
+  yet. Next prerequisites: `coi-serviceworker` on Pages (GitHub Pages
+  cannot set COOP/COEP headers), `PTHREAD_POOL_SIZE`, then the
+  parallelization of the visibility passes with a thread-local
+  `visibility_variables`. The deployed site is unchanged (still the
+  visibility-narrow build `5ca9cf6`).
+- **COI + pthread pool verified** (`b9a2896`, CI 48319364047):
+  `coi-serviceworker.min.js` added to the shell (script tag in
+  `index.html`, staged via `SHELL_ASSETS`) and `-sPTHREAD_POOL_SIZE=4`
+  added to the link flags. Local load of the artifact:
+  `crossOriginIsolated: true`, `SharedArrayBuffer` available, and the
+  game boots to the map (canvas 1280x720). Modern Emscripten reuses the
+  main JS as the worker script (`new Worker(_scriptName)`), so no
+  separate `*.worker.js` exists - the earlier "worker not emitted"
+  observation was a wrong expectation, not a failure. The threaded
+  runtime is now usable; the pool has a startup/memory cost that has
+  not been measured yet, and nothing is deployed from this branch
+  state.
+- **Parallel visibility passes (reverted - hang)**
+  (`9a90d80`, CI 48327173464 success; removed in `72cd1e0`): the z-level
+  list collected explicitly, each level processed on a 4-worker
+  `std::thread` pool with a per-thread copy of the variables, and the
+  overmap `set_seen` / draw-cache invalidation / last-pos tail kept on
+  the main thread after join. At runtime the game became unresponsive -
+  even a trivial `page.evaluate` timed out, so the main thread never
+  returned from the threaded section (a pthread startup/join deadlock is
+  the leading hypothesis: the main thread blocks while pool workers
+  still need main-thread-serviced messages). No stack was captured.
+  Reverted to the serial narrowing; the -pthread/COI/pool build
+  infrastructure stays. Next attempt would need PROXY_TO_PTHREAD or
+  pre-initialized workers plus a way to dump worker state on hang.
+  Current branch state (`6b5b8c3`, TEMPORARY probe, not deployed): the
+  patch in `cdda-0I-emscripten-visibility-parallel.patch` now spawns
+  **one** worker (`thread_count = min(levels.size(), 1)`, dynamic work
+  stealing over the level list) so the next run isolates thread
+  startup/join from multi-worker contention; the narrowing's BLANK fill
+  is preserved inside the same patch. Review note (static): per-level
+  writes go to disjoint `visibility_cache` slots and `seen_counts`
+  entries, and `overmap_buffer.set_seen` stays on the main-thread tail,
+  so the single-worker probe is data-race-free by construction; the
+  remaining runtime risk is the same join-servicing deadlock hypothesis.
 - **VFS-probe timing of the lightmap path** (probe written to
   `/tmp/lm-probe2.log` and read back through the page's FS; printf was
   unobservable; probe reverted in `57a4bd1`): idle, `generate_lightmap`
@@ -507,8 +556,9 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   save's options, so the z-cone multiplier of the visibility passes is
   not evidenced; the source of the ~3.7 passes per turn still needs a
   probe that logs each pass (zlev + caller).
-- **Visibility narrowing (kept)** (`visibility-narrow`, patch
-  `cdda-0I-emscripten-visibility-narrow.patch`, CI 48281159163): the
+- **Visibility narrowing (kept)** (`visibility-narrow`; the narrowing now
+  lives inside patch `cdda-0I-emscripten-visibility-parallel.patch` — the
+  separate `-narrow` patch file no longer exists, CI 48281159163): the
   pass probe showed every visibility update walking **z1 down to z-9**
   (11 levels, ~19 top-level calls/s = one per turn), each running the
   full 132×132 apparent-light scan. The patch fills the level's
@@ -523,6 +573,37 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   slice-only 26–44 / 2108–3670ms / max 141–151ms / p95 83–117ms - no
   clear throttled change within the spread. Kept by the renderer-CPU
   rule; deployed to Pages together with the slice.
+- **Input-pending draw throttle (reverted)** (`input-draw-throttle`,
+  removed in `7377044`): `cata_web::input_pending()` (sdltiles pending
+  queue) used by `cata_tiles::draw` to cap map redraws at 20fps while
+  input is queued. Unthrottled 200 waits: wall 9030ms, renderer 8.650s,
+  long tasks 0 vs the narrow build's 9137/10852ms, 8.679/6.982s,
+  1/0 - no difference beyond variance. Under the 4× throttle (valid
+  window, 5479ms): 45 long tasks / 3839ms / max 150ms / p95 100ms vs
+  the narrow build's 32 / 3143ms / 171 / 117 and slice-only
+  26-44 / 2108-3670ms - no improvement. Reverted by the keep-if-faster
+  rule; CI also caught two real compile issues first (a merged include
+  line and a cata_web_yield.h hunk that no longer matched), fixed by
+  declaring `input_pending` locally.
+- **Per-block attribution under the 4× throttle** (narrow build, fresh
+  page, anchored profiler samples bucketed into each long-task window):
+  the 25-wait window contained **zero long tasks**, so no block chain
+  could be attributed. This is one window: earlier windows on the same
+  build measured 32 long tasks / 3143ms, so the throttled variance is
+  too large for a single window to decide the next narrowing target.
+  The reliable throttled statement stays: no clear improvement yet,
+  and the remaining blocks are not yet attributed.
+- **Real-device feedback (user)**: after the `5ca9cf6` deployment, mashing
+  movement keys still feels laggy on the user's hardware. This is the
+  first real-device signal and it says the smoothness target is not met
+  there, consistent with the throttled proxy. Next structural step is a
+  renderer redesign (draw-points cache is rebuilt every turn because
+  creatures are part of the cached layers, so a tile-level cache or a
+  draw-skip while input is queued is the remaining direction), not a
+  micro-optimization. The multi-window harness now has a validity gate
+  (a window counts only if 60 waits take >5 s under 4x throttle), which
+  rejected several earlier "zero long task" windows as menu-state
+  artifacts.
 - **Deployed**: `turn-slice-yield` (with the whole measured perf stack at
   branch HEAD `b2173ae`) was fast-forwarded to `main` and deployed to
   Pages in workflow run 48178320687 (main `fc03dcd` → `b2173ae`). Live
@@ -530,6 +611,136 @@ rAF sampler), real CDP keystrokes, screenshots bounding each transition:
   boots with `WebAssembly.promising` available (JSPI pair selected),
   the shell reaches the game and the canvas becomes active at
   1280x720 (cold network boot; assets downloaded in the same session).
+- **Round-1 review (input→turn path), kept**: `autosave-input-defer` (patch
+  `cdda-0I-emscripten-autosave-input-defer.patch`, commit `31122bf`). The
+  save's options hold `AUTOSAVE=true, AUTOSAVE_TURNS=50`; every 50 turns
+  `do_turn.cpp` calls `game::autosave()` → `quicksave()` → `save()`, whose
+  serialization blocked the main thread for a measured ~435ms (quicksave
+  pending) to ~1042ms (Save&Quit, 830ms long task) — landing mid-mash it
+  stalls the turn loop behind queued keystrokes, which is exactly the
+  real-device "mashing still laggy" report. The patch postpones the trigger
+  while `cata_web::input_backlog_pending()` (new accessor over the input
+  FIFO, EMSCRIPTEN-only) is true and forces the save after
+  `AUTOSAVE_TURNS/2` postponed turns; `autosave()`/`quicksave()` keep their
+  own gates so a postponed trigger can still be a no-op exactly as
+  upstream. Native builds keep the byte-identical `#else` trigger. Not yet
+  measured on device (needs a CI build + real-device A/B per the
+  keep-if-faster rule); kept on the branch on mechanism.
+- **Round-2 review (draw/visibility path): the open probe question is
+  answered statically — there is no dirty flag to find.** The report asked
+  "which dirty flag forces the regeneration every frame" before a
+  lightmap-skip patch could be judged. Source reading of the patched 0.I
+  tree answers it: `game::draw()` (`src/game.cpp:4191-4192`) calls
+  `here.build_map_cache( ter_view_p.z() )` with defaults on every draw, and
+  `map::build_map_cache( const int zlev, bool skip_lightmap )`
+  (`src/map.cpp:9803`) ends with an unconditional
+  `if( !skip_lightmap ) { generate_lightmap( zlev ); }`
+  (`src/map.cpp:9867-9869`) — the `skip_lightmap` knob exists upstream but
+  **no caller in the tree passes `true`**, so the draw path regenerates the
+  full-bubble lightmap every draw (the measured ≈7% of turn samples plus the
+  `build_sunlight_cache` share). `update_visibility_cache`, called right
+  after, is separately guarded internally
+  (`map.cpp:6928-6931`: early-return unless `visibility_cache_dirty` or the
+  player moved), so its ≈12% is per-turn-inherent (upstream `do_turn`
+  invalidates it every turn) and already narrowed. A safe skip therefore
+  needs an input latch, not a dirty flag: the lightmap is a pure function of
+  (a) the propagation caches (covered by `seen_cache_dirty`), (b)
+  `natural_light_level` (time/weather), (c) luminous monsters
+  (`effect_onfire` → luminance 8, or `type->luminance > 0` — plain zombies
+  contribute nothing), (d) vehicle lights, and (e) fields with
+  `light_emitted`. The non-obvious trap for any future patch: `map::
+  on_field_modified` (`map.cpp:6781-6795`) only dirties the seen cache when
+  a field is opaque or `dirty_transparency_cache` — a transparent fire
+  igniting changes the lightmap while leaving every existing dirty flag
+  clean, so the latch must include fields' `light_emitted` explicitly. No
+  skip patch was kept on this evidence alone (semantic risk + no device
+  A/B); the latch requirement list above is the deliverable for the next
+  measured experiment.
+
+## Measured before/after loop (read4/game protocol, 2026-12-09)
+
+The objective was a measured, one-change-at-a-time loop over the core flow:
+launch the real app, run the same flow each time, record load time /
+input responsiveness / CPU / memory / visible jank, keep only what
+measurably helps, revert the rest. Protocol: `bench/playwright_game_measurement.mjs`
+on the locally served real bundle (Playwright Chromium 140, headless, this
+host), scenario `read4`, renderer `game`: profile → new game (seeded
+fixture) → level-4 mechanics reading with a 60s observation window →
+19 mashes of `l` at 80ms with frame/long-task/keydown-to-frame monitors →
+F5 quicksave with IDBFS timing. The measurement pipeline itself was dead
+before this loop (see the two infrastructure fixes below); every number
+below comes from it.
+
+### 元の計測値 (deployed bundle, n=3; the metric the loop keys on is bold)
+
+| metric | baseline values |
+|---|---|
+| boot to new-game marker | 8528 / 11423 / 8613 ms |
+| reading throughput ([perf], 59621 turns) | 0.555 / 0.486 / 0.383 ms/turn |
+| **movement turnDelta in the fixed mash window (queue-drain throughput)** | **25 / 25 / 25 (stable)** |
+| **movement frame intervals >50ms (visible jank)** | **10 / 10 / 6** |
+| movement frame interval p95 / max | 50.1–66.7 / 66.7–100.1 ms |
+| input-to-next-frame p50 / p95 / max | 1.8–3.7 / 14.6–17.1 / 14.6–17.1 ms |
+| whole-run long tasks | 84–101, total 12.9–14.8s, max 855–1021 ms |
+| F5 → save file update / IDBFS sync complete | 187–390 / 1242–1692 ms |
+
+### 変更した内容
+
+1. **Kept — `autosave-input-defer`** (commit `31122bf`, CI build 48364876195):
+   postpone `game::autosave()` while `cata_web::input_backlog_pending()` is
+   true (bounded by `AUTOSAVE_TURNS/2`), so the measured 435–1042ms
+   main-thread save block lands between actions instead of behind queued
+   keystrokes. Same-protocol A/B on the build: turnDelta 25, >50ms frames 8,
+   reading 0.403 ms/turn — no regression, mechanism-backed keep.
+2. **Reverted — `input-queued-redraw-skip`** (commit `5ca86df`, CI build
+   48374231153, revert `85addb5`): defer the per-turn `ui_manager::redraw()`
+   while input is queued, redraw on drain. Measured result: turnDelta 25,
+   >50ms frames 10, frame max 133ms — **no improvement on the queue-drain
+   throughput or the mash jank**, frame max above the whole baseline band.
+   Reverted by the keep-if-faster rule. The finding this buys: the >50ms
+   frame gaps during a mash are the queued turns' own simulation blocks
+   (`handle_action` per turn), not the draw path — consistent with the
+   earlier input-draw-throttle revert (`7377044`).
+3. **Measurement infrastructure repaired (previously the whole pipeline was
+   dead)**: the fixture instrumentation now loads as the last deferred
+   script (`a482b43` — it had referenced `Module` before shell.js created
+   it, killing every browser-measurement run since the shell split), the
+   workflow downloads the split-shell asset set (`75764f5` — shell.css +
+   the 8 deferred JS files were missing, so the fixture page rendered
+   unstyled with every script aborted), and the harness accepts either
+   game asset pair (a dispatch build ships only the pair it was built with).
+
+### 新しい計測値 (kept change #1 on top of baseline; change #2 reverted)
+
+| metric | change #1 build (n=1) |
+|---|---|
+| boot to new-game marker | 11435 ms |
+| reading throughput ([perf], 59621 turns) | 0.403 ms/turn (baseline band 0.383–0.555) |
+| movement turnDelta | 25 (unchanged) |
+| movement frame intervals >50ms / >100ms | 8 / 0 (baseline band 6–10 / 0–1) |
+| input-to-next-frame p50 / p95 / max | 0.94 / 19.6 / 19.6 ms |
+| whole-run long tasks | 91, total 13.2s, max 920 ms |
+| F5 → save file update / IDBFS sync complete | 290 / 1533 ms |
+
+The autosave deferral's designed effect (no 435–1042ms save stall behind
+queued input at the 50-turn trigger) does not appear in this 60s protocol
+by construction (the minutes gate keeps autosave idle here); it is carried
+by the mechanism and the previously measured save-window costs, and is
+verifiable on device with a >5-minute session. The loop's negative result
+is as load-bearing as the positive one: the draw path is measurably NOT the
+mash-burst bottleneck on this protocol.
+
+### The 5-input-burst lag (user signal), measured mechanism
+
+With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays
+one unsplittable `handle_action` simulation block (turn-slice already caps
+wasm blocks elsewhere), so the burst reflects after roughly
+5 × per-turn-block ≈ 200–350ms on this host — the "5ターン分の一気でもっさり".
+Skipping the draw path (change #2) did not move this, which is direct
+measurement that the remaining burst latency is the simulation itself.
+Further reduction would need slicing the input-processing path (same
+technique as turn-slice-yield, inside `handle_action`/`movement`), which is
+a new experiment with its own A/B.
 
 ## 手を付けなかったボトルネック
 

@@ -33,8 +33,8 @@ for filename, signature, marker in [
      '    // No camera definitions means no matches.')
 ]:
     before = subprocess.check_output(
-        ['git', '-C', str(source), 'show', 'HEAD:src/' + filename], text=True)
-    after = (source / 'src' / filename).read_text()
+        ['git', '-C', str(source), 'show', 'HEAD:src/' + filename], text=True, encoding="utf-8")
+    after = (source / 'src' / filename).read_text(encoding="utf-8")
     if filename == 'character.cpp':
         # A separately differential-tested coordinate cache in
         # get_visible_creatures is allowed; this test isolates the camera scan.

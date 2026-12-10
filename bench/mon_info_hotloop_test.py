@@ -18,7 +18,7 @@ signature = "void game::mon_info_update( )"
 
 def upstream(name):
     return subprocess.check_output(
-        ["git", "-C", str(source), "show", "HEAD:src/" + name], text=True
+        ["git", "-C", str(source), "show", "HEAD:src/" + name], text=True, encoding="utf-8"
     )
 
 
@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory(prefix="cdda-mon-info-transform-") as tmp:
     temp_game.write_text(original_source, encoding="utf-8")
     result = subprocess.run(
         [sys.executable, str(transform), str(temp_game)],
-        text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False
+        text=True, encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False
     )
     assert result.returncode == 0, result.stdout
     simulated = function(temp_game.read_text(encoding="utf-8"), signature)

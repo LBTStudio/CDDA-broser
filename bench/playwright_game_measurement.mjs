@@ -20,7 +20,8 @@ if (!Number.isInteger(population) || population < 0 || population > 200) throw n
 if (population !== 0 && scenario !== 'sleep') throw new Error('Monster population stress is only valid for the sleep scenario');
 
 const outputRoot = path.resolve('bench/out/browser-measurement');
-const out = path.join(outputRoot, scenario + '-' + renderer);
+const cpuThrottleArg = Number(process.argv[7] ?? '0');
+const out = path.join(outputRoot, scenario + '-' + renderer + (Number.isFinite(cpuThrottleArg) && cpuThrottleArg > 1 ? '-cpu' + cpuThrottleArg : ''));
 fs.mkdirSync(out, { recursive: true });
 const captured = { screens: [], result: null, other: [] };
 const consoleLog = [], pageErrors = [], requestFailures = [];
@@ -305,6 +306,18 @@ async function main() {
   context = await browser.newContext({ viewport: { width: 1365, height: 768 }, deviceScaleFactor: 1 });
   await context.tracing.start({ screenshots: true, snapshots: true, sources: false }); tracing = true;
   page = await context.newPage();
+  // Optional CPU throttle (Chromium emulation of a slower device, e.g. the
+  // 4GB-Chromebook target). argv[7] = multiplier, 0 (default) = off; the
+  // unthrottled protocol is unchanged when omitted.
+  const cpuThrottle = Number(process.argv[7] ?? '0');
+  if (Number.isFinite(cpuThrottle) && cpuThrottle > 1) {
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuThrottle });
+    console.log('[measure] CPU throttling rate set to', cpuThrottle);
+  }
+  // The fixture's own setup (worldgen, menus, quicksaves) slows down with the
+  // throttle, so every wall-clock timeout that guards it scales too.
+  const throttleFactor = (Number.isFinite(cpuThrottle) && cpuThrottle > 1) ? cpuThrottle : 1;
   let fixtureScreenshotSequence = 0;
   const fixtureScreens = [];
   await page.exposeBinding('__cddaCaptureFixtureScreenshot', async (source, label) => {
@@ -372,7 +385,7 @@ async function main() {
     // health guard below also catches crashes after that promise has settled.
     newGameReject(error);
   });
-  newGameTimer = setTimeout(() => newGameReject(new Error('No fixture:newgame marker in 180 seconds')), 180000);
+  newGameTimer = setTimeout(() => newGameReject(new Error('No fixture:newgame marker in ' + Math.round(180000 * throttleFactor) + ' ms')), 180000 * throttleFactor);
 
   const port = server.address().port, fixture = 'fixture-' + profile + '.html', bootStarted = now();
   await page.goto('http://127.0.0.1:' + port + '/' + fixture, { waitUntil: 'domcontentloaded', timeout: 180000 });
@@ -393,7 +406,7 @@ async function main() {
 
   // Wait until the fixture's save/persistence work is stable; don't inject
   // movement keys while an earlier F5 operation still owns the game loop.
-  await page.waitForSelector('#fixture-finished', { state: 'attached', timeout: 260000 });
+  await page.waitForSelector('#fixture-finished', { state: 'attached', timeout: 260000 * throttleFactor });
   await page.waitForTimeout(300);
   const stableBefore = await waitForStableSave(30000);
   const before = await snapshotSave();
@@ -521,7 +534,15 @@ async function main() {
     preInterruptScreenshot = 'before-interruption.png';
     fs.writeFileSync(path.join(out, preInterruptScreenshot), Buffer.from(fixtureResult.beforeInterrupt.slice(22), 'base64'));
   }
-  const assets = ['index.html', 'cataclysm-tiles.js', 'cataclysm-tiles.wasm', 'cataclysm-tiles.data', 'cataclysm-tiles.data.js', 'Terminus.ttf', 'favicon.ico'];
+  // The shell selects one game pair per browser capability (JSPI when
+  // WebAssembly.promising exists, else Asyncify); a dispatch-built artifact
+  // ships only the pair it was built with, so accept either pair.
+  const gamePair = fs.existsSync(path.join(bundle, 'cataclysm-tiles.js')) ?
+    ['cataclysm-tiles.js', 'cataclysm-tiles.wasm'] :
+    ['cataclysm-tiles-jspi.js', 'cataclysm-tiles-jspi.wasm'];
+  const assets = ['index.html', 'shell.css', 'profile.js', 'asset-cache.js', 'ime-bridge.js', 'shell.js', 'boot.js',
+    'persistence.js', 'mod-installer.js', 'error-reporting.js', ...gamePair, 'cataclysm-tiles.data', 'cataclysm-tiles.data.js',
+    'Terminus.ttf', 'favicon.ico'];
   const bundleFiles = assets.map(name => {
     const file = path.join(bundle, name);
     return fs.existsSync(file) ? { name, bytes: fs.statSync(file).size } : { name, missing: true };

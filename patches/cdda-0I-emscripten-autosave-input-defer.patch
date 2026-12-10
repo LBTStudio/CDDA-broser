@@ -1,0 +1,113 @@
+CDDA 0.I browser: defer the autosave while queued input is waiting.
+
+Measured context (docs/performance/CORE_FLOW_REPORT.md):
+- The save's options hold AUTOSAVE=true, AUTOSAVE_TURNS=50; every 50 turns
+  do_turn() calls game::autosave() -> quicksave() -> save(), which serializes
+  the whole mapbuffer/player on the main thread and flushes IDBFS. Measured
+  save windows: quicksave pending ~435ms, Save&Quit pending ~1042ms with an
+  830ms long task - and a periodic stutter independent of the lightmap path.
+- During rapid movement the input FIFO is exactly what is non-empty: the
+  browser delivers keydowns in bursts at yields while each turn processes
+  one input. A save landing inside that window blocks the turn loop behind
+  unprocessed keystrokes - "mashing movement keys still feels laggy"
+  (real-device feedback, 5ca9cf6 deployment).
+
+Change (EMSCRIPTEN only; native trigger byte-identical under #else):
+- While cata_web::input_backlog_pending() is true at the due turn, postpone
+  the autosave and re-check on every later turn, saving at the first idle
+  turn. A cap of AUTOSAVE_TURNS/2 postponed turns forces the save, so data
+  protection is never lost to a continuously held key.
+- autosave()/quicksave() keep their own gates (moves_since_last_save and
+  the minutes interval), so a postponed trigger that reaches an idle turn
+  can still be a no-op exactly as upstream.
+
+Not changed: game logic, AI, save format, save content, autosave cadence
+semantics for non-browser builds, or the popup/counter behavior of
+quicksave(). The only moved thing is the wall-clock moment the check runs.
+
+Verified: applied on top of the full 21-patch stack on a fresh 0.I checkout
+(ci/apply-patches.sh parity); hunk contexts taken from the patched tree.
+
+--- 
+diff --git a/src/do_turn.cpp b/src/do_turn.cpp
+index 634e180..1bc5236 100644
+--- a/src/do_turn.cpp
++++ b/src/do_turn.cpp
+@@ -101,6 +101,15 @@ extern bool add_best_key_for_action_to_quick_shortcuts( action_id action,
+         const std::string &category, bool back );
+ #endif
+ 
++#if defined(EMSCRIPTEN)
++namespace cata_web
++{
++// Defined in sdltiles.cpp over the pending input FIFO. True while player
++// keystrokes are queued but not yet consumed by the turn loop.
++bool input_backlog_pending();
++} // namespace cata_web
++#endif
++
+ #define dbg(x) DebugLog((x),D_GAME) << __FILE__ << ":" << __LINE__ << ": "
+ 
+ namespace turn_handler
+@@ -709,11 +718,38 @@ bool do_turn()
+     u.update_body();
+ 
+     // Auto-save if autosave is enabled
++#if defined(EMSCRIPTEN)
++    // [CDDA-BROWSER] The autosave serialization blocks the main thread for
++    // hundreds of ms; firing it while queued keystrokes are still waiting
++    // turns rapid movement into a visible stop. Postpone until the input
++    // backlog drains, forcing the save after a bounded number of postponed
++    // turns so protection is never lost. autosave()/quicksave() keep their
++    // own gates (moves_since_last_save, minutes interval), so a postponed
++    // trigger can still be a no-op exactly as upstream.
++    static int autosave_postponed_turns = 0;
++    if( get_option<bool>( "AUTOSAVE" ) && !u.is_dead_state() ) {
++        const int interval = std::max( 1, get_option<int>( "AUTOSAVE_TURNS" ) );
++        const bool autosave_due = calendar::once_every( 1_turns * interval ) ||
++                                  autosave_postponed_turns > 0;
++        if( autosave_due ) {
++            if( cata_web::input_backlog_pending() &&
++                autosave_postponed_turns < std::max( 1, interval / 2 ) ) {
++                ++autosave_postponed_turns;
++            } else {
++                autosave_postponed_turns = 0;
++                g->autosave();
++            }
++        }
++    } else {
++        autosave_postponed_turns = 0;
++    }
++#else
+     if( get_option<bool>( "AUTOSAVE" ) &&
+         calendar::once_every( 1_turns * get_option<int>( "AUTOSAVE_TURNS" ) ) &&
+         !u.is_dead_state() ) {
+         g->autosave();
+     }
++#endif
+ 
+     weather.update_weather();
+     g->reset_light_level();
+diff --git a/src/sdltiles.cpp b/src/sdltiles.cpp
+index 98e1f2b..478b247 100644
+--- a/src/sdltiles.cpp
++++ b/src/sdltiles.cpp
+@@ -329,6 +329,18 @@ static void return_pending_input( const input_event &ev )
+     last_input_from_pending_queue = false;
+ }
+ 
++namespace cata_web
++{
++// [CDDA-BROWSER] True while player keystrokes are queued but not yet
++// consumed. Maintenance work that would block the main thread (autosave
++// serialization runs for hundreds of ms) can defer until this is false, so
++// the block lands between actions instead of behind unprocessed input.
++bool input_backlog_pending()
++{
++    return !pending_input_queue.empty();
++}
++} // namespace cata_web
++
+ #else // !EMSCRIPTEN
+ 
+ // ネイティブでは OS のイベントループが別に回っており、1 回の

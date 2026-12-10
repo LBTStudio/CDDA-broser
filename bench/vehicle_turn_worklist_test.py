@@ -17,7 +17,7 @@ source = Path(sys.argv[1]).resolve()
 
 def original(path):
     return subprocess.check_output(
-        ["git", "-C", str(source), "show", "HEAD:src/" + path], text=True)
+        ["git", "-C", str(source), "show", "HEAD:src/" + path], text=True, encoding="utf-8")
 
 
 def function(text, signature):

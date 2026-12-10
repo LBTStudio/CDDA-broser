@@ -69,6 +69,7 @@ boundary is violated; a row with no enforcement is documented knowledge only.
 | Bench console runner | `bench/run-bench.js` (`--all` for full log) | `checkBenchRunnerSingle` |
 | Repo-local verification | `scripts/verify-static.mjs` | itself |
 | Syntax of every shell/Python/JS file in the repo | the files themselves (no separate source) | `checkBash`, `checkPython`, `checkNode` |
+| Locale independence of the Python harness | `bench/*.py` (every text-mode `read_text()`/`open()` carries an explicit `encoding`) | `checkPythonUtf8Reads` |
 | Architecture-doc integrity (map paths, cited guards, ADR index) | `docs/architecture/CURRENT_STATE.md`, `docs/adr/README.md` | `checkArchitectureMapPaths`, `checkAdrIndex` |
 
 ## 3. Dependency Direction

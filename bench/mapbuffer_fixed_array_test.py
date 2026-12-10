@@ -19,8 +19,8 @@ out = bench_dir / "out" / "mapbuffer-fixed-arrays"
 out.mkdir(parents=True, exist_ok=True)
 
 original = subprocess.check_output(
-    ["git", "-C", str(source), "show", "HEAD:src/mapbuffer.cpp"], text=True)
-patched = (source / "src" / "mapbuffer.cpp").read_text()
+    ["git", "-C", str(source), "show", "HEAD:src/mapbuffer.cpp"], text=True, encoding="utf-8")
+patched = (source / "src" / "mapbuffer.cpp").read_text(encoding="utf-8")
 
 
 def function_body(text, signature):

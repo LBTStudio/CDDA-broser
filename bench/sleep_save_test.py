@@ -18,7 +18,7 @@ out.mkdir(exist_ok=True)
 
 def upstream(name):
     return subprocess.check_output(
-        ['git', '-C', str(source), 'show', 'HEAD:src/' + name], text=True)
+        ['git', '-C', str(source), 'show', 'HEAD:src/' + name], text=True, encoding="utf-8")
 
 
 def function(text, signature):
@@ -44,7 +44,7 @@ def build_run(program, defines=()):
         subprocess.run([str(binary)], cwd=tmp, check=True)
 
 
-effects = (source / 'src/player_hardcoded_effects.cpp').read_text()
+effects = (source / 'src/player_hardcoded_effects.cpp').read_text(encoding="utf-8")
 sig = 'static void eff_fun_sleep('
 old_sleep, new_sleep = function(upstream('player_hardcoded_effects.cpp'), sig), function(effects, sig)
 start = new_sleep.index('    u.set_moves( 0 );')
@@ -130,7 +130,7 @@ for defines in [[], ['-DEMSCRIPTEN']]:
     build_run(program, defines)
 
 
-game = (source / 'src/game.cpp').read_text()
+game = (source / 'src/game.cpp').read_text(encoding="utf-8")
 save = function(game, 'bool game::save()')
 old_save = function(upstream('game.cpp'), 'bool game::save()')
 guard = save[save.index('#if defined(EMSCRIPTEN)'):save.index('    std::chrono::seconds')]
@@ -192,7 +192,7 @@ int main() {
 '''
 build_run(program, ['-DEMSCRIPTEN'])
 
-fs_source = (source / 'src/filesystem.cpp').read_text()
+fs_source = (source / 'src/filesystem.cpp').read_text(encoding="utf-8")
 assure = function(fs_source, 'bool assure_dir_exist( const std::filesystem::path &path )')
 old_assure = function(upstream('filesystem.cpp'), 'bool assure_dir_exist( const std::filesystem::path &path )')
 assert tokens(assure.replace('setFsNeedsSync();', '')) == tokens(old_assure.replace('setFsNeedsSync();', ''))

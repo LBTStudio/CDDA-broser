@@ -18,7 +18,7 @@ out.mkdir(exist_ok=True)
 
 
 def upstream(name):
-    return subprocess.check_output(['git', '-C', str(source), 'show', 'HEAD:src/' + name], text=True)
+    return subprocess.check_output(['git', '-C', str(source), 'show', 'HEAD:src/' + name], text=True, encoding="utf-8")
 
 
 def function(text, signature):
@@ -38,9 +38,9 @@ def tokens(text):
 
 
 old_turn = upstream('do_turn.cpp')
-new_turn = (source / 'src/do_turn.cpp').read_text()
+new_turn = (source / 'src/do_turn.cpp').read_text(encoding="utf-8")
 old_activity = upstream('player_activity.cpp')
-new_activity = (source / 'src/player_activity.cpp').read_text()
+new_activity = (source / 'src/player_activity.cpp').read_text(encoding="utf-8")
 # AI must be byte-equivalent modulo comments/whitespace and cooperative yields.
 old_ai = function(old_turn, 'void monmove()')
 new_ai = function(new_turn, 'void monmove()')
@@ -63,7 +63,7 @@ assert 'completed * 1000' not in new_progress and '"Progress"' not in new_progre
 for signature in ['void read_activity_actor::start(', 'void read_activity_actor::do_turn(',
                   'void read_activity_actor::finish(', 'std::string read_activity_actor::get_progress_message(']:
     assert function(upstream('activity_actor.cpp'), signature) == function(
-        (source / 'src/activity_actor.cpp').read_text(), signature)
+        (source / 'src/activity_actor.cpp').read_text(encoding="utf-8"), signature)
 
 eligibility = function(new_activity, 'bool player_activity::has_progress_message() const')
 old_checks = old_progress[old_progress.index('{') + 1:old_progress.index('    std::string extra_info;')]
@@ -82,7 +82,7 @@ old_wait, new_wait = wait_block(old_turn), wait_block(new_turn)
 # NOT full-game elapsed time or an assertion about the user's device.
 previous_wait = None
 if len(sys.argv) > 2:
-    previous_wait = wait_block((Path(sys.argv[2]) / 'src/do_turn.cpp').read_text())
+    previous_wait = wait_block((Path(sys.argv[2]) / 'src/do_turn.cpp').read_text(encoding="utf-8"))
 ids = sorted(set(re.findall(r'ACT_\w+', eligibility + old_wait + new_wait)) | {'ACT_READ', 'ACT_PULP', 'ACT_CRAFT'})
 program = r'''
 #include <algorithm>
@@ -397,7 +397,7 @@ with tempfile.TemporaryDirectory(prefix='runtime-', dir=out) as tmp:
 print('PASS reading display: upstream XP only; no interval percentage or reading logic changes')
 
 # Exercise the actual scheduler functions against a deterministic clock.
-yield_source = (source / 'src/cata_web_yield.cpp').read_text()
+yield_source = (source / 'src/cata_web_yield.cpp').read_text(encoding="utf-8")
 program = r'''
 #include <cassert>
 #include <cstdio>
@@ -460,7 +460,7 @@ with tempfile.TemporaryDirectory(prefix='scheduler-', dir=out) as tmp:
 
 # Execute actual recursive grouping and stack constructors against item/position
 # fixtures; all visibility and simulation code must remain upstream-equivalent.
-old_game, new_game = upstream('game.cpp'), (source / 'src/game.cpp').read_text()
+old_game, new_game = upstream('game.cpp'), (source / 'src/game.cpp').read_text(encoding="utf-8")
 old_add = function(old_game, 'static void add_item_recursive(')
 new_add = function(new_game, 'static void add_item_recursive(')
 old_find = function(old_game, 'std::vector<map_item_stack> game::find_nearby_items(')
@@ -504,8 +504,8 @@ assert 'std::find(' not in new_add and 'try_emplace(' in new_add
 assert old_find[:old_find.index('    ret.reserve(')] == new_find[:new_find.index('    ret.reserve(')]
 for file, sig in [('item.cpp', 'std::string item::durability_indicator('),
                   ('item_tname.cpp', 'std::string food_status(')]:
-    assert function(upstream(file), sig) == function((source / 'src' / file).read_text(), sig)
-actor = (source / 'src/activity_actor.cpp').read_text()
+    assert function(upstream(file), sig) == function((source / 'src' / file).read_text(encoding="utf-8"), sig)
+actor = (source / 'src/activity_actor.cpp').read_text(encoding="utf-8")
 for sig in ['void pulp_activity_actor::start(', 'void pulp_activity_actor::do_turn(',
             'bool pulp_activity_actor::can_pulp(', 'bool pulp_activity_actor::punch_corpse_once(',
             'void pulp_activity_actor::finish(']:
@@ -565,9 +565,9 @@ with tempfile.TemporaryDirectory(prefix='pulp-progress-', dir=out) as tmp:
     cpp.write_text(pulp_program)
     subprocess.run(['g++', '-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror', str(cpp), '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True)
-stack_h = (source / 'src/map_item_stack.h').read_text()
+stack_h = (source / 'src/map_item_stack.h').read_text(encoding="utf-8")
 stack_h = stack_h[stack_h.index('class map_item_stack\n'):stack_h.index('\nstd::vector<map_item_stack> filter_item_stacks')]
-stack_cpp = (source / 'src/map_item_stack.cpp').read_text()
+stack_cpp = (source / 'src/map_item_stack.cpp').read_text(encoding="utf-8")
 stack_cpp = stack_cpp[stack_cpp.index('map_item_stack::item_group::item_group()'):stack_cpp.index('bool map_item_stack::compare_item_names')]
 program = r'''
 #include <algorithm>
@@ -663,7 +663,7 @@ with tempfile.TemporaryDirectory(prefix='nearby-items-', dir=out) as tmp:
 # The any-bodypart effect query must still test the OUTER map, even when an
 # entry's inner map is empty. Exercise both real overloads before/after writes.
 old_creature = upstream('creature.cpp')
-new_creature = (source / 'src/creature.cpp').read_text()
+new_creature = (source / 'src/creature.cpp').read_text(encoding="utf-8")
 any_effect = 'bool Creature::has_effect( const efftype_id &eff_id ) const'
 part_effect = 'bool Creature::has_effect( const efftype_id &eff_id, const bodypart_id &bp ) const'
 assert function(old_creature, part_effect) == function(new_creature, part_effect)
@@ -744,7 +744,7 @@ for name, signatures in [
     ('mapbuffer.cpp', ['void mapbuffer::save(', 'void mapbuffer::save_quad(']),
     ('overmapbuffer.cpp', ['void overmapbuffer::save()'])
 ]:
-    current = (source / 'src' / name).read_text()
+    current = (source / 'src' / name).read_text(encoding="utf-8")
     for signature in signatures:
         candidate = function(current, signature)
         if name == "mapbuffer.cpp" and signature == "void mapbuffer::save_quad(":
@@ -789,7 +789,7 @@ print('PASS map load/shift/save: all original statements and order retained; coo
 
 # Compile actual UI dispatch against real bundled ImGui. Host SDL, geometry and
 # the popup wrapper are fixtures, so this is NOT a full-game screenshot test.
-popup_program = (out / 'progress-harness.cpp').read_text().split('int main() {')[0]
+popup_program = (out / 'progress-harness.cpp').read_text(encoding="utf-8").split('int main() {')[0]
 popup_program = '#include "imgui/imgui.h"\n#include "imgui/imgui_internal.h"\n#include <functional>\n#include "cata_scope_helpers.h"\n' + popup_program
 popup_program = popup_program.replace('''namespace ui_manager {
 void redraw() { ++redraws; if (!popup_depth) ++full_redraws; }
@@ -846,7 +846,7 @@ struct static_popup {
     void wait_message(const char *, const std::string &s) { message = s; ui.invalidated = true; }
 };
 ''' + popup_program[ui_end:]
-popup_program += function((source / 'src/ui_manager.cpp').read_text(), 'void ui_adaptor::redraw_invalidated(')
+popup_program += function((source / 'src/ui_manager.cpp').read_text(encoding="utf-8"), 'void ui_adaptor::redraw_invalidated(')
 popup_program += r'''
 namespace ui_manager {
 void redraw() {

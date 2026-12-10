@@ -11,6 +11,10 @@
     <link rel="shortcut icon" href="favicon.ico" />
     <meta property="og:title" content="Cataclysm: Dark Days Ahead" />
     <meta property="og:description" content="A port of Cataclysm: Dark Days Ahead for the browser." />
+    <!-- Cross-origin isolation (COOP/COEP) via service worker: GitHub Pages
+         cannot set headers, and wasm threads (SharedArrayBuffer) need them.
+         Reloads the page once when the worker takes control. -->
+    <script src="coi-serviceworker.min.js"></script>
   </head>
   <body>
     <div id="profile-screen">

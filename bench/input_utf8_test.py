@@ -26,8 +26,8 @@ def literal(text):
     return '"' + ''.join(f'\\x{b:02x}' for b in text.encode('utf-8')) + '"'
 
 
-current = callback((source / 'src/input_popup.cpp').read_text())
-old = subprocess.check_output(['git', '-C', str(source), 'show', 'HEAD:src/input_popup.cpp'], text=True)
+current = callback((source / 'src/input_popup.cpp').read_text(encoding="utf-8"))
+old = subprocess.check_output(['git', '-C', str(source), 'show', 'HEAD:src/input_popup.cpp'], text=True, encoding="utf-8")
 legacy = callback(old).replace('input_callback(', 'legacy_input_callback(')
 imgui = source / 'src/third-party/imgui'
 program = r'''
@@ -45,7 +45,7 @@ struct string_input_popup_imgui {
 };
 '''
 # Exercise the missing hop in the old test: bridge -> SDL backend -> widget.
-sdl = (source / 'src/sdltiles.cpp').read_text()
+sdl = (source / 'src/sdltiles.cpp').read_text(encoding="utf-8")
 bridge = sdl[sdl.index('static void cdda_pump_web_ime()'):]
 commit_start = bridge.index('        SDL_Event commit_event {};')
 preview_marker = '    // Composition preview'
@@ -54,7 +54,7 @@ commit = bridge[commit_start:bridge.index(preview_marker, commit_start)]
 commit = commit[:commit.rindex('    }')]  # close the one-event commit guard
 preview = bridge[bridge.index('        size_t chunk = strlen( ime_buf );'):]
 preview = preview[:preview.index('\n    }')]
-backend = (imgui / 'imgui_impl_sdl2.cpp').read_text()
+backend = (imgui / 'imgui_impl_sdl2.cpp').read_text(encoding="utf-8")
 viewport = backend[backend.index('static ImGuiViewport* ImGui_ImplSDL2_GetViewportForWindowID('):]
 viewport = viewport[:viewport.index('\n}') + 2]
 text_case = backend[backend.index('        case SDL_TEXTINPUT:'):backend.index('        case SDL_KEYDOWN:')]

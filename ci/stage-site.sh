@@ -25,7 +25,7 @@ SHELL_DIR="$(cd "$(dirname "$SHELL_INDEX")" && pwd)"
 cp "$SHELL_INDEX" "$BUILD_DIR/index.html"
 # Single declaration of the shell asset set: the copy loop below and the
 # required-script check further down both consume it.
-SHELL_ASSETS="shell.css shell.js asset-cache.js ime-bridge.js mod-installer.js error-reporting.js boot.js profile.js persistence.js"
+SHELL_ASSETS="shell.css shell.js asset-cache.js ime-bridge.js mod-installer.js error-reporting.js boot.js profile.js persistence.js coi-serviceworker.min.js"
 for asset in $SHELL_ASSETS; do
   cp "$SHELL_DIR/$asset" "$BUILD_DIR/$asset"
 done

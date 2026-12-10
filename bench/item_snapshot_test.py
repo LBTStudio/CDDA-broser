@@ -25,7 +25,7 @@ out.mkdir(parents=True, exist_ok=True)
 
 def original(name):
     return subprocess.check_output(
-        ['git', '-C', str(source), 'show', 'HEAD:src/' + name], text=True)
+        ['git', '-C', str(source), 'show', 'HEAD:src/' + name], text=True, encoding="utf-8")
 
 
 def block(text, signature):
@@ -39,7 +39,7 @@ def block(text, signature):
 
 
 old_h, old_cpp = (original('active_item_cache.' + ext) for ext in ('h', 'cpp'))
-new_h, new_cpp = ((source / 'src' / ('active_item_cache.' + ext)).read_text()
+new_h, new_cpp = ((source / 'src' / ('active_item_cache.' + ext)).read_text(encoding="utf-8")
                   for ext in ('h', 'cpp'))
 # The collection, expiry, rotation and recursive add logic must remain exact.
 start = 'bool active_item_cache::add('
@@ -53,7 +53,7 @@ assert new_tail.replace(reservation,
     '        return prev + kv.second.size() / static_cast<size_t>( kv.first );') == old_tail
 for path in (source / 'src').glob('*'):
     if path.suffix in ('.h', '.cpp') and path.name not in ('active_item_cache.h', 'active_item_cache.cpp'):
-        assert 'pocket_chain' not in path.read_text(), f'unreviewed chain consumer: {path}'
+        assert 'pocket_chain' not in path.read_text(encoding="utf-8"), f'unreviewed chain consumer: {path}'
 
 program = r'''
 #include <algorithm>
@@ -313,13 +313,13 @@ def run_guarded(command):
             rss = 0
             for path in Path('/proc').glob('[0-9]*/stat'):
                 try:
-                    fields = path.read_text().rsplit(')', 1)[1].split()
+                    fields = path.read_text(encoding="utf-8").rsplit(')', 1)[1].split()
                     if int(fields[2]) == proc.pid:
                         rss += int(fields[21]) * os.sysconf('SC_PAGE_SIZE')
                 except (OSError, ValueError, IndexError):
                     pass
             peak = max(peak, rss)
-            mem = Path('/proc/meminfo').read_text()
+            mem = Path('/proc/meminfo').read_text(encoding="utf-8")
             available = int(re.search(r'MemAvailable:\s+(\d+)', mem)[1]) * 1024
             if rss > 620 * 1024**2 or available < 150 * 1024**2 or time.monotonic()-started > 180:
                 raise RuntimeError(f'resource guard stopped command: RSS={rss}, available={available}')

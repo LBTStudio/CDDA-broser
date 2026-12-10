@@ -8,7 +8,7 @@ import tempfile
 root = Path(sys.argv[1]).resolve()
 new_move = (root / "src/vehicle_move.cpp").read_text(encoding="utf-8")
 old_move = subprocess.check_output(
-    ["git", "-C", str(root), "show", "HEAD:src/vehicle_move.cpp"], text=True)
+    ["git", "-C", str(root), "show", "HEAD:src/vehicle_move.cpp"], text=True, encoding="utf-8")
 
 signature = """bool vehicle::collision( map &here, std::vector<veh_collision> &colls,
                          const tripoint_rel_ms &dp,"""
