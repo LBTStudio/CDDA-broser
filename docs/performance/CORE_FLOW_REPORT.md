@@ -744,6 +744,53 @@ so the map_cache share is spread across many small work items instead of
 one sliceable block — unlike the lightmap regeneration that
 turn-slice-yield successfully split.
 
+### Deployed
+
+The loop's kept state reached production: PR #88 merged to main
+(`5dc1421`), dual-backend deploy build run 48522929983 (runtime_backend=
+dual, deploy_pages=true, link_opt=O2) succeeded, and the live site now
+serves the new pairs (live JSPI wasm 33,941,298 bytes = byte-size match
+with the change-#1 build artifact; asyncify pair rebuilt without -pthread).
+Getting the dual deploy green required two CI fixes along the way: the
+embuilder port pre-build now runs for every backend and covers the full
+dependency chain (zlib/libpng/sdl2 included - the 8 asyncify shards raced
+make -j on a cold emcc sysroot cache, "attempt to lock the cache ...
+libSDL2.a/libpng.a", runs 48511112050/48513582707/48516321225), and
+`-pthread` is now gated to the JSPI backend only (emcc 3.1.51 rejects
+`-pthread` + `-sENVIRONMENT` without `worker` at the asyncify link, run
+48518902129 - the flag was added for the JSPI pthread-pool experiments and
+never belonged on the production asyncify pair).
+
+### Change #4 — lightmap input latch (kept; throttled A/B pending a scenario redesign)
+
+Fourth one-change loop iteration (`4d4206c` + patch regeneration
+`752a376`, CI build 48544090855): `build_map_cache` regenerates the
+lightmap only when an input changed since the last generation for the
+z-level (seen cache, field/item mutation latch, quantized natural light,
+player position, conservative mobile-light presence) instead of
+unconditionally on every call. The mechanism is measured twice over: the
+lightmap cluster is ~51% of long-task samples under the 4x throttle, and
+the duplicate per-turn regeneration (move path + draw path from identical
+inputs) is a static source fact with no dirty flag to stop it.
+
+- Unthrottled same-protocol A/B: reading 0.373 ms/turn (baseline band
+  0.383–0.555, at the fast end), turnDelta 25 (unchanged), >50ms frames 7
+  (band 6–10), long tasks 91/12.1s (band 84–101/12.9–14.8s) — no
+  regression anywhere. **Kept** on mechanism + no-regression, the same
+  basis as change #1.
+- The 4x-throttled A/B could not be completed with the current read4
+  fixture and that is a scenario-design limit, not a patch failure: the
+  book needs ~59621 turns; at the throttled ~5.4–9.1 ms/turn that is
+  ~5–9 minutes, while the observation window is a fixed 60s. The reading
+  therefore cannot finish inside the window at throttled speed, F5s sent
+  mid-reading are swallowed by the reading UI, the save never reflects
+  the reading, and the movement phase ran against a still-reading game
+  (the throttled change#4 run shows reading 0 turns, no [perf] in the
+  saved messages, and the harness saves finding no pending changes).
+  A throttled A/B needs a scenario whose measured work fits the window
+  (a shorter book or a scaled observation window) - recorded as the
+  follow-up before any further throttled comparison.
+
 ### The 5-input-burst lag (user signal), measured mechanism
 
 With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays

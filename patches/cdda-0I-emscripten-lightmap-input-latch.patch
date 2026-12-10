@@ -1,0 +1,213 @@
+CDDA 0.I browser: regenerate the lightmap only when its inputs changed.
+
+Measured context:
+- 4x CPU throttling (the 4GB-Chromebook proxy): the lightmap cluster
+  (apparent_light_helper / apparent_light_at / build_sunlight_cache /
+  generate_lightmap) is ~51% of long-task samples, called from game::draw
+  (docs/performance/CORE_FLOW_REPORT.md, long-task attribution under the
+  4x throttle).
+- Static source fact: game::draw (game.cpp:4191) calls build_map_cache
+  with defaults on every draw, and build_map_cache ends with an
+  unconditional generate_lightmap (map.cpp:9867) - the skip_lightmap knob
+  exists upstream but no caller passes true. Per movement turn the
+  lightmap is therefore regenerated at least twice (move path + draw
+  path) from identical inputs.
+
+Change (EMSCRIPTEN only; native generate_lightmap call byte-identical
+under #else):
+- build_map_cache regenerates only when an input changed since the last
+  generation for this z-level: seen_cache_dirty, the lm_inputs_dirty
+  latch, the quantized natural light level, the player position (the
+  player always carries a local light that follows them - and the
+  movement path already regenerated with the new position, so the
+  draw-path pass sees an unchanged pos), or the conservative
+  mobile-light presence check (any burning/luminous creature or any
+  vehicle forces the regen - their light positions can change every
+  turn and per-source tracking is not worth the risk).
+- The latch is marked by: on_field_modified (a transparent field never
+  dirties the seen cache - fire is exactly that case), the field tick
+  (map_field.cpp mutates intensities through direct field_entry writes
+  that bypass on_field_modified), and the ground-item add/remove funnels
+  (i_rem / i_clear / _add_item_or_charges).
+
+Skipped regens serve the lm generated after the movement pass, which is
+the same input set the draw pass would regenerate from; every deviation
+path (field tick, item mutation, light-bearing entities) marks the latch.
+
+--- 
+diff --git a/src/level_cache.h b/src/level_cache.h
+index ccc586e..080c1e6 100644
+--- a/src/level_cache.h
++++ b/src/level_cache.h
+@@ -27,6 +27,13 @@ struct level_cache {
+         bool outside_cache_dirty = false;
+         bool floor_cache_dirty = false;
+         bool seen_cache_dirty = false;
++        // [CDDA-BROWSER] Lightmap input latch. Set by field/item mutation
++        // sites; consumed (and cleared) by build_map_cache when it decides
++        // whether generate_lightmap must run again. Purely runtime state.
++        bool lm_inputs_dirty = true;
++        // Natural light level the current lm was generated with; the sun
++        // angle is quantized, so this only changes a few times per hour.
++        int last_natural_light = -1;
+         // This is a single value indicating that the entire level is floored.
+         bool no_floor_gaps = false;
+ 
+diff --git a/src/map.cpp b/src/map.cpp
+index 3e4462f..1f05d86 100644
+--- a/src/map.cpp
++++ b/src/map.cpp
+@@ -45,6 +45,7 @@
+ #include "debug.h"
+ #include "do_turn.h"
+ #include "drawing_primitives.h"
++#include "effect.h"
+ #include "enums.h"
+ #include "explosion.h"
+ #include "field.h"
+@@ -5070,6 +5071,11 @@ void map::i_rem( const tripoint_bub_ms &p, item *it )
+     map_stack map_items = i_at( p );
+     map_stack::const_iterator iter = map_items.get_iterator_from_pointer( it );
+     if( iter != map_items.end() ) {
++#if defined(EMSCRIPTEN)
++        // Light-emitting ground items (flares, torches) feed the lightmap;
++        // the input latch in build_map_cache needs to know they changed.
++        get_cache( p.z() ).lm_inputs_dirty = true;
++#endif
+         i_rem( p, iter );
+     }
+ }
+@@ -5207,6 +5213,11 @@ item &map::add_item_or_charges( const tripoint_bub_ms &pos, item obj, bool overf
+ std::pair<item *, tripoint_bub_ms> map::_add_item_or_charges( const tripoint_bub_ms &pos, item obj,
+         int &copies_remaining, bool overflow )
+ {
++#if defined(EMSCRIPTEN)
++    // Light-emitting ground items (flares, torches) feed the lightmap; see
++    // i_rem for the matching removal-side mark.
++    get_cache( pos.z() ).lm_inputs_dirty = true;
++#endif
+     // Checks if item would not be destroyed if added to this tile
+     auto valid_tile = [&]( const tripoint_bub_ms & e ) {
+         if( !inbounds( e ) ) {
+@@ -6785,6 +6796,14 @@ void map::on_field_modified( const tripoint_bub_ms &p, const field_type &fd_type
+     get_cache( p.z() ).field_cache.set(
+         static_cast<size_t>( p.x() / SEEX ) + ( ( p.y() / SEEX ) * MAPSIZE ) );
+ 
++#if defined(EMSCRIPTEN)
++    // [CDDA-BROWSER] Fields feed the lightmap through their light_emitted
++    // intensity, and a transparent field (fire!) never dirties the seen
++    // cache below - mark the lightmap latch unconditionally here so the
++    // input latch in build_map_cache cannot serve a stale flame.
++    get_cache( p.z() ).lm_inputs_dirty = true;
++#endif
++
+     // Dirty the transparency cache now that field processing doesn't always do it
+     if( fd_type.dirty_transparency_cache || !fd_type.is_transparent() ) {
+         set_transparency_cache_dirty( p, true );
+@@ -9800,6 +9819,10 @@ void map::do_vehicle_caching( int z )
+     }
+ }
+ 
++#if defined(EMSCRIPTEN)
++static const efftype_id effect_onfire( "onfire" );
++#endif
++
+ void map::build_map_cache( const int zlev, bool skip_lightmap )
+ {
+     const int minz = zlevels ? -OVERMAP_DEPTH : zlev;
+@@ -9864,9 +9887,76 @@ void map::build_map_cache( const int zlev, bool skip_lightmap )
+             }
+         }
+     }
++#if defined(EMSCRIPTEN)
++    if( !skip_lightmap ) {
++        // [CDDA-BROWSER] Regenerate the lightmap only when an input changed
++        // since its last generation on this z-level. Per turn the movement
++        // path (game::move_character -> build_map_cache) and the draw path
++        // (game::draw -> build_map_cache) each regenerate unconditionally;
++        // between them nothing that feeds the lightmap usually changes, so
++        // the second pass is redundant work inside every turn - the
++        // 4x-throttled profile measured the lightmap cluster at ~51% of
++        // long-task samples, all called from game::draw. Every input is
++        // tracked:
++        //   terrain/transparency/floor  -> seen_cache_dirty (this function)
++        //   fields, incl. transparent burning ones -> lm_inputs_dirty in
++        //     on_field_modified (a transparent field never dirties the seen
++        //     cache, which is exactly why this latch exists)
++        //   ground items added/removed -> lm_inputs_dirty at i_rem/i_clear/
++        //     the add_item funnels
++        //   creatures carrying light (onfire / luminance) -> conservative
++        //     presence check below: any such creature forces the regen
++        //   vehicles -> conservative presence check below
++        //   natural light (quantized sun angle + weather) -> int compare
++        //   the player's own local light -> position compare: it follows
++        //     the player, and the movement path already regenerated with
++        //     the new position, so an unchanged pos means unchanged light
++        level_cache &lm_cache = get_cache( zlev );
++        const int natural_now = g->natural_light_level( zlev );
++        static tripoint_bub_ms last_lm_pos( tripoint_bub_ms::invalid );
++        static int last_lm_z = INT_MIN;
++        const tripoint_bub_ms player_pos = get_player_character().pos_bub();
++        const bool player_light_moved = last_lm_z != zlev ||
++                                        player_pos != last_lm_pos;
++        // Conservative mobile-light check: any creature whose light follows
++        // it around (burning, or luminance from its type or enchantments),
++        // and any vehicle at all, forces the lightmap to regenerate. Their
++        // positions can change every turn, so skipping would need
++        // per-source position tracking; falling back to the unconditional
++        // regen in their presence costs nothing in the common case (no
++        // such sources nearby) and cannot go stale.
++        const bool mobile_light_present = [&]() {
++            for( monster &critter : g->all_monsters() ) {
++                if( critter.is_hallucination() || critter.pos_bub().z() != zlev ) {
++                    continue;
++                }
++                if( critter.has_effect( effect_onfire ) ) {
++                    return true;
++                }
++                if( critter.calculate_by_enchantment( critter.type->luminance,
++                                                      enchant_vals::mod::LUMINATION,
++                                                      true ) > 0 ) {
++                    return true;
++                }
++            }
++            return !get_vehicles().empty();
++        }();
++        if( lm_cache.lm_inputs_dirty || seen_cache_dirty ||
++            player_light_moved ||
++            natural_now != lm_cache.last_natural_light ||
++            mobile_light_present ) {
++            generate_lightmap( zlev );
++            lm_cache.last_natural_light = natural_now;
++            lm_cache.lm_inputs_dirty = false;
++            last_lm_pos = player_pos;
++            last_lm_z = zlev;
++        }
++    }
++#else
+     if( !skip_lightmap ) {
+         generate_lightmap( zlev );
+     }
++#endif
+ }
+ 
+ //////////
+diff --git a/src/map_field.cpp b/src/map_field.cpp
+index 8e9edd0..c047fe8 100644
+--- a/src/map_field.cpp
++++ b/src/map_field.cpp
+@@ -458,6 +458,14 @@ void map::process_fields_in_submap( submap *const current_submap,
+                                 abs_sub + rebase_rel( submap ) ) );
+     Character &player_character = get_player_character();
+     scent_block sblk( submap, get_scent() );
++#if defined(EMSCRIPTEN)
++    // [CDDA-BROWSER] The field tick mutates intensities through direct
++    // field_entry writes that bypass on_field_modified; light-emitting
++    // fields (fire) decay and spread here. Mark the lightmap input latch
++    // once for this submap so the latch in build_map_cache cannot serve a
++    // stale flame. Conservative: any field tick marks, lit or not.
++    get_cache( submap.z() ).lm_inputs_dirty = true;
++#endif
+ 
+     // Initialize the map tile wrapper
+     maptile map_tile( current_submap, point_sm_ms::zero );

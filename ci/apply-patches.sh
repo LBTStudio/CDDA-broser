@@ -60,6 +60,7 @@ overmap-safe-zone-scan
 mapgen-phase-counting-sort
 turn-slice-yield
 autosave-input-defer
+lightmap-input-latch
 "
 
 for name in $PATCHES; do
