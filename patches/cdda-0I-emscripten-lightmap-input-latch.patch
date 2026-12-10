@@ -54,7 +54,7 @@ index ccc586e..080c1e6 100644
          bool no_floor_gaps = false;
  
 diff --git a/src/map.cpp b/src/map.cpp
-index 3e4462f..ca74b1c 100644
+index 3e4462f..1f05d86 100644
 --- a/src/map.cpp
 +++ b/src/map.cpp
 @@ -45,6 +45,7 @@
@@ -104,43 +104,18 @@ index 3e4462f..ca74b1c 100644
      // Dirty the transparency cache now that field processing doesn't always do it
      if( fd_type.dirty_transparency_cache || !fd_type.is_transparent() ) {
          set_transparency_cache_dirty( p, true );
-@@ -9800,6 +9819,35 @@ void map::do_vehicle_caching( int z )
+@@ -9800,6 +9819,10 @@ void map::do_vehicle_caching( int z )
      }
  }
  
 +#if defined(EMSCRIPTEN)
 +static const efftype_id effect_onfire( "onfire" );
-+
-+// [CDDA-BROWSER] Conservative companion of the lightmap input latch: any
-+// creature whose light follows it around (burning, or luminance from its
-+// type or enchantments), and any vehicle at all, forces the lightmap to
-+// regenerate. Their positions can change every turn, so skipping would
-+// need per-source position tracking; falling back to the unconditional
-+// regen in their presence costs nothing in the common case (no such
-+// sources nearby) and cannot go stale.
-+static bool web_lm_has_mobile_light( int zlev )
-+{
-+    for( monster &critter : g->all_monsters() ) {
-+        if( critter.is_hallucination() || critter.pos_bub().z() != zlev ) {
-+            continue;
-+        }
-+        if( critter.has_effect( effect_onfire ) ) {
-+            return true;
-+        }
-+        if( critter.calculate_by_enchantment( critter.type->luminance,
-+                                              enchant_vals::mod::LUMINATION,
-+                                              true ) > 0 ) {
-+            return true;
-+        }
-+    }
-+    return !get_vehicles().empty();
-+}
 +#endif
 +
  void map::build_map_cache( const int zlev, bool skip_lightmap )
  {
      const int minz = zlevels ? -OVERMAP_DEPTH : zlev;
-@@ -9864,9 +9912,53 @@ void map::build_map_cache( const int zlev, bool skip_lightmap )
+@@ -9864,9 +9887,76 @@ void map::build_map_cache( const int zlev, bool skip_lightmap )
              }
          }
      }
@@ -175,10 +150,33 @@ index 3e4462f..ca74b1c 100644
 +        const tripoint_bub_ms player_pos = get_player_character().pos_bub();
 +        const bool player_light_moved = last_lm_z != zlev ||
 +                                        player_pos != last_lm_pos;
++        // Conservative mobile-light check: any creature whose light follows
++        // it around (burning, or luminance from its type or enchantments),
++        // and any vehicle at all, forces the lightmap to regenerate. Their
++        // positions can change every turn, so skipping would need
++        // per-source position tracking; falling back to the unconditional
++        // regen in their presence costs nothing in the common case (no
++        // such sources nearby) and cannot go stale.
++        const bool mobile_light_present = [&]() {
++            for( monster &critter : g->all_monsters() ) {
++                if( critter.is_hallucination() || critter.pos_bub().z() != zlev ) {
++                    continue;
++                }
++                if( critter.has_effect( effect_onfire ) ) {
++                    return true;
++                }
++                if( critter.calculate_by_enchantment( critter.type->luminance,
++                                                      enchant_vals::mod::LUMINATION,
++                                                      true ) > 0 ) {
++                    return true;
++                }
++            }
++            return !get_vehicles().empty();
++        }();
 +        if( lm_cache.lm_inputs_dirty || seen_cache_dirty ||
 +            player_light_moved ||
 +            natural_now != lm_cache.last_natural_light ||
-+            web_lm_has_mobile_light( zlev ) ) {
++            mobile_light_present ) {
 +            generate_lightmap( zlev );
 +            lm_cache.last_natural_light = natural_now;
 +            lm_cache.lm_inputs_dirty = false;
