@@ -358,16 +358,22 @@ fi
 # JSPI ブロックの後に置く（同ブロックは EMCC_COMMON_FLAGS を完全一致で検査する）。
 # 冪等ガード: 再適用（ジョブ再実行・テストの2回呼び出し）でフラグが
 # 二重化しない。クリーンな Makefile では何も変わらない。
-if ! grep -q -- '-pthread' Makefile; then
-    sed -i 's/^\(  EMCC_COMMON_FLAGS = .*\)$/\1 -pthread/' Makefile
+# JSPI のみに適用: asyncify（emsdk 3.1.51）は -pthread + -sENVIRONMENT の
+# 組み合わせで 'must include worker' の emcc エラーになる（実測: dual デプロ
+# イビルド 48518902129 のリンク段）。-pthread は JSPI 実験用の追加であり、
+# 本番 asyncify ペアは従来の非スレッド構成を維持する。
+if [ "$CDDA_RUNTIME_BACKEND" = "jspi" ]; then
+    if ! grep -q -- '-pthread' Makefile; then
+        sed -i 's/^\(  EMCC_COMMON_FLAGS = .*\)$/\1 -pthread/' Makefile
+    fi
+    grep -q -- '-pthread' Makefile
+    # プールを張る: 起動時に 4 worker を生成し、pthread_create がメインスレッドを
+    # ブロックしないようにする（プール生成には worker ファイルが必要）。
+    if ! grep -q -- '-sPTHREAD_POOL_SIZE=4' Makefile; then
+        sed -i '/LDFLAGS += -sMAX_WEBGL_VERSION=2/a\  LDFLAGS += -sPTHREAD_POOL_SIZE=4' Makefile
+    fi
+    grep -q -- '-sPTHREAD_POOL_SIZE=4' Makefile
 fi
-grep -q -- '-pthread' Makefile
-# プールを張る: 起動時に 4 worker を生成し、pthread_create がメインスレッドを
-# ブロックしないようにする（プール生成には worker ファイルが必要）。
-if ! grep -q -- '-sPTHREAD_POOL_SIZE=4' Makefile; then
-    sed -i '/LDFLAGS += -sMAX_WEBGL_VERSION=2/a\  LDFLAGS += -sPTHREAD_POOL_SIZE=4' Makefile
-fi
-grep -q -- '-sPTHREAD_POOL_SIZE=4' Makefile
 
 # ------------------------------------------------------------------
 # 検証
