@@ -213,7 +213,10 @@ script = r'''
         // Under CPU throttle worldgen finishes long after these keypresses,
         // so a fixed pause here was inherently racy (observed: F5 during
         // worldgen ignored, then F5 during reading ignored - no save ever).
-        key('.'); key('F5'); await waitSave(180000);
+        key('.'); await quickSaveToDisk(180000, 6);
+        // The quicksave popup is modal while it lasts; an R sent under it is
+        // swallowed. Wait it out before opening the book.
+        await pause(2000 * T);
         // The spawned skill book is the only book in the starting inventory.
         key('R'); await pause(500 * T); key('Enter'); await pause(2500 * T); await shot();
         // First read identifies the book. Capture the verified level-4 state
