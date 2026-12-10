@@ -60,7 +60,6 @@ overmap-safe-zone-scan
 mapgen-phase-counting-sort
 turn-slice-yield
 autosave-input-defer
-mapcache-zlevel-slice
 "
 
 for name in $PATCHES; do

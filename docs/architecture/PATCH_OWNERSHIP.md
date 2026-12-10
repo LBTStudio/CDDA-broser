@@ -32,7 +32,6 @@ missing patch, or when the documented order invariants below are violated.
 | 20 | `mapgen-phase-counting-sort` | 2.9 KB | 1 | no | Stable counting sort by `mapgen_phase` in the two mapgen sort sites (identical final order by construction) |
 | 21 | `turn-slice-yield` | 1.6 KB | 1 | no | Slice the lightmap regeneration (`generate_lightmap` submap loop, `build_sunlight_cache` z-level loop) so one rebuild cannot freeze the frame |
 | 22 | `autosave-input-defer` | 4.8 KB | 2 | no | Defer the autosave while the input FIFO is non-empty (bounded by `AUTOSAVE_TURNS/2` postponed turns), so the multi-hundred-ms save block lands between actions, not behind queued keystrokes |
-| 23 | `mapcache-zlevel-slice` | 3.6 KB | 1 | no | Slice the per-z-level cache passes in `build_map_cache` with budgeted yields (map_cache phase = 32.6% of steady-state samples); each level writes only its own caches |
 
 ## Order invariants (load-bearing, asserted by CI)
 
@@ -65,7 +64,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/input_context.cpp` | `world-yield` → `activity-and-ime` |
 | `src/input_popup.cpp` | `activity-and-ime` → `runtime-efficiency` |
 | `src/main.cpp` | `idbfs-debounce` → `runtime-efficiency` → `browser-runtime` |
-| `src/map.cpp` | `browser-runtime` → `large-entity-churn` → `visibility-parallel` → `mapcache-zlevel-slice` |
+| `src/map.cpp` | `browser-runtime` → `large-entity-churn` → `visibility-parallel` |
 | `src/mapbuffer.cpp` | `browser-runtime` → `mapbuffer-fixed-arrays` |
 | `src/mapgen.cpp` | `world-yield` → `activity-and-ime` → `mapgen-phase-counting-sort` |
 | `src/overmap.cpp` | `world-yield` → `activity-and-ime` → `overmap-safe-zone-scan` |
