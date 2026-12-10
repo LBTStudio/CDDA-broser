@@ -61,6 +61,7 @@ mapgen-phase-counting-sort
 turn-slice-yield
 autosave-input-defer
 lightmap-input-latch
+clairvoyance-field-gate
 "
 
 for name in $PATCHES; do
