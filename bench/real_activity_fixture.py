@@ -126,7 +126,13 @@ script = r'''
                         snap.turn !== prev.turn || snap.bytes !== prev.bytes ||
                         snap.mtimeMs !== prev.mtimeMs ||
                         JSON.stringify(snap.position) !== JSON.stringify(prev.position);
-                    if (changed) return snap;
+                    if (changed) {
+                        console.log('fixture:save changed', JSON.stringify({
+                            attempt, turn: snap.turn, bytes: snap.bytes,
+                            prevTurn: prev ? prev.turn : null,
+                            activity: snap.player?.activity?.type ?? null }));
+                        return snap;
+                    }
                 } catch (error) { /* no save yet */ }
                 await pause(500);
             }
@@ -257,6 +263,9 @@ script = r'''
         // screen it opens the zone manager, which swallows every later
         // keypress (observed: the movement phase then measured turn delta 0).
         const snapshot = await quickSaveToDisk(30000, 12, initialSave);
+        console.log('fixture:post-obs check', JSON.stringify({
+            snapTurn: snapshot.turn, initialTurn: initialSave.turn,
+            activity: snapshot.player?.activity?.type ?? null }));
         if (!(snapshot.turn > initialSave.turn)) {
             throw new Error('post-observation save did not advance the turn');
         }
