@@ -744,6 +744,23 @@ so the map_cache share is spread across many small work items instead of
 one sliceable block — unlike the lightmap regeneration that
 turn-slice-yield successfully split.
 
+### Deployed
+
+The loop's kept state reached production: PR #88 merged to main
+(`5dc1421`), dual-backend deploy build run 48522929983 (runtime_backend=
+dual, deploy_pages=true, link_opt=O2) succeeded, and the live site now
+serves the new pairs (live JSPI wasm 33,941,298 bytes = byte-size match
+with the change-#1 build artifact; asyncify pair rebuilt without -pthread).
+Getting the dual deploy green required two CI fixes along the way: the
+embuilder port pre-build now runs for every backend and covers the full
+dependency chain (zlib/libpng/sdl2 included - the 8 asyncify shards raced
+make -j on a cold emcc sysroot cache, "attempt to lock the cache ...
+libSDL2.a/libpng.a", runs 48511112050/48513582707/48516321225), and
+`-pthread` is now gated to the JSPI backend only (emcc 3.1.51 rejects
+`-pthread` + `-sENVIRONMENT` without `worker` at the asyncify link, run
+48518902129 - the flag was added for the JSPI pthread-pool experiments and
+never belonged on the production asyncify pair).
+
 ### The 5-input-burst lag (user signal), measured mechanism
 
 With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays
