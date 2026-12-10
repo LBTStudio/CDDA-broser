@@ -1,32 +1,46 @@
+CDDA 0.I browser: slice the visibility cache pass per z-level.
+
+Replaces the temporary pthread probe (visibility-parallel): the 4-thread
+variant hung the main thread after pthread join (run 48327173464, revert
+72cd1e0) and the 1-worker variant saved no wall time (the main thread
+blocks in join while the worker serializes the same work). The pass is
+also measured as the largest per-turn block cluster: flood_fill_zone,
+apparent_light_helper, build_sunlight_cache, apparent_light_at sum to
+~31% of busy samples in the names-build turn-phase attribution.
+
+The pass walks z1 down to z-9 (11 levels, one per turn, ~19 calls/s)
+running the full 132x132 apparent-light scan per level. Suspending one
+budgeted CATA_WEB_YIELD() per level splits that block into ~11 pieces:
+the browser can interleave input and frames between levels instead of
+freezing behind a multi-tens-of-ms block. Each level writes only its own
+visibility_cache, so the yield points are unobservable.
+
+Everything else is identical to the probe version it replaces: the
+BLANK-fill narrowing (levels with all-zero seen and camera caches fill
+BLANK directly; clairvoyance keeps the full scan) and the main-thread
+overmap set_seen tail.
+
+--- 
 diff --git a/src/map.cpp b/src/map.cpp
-index f1731ee..4e8d1fa 100644
 --- a/src/map.cpp
 +++ b/src/map.cpp
-@@ -4,6 +4,7 @@
- 
- #include <algorithm>
- #include <array>
-+#include <atomic>
- #include <climits>
- #include <cmath>
- #include <cstdlib>
-@@ -11,6 +12,7 @@
- #include <ostream>
- #include <queue>
- #include <string>
-+#include <thread>
- #include <type_traits>
- #include <unordered_map>
- #include <utility>
-@@ -6778,46 +6780,104 @@ void map::update_visibility_cache( const int zlev )
+@@ -6928,37 +6947,88 @@ void map::update_visibility_cache( const int zlev )
          return;
      }
  
 -    if( pos.z() - zlev < fov_3d_z_range && zlev > -OVERMAP_DEPTH ) {
 -        update_visibility_cache( zlev - 1 );
-+    // [CDDA-BROWSER] Collect the z levels the recursion used to visit (deepest
-+    // first made no observable difference: each level writes only its own
-+    // visibility_cache), then compute them in parallel on the pthread pool.
++    // [CDDA-BROWSER] Collect the z levels the recursion used to visit, then
++    // compute them serially with one budgeted yield per level: the pass is
++    // the largest per-turn block (apparent-light over the full bubble per
++    // level, ~11 levels per turn), and a yield between levels lets the
++    // browser interleave input and frames instead of freezing behind a
++    // multi-tens-of-ms block. Each level writes only its own
++    // visibility_cache, so the yield points are unobservable. This replaces
++    // the temporary pthread probe: the 4-thread variant hung the main
++    // thread after pthread join and the 1-worker variant saved no wall
++    // time (the main thread blocks in join while the worker serializes
++    // the same work).
 +    std::vector<int> levels;
 +    for( int z = zlev; ; z-- ) {
 +        levels.push_back( z );
@@ -59,12 +73,10 @@ index f1731ee..4e8d1fa 100644
      }
 +    visibility_variables_cache = base_vars;
  
--    cata::mdarray<int, point_bub_sm> sm_squares_seen = {};
-+    std::vector<cata::mdarray<int, point_bub_sm>> seen_counts( levels.size() );
+     cata::mdarray<int, point_bub_sm> sm_squares_seen = {};
  
 -    auto &visibility_cache = get_cache( zlev ).visibility_cache;
-+    const auto process_level = [this, &base_vars]( const int z,
-+    cata::mdarray<int, point_bub_sm> &sm_squares_seen ) {
++    auto process_level = [&]( const int z ) {
 +        visibility_variables vars = base_vars;
 +        vars.g_light_level = static_cast<int>( g->light_level( z ) );
 +
@@ -115,39 +127,9 @@ index f1731ee..4e8d1fa 100644
          }
 +    };
 +
-+    const size_t thread_count = std::min<size_t>( levels.size(), 1 );
-+    std::vector<std::thread> workers;
-+    workers.reserve( thread_count );
-+    std::atomic<size_t> next{ 0 };
-+    for( size_t t = 0; t < thread_count; t++ ) {
-+        workers.emplace_back( [&]() {
-+            for( size_t i = next++; i < levels.size(); i = next++ ) {
-+                process_level( levels[i], seen_counts[i] );
-+            }
-+        } );
-+    }
-+    for( std::thread &th : workers ) {
-+        th.join();
++    for( int z : levels ) {
++        CATA_WEB_YIELD();
++        process_level( z );
      }
  
--    for( int gridx = 0; gridx < my_MAPSIZE; gridx++ ) {
--        for( int gridy = 0; gridy < my_MAPSIZE; gridy++ ) {
--            if( sm_squares_seen[gridx][gridy] > 36 ) { // 25% of the submap is visible
--                const tripoint sm( gridx, gridy, 0 );
--                const tripoint_abs_sm abs_sm = map::abs_sub + sm;
--                const tripoint_abs_omt abs_omt = project_to<coords::omt>( abs_sm );
--                overmap_buffer.set_seen( abs_omt, om_vision_level::full );
-+    // Main-thread tail: global side effects must stay serialized.
-+    for( size_t i = 0; i < levels.size(); i++ ) {
-+        cata::mdarray<int, point_bub_sm> &sm_squares_seen = seen_counts[i];
-+        for( int gridx = 0; gridx < my_MAPSIZE; gridx++ ) {
-+            for( int gridy = 0; gridy < my_MAPSIZE; gridy++ ) {
-+                if( sm_squares_seen[gridx][gridy] > 36 ) { // 25% of the submap is visible
-+                    const tripoint sm( gridx, gridy, 0 );
-+                    const tripoint_abs_sm abs_sm = map::abs_sub + sm;
-+                    const tripoint_abs_omt abs_omt = project_to<coords::omt>( abs_sm );
-+                    overmap_buffer.set_seen( abs_omt, om_vision_level::full );
-+                }
-             }
-         }
-     }
+     for( int gridx = 0; gridx < my_MAPSIZE; gridx++ ) {

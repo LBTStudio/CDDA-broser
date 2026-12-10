@@ -25,7 +25,7 @@ missing patch, or when the documented order invariants below are violated.
 | 13 | `mapbuffer-fixed-arrays` | 2.4 KB | 1 | no | Fixed arrays for four-submap save setup |
 | 14 | `visible-creature-position-cache` | 1.6 KB | 1 | no | Cache positions during visible-creature filtering |
 | 15 | `large-entity-churn` | 5.2 KB | 2 | no | Reduce cost of large monster/object churn |
-| 16 | `visibility-parallel` | 6.7 KB | 1 | no | TEMPORARY single-worker visibility pass probe at HEAD (the 4-thread variant hung after pthread join and was reverted in `72cd1e0`; this isolates thread startup/join from contention) |
+| 16 | `visibility-zlevel-slice` | 5.5 KB | 1 | no | Serial per-z-level visibility pass with budgeted yields (replaces the pthread probe: 4-thread hung after join `72cd1e0`, 1-worker saved no wall time); keeps the BLANK-fill narrowing |
 | 17 | `target-view-controls` | 2.4 KB | 2 | no | Restore targeting view; enable keyboard panning |
 | 18 | `treatment-highlight` | 2.2 KB | 3 | no | Amber selection background for the treatment body-part menu only; on main it was applied by a special-cased block after the manifest loop, folded into the manifest at the end in Round 43 |
 | 19 | `overmap-safe-zone-scan` | 2.9 KB | 1 | no | O(safe locations) monster-safety check in overmap placement (replaces the per-tile `(2r+1)²` hash lookups) |
@@ -65,7 +65,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/input_context.cpp` | `world-yield` → `activity-and-ime` |
 | `src/input_popup.cpp` | `activity-and-ime` → `runtime-efficiency` |
 | `src/main.cpp` | `idbfs-debounce` → `runtime-efficiency` → `browser-runtime` |
-| `src/map.cpp` | `browser-runtime` → `large-entity-churn` → `visibility-parallel` → `lightmap-input-latch` |
+| `src/map.cpp` | `browser-runtime` → `large-entity-churn` → `visibility-zlevel-slice` → `lightmap-input-latch` |
 | `src/mapbuffer.cpp` | `browser-runtime` → `mapbuffer-fixed-arrays` |
 | `src/mapgen.cpp` | `world-yield` → `activity-and-ime` → `mapgen-phase-counting-sort` |
 | `src/overmap.cpp` | `world-yield` → `activity-and-ime` → `overmap-safe-zone-scan` |
