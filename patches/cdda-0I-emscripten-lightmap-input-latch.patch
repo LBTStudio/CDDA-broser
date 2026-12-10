@@ -54,19 +54,18 @@ index ccc586e..080c1e6 100644
          bool no_floor_gaps = false;
  
 diff --git a/src/map.cpp b/src/map.cpp
-index 3e4462f..0308fea 100644
+index 3e4462f..ca74b1c 100644
 --- a/src/map.cpp
 +++ b/src/map.cpp
-@@ -45,6 +45,8 @@
+@@ -45,6 +45,7 @@
  #include "debug.h"
  #include "do_turn.h"
  #include "drawing_primitives.h"
 +#include "effect.h"
-+#include "enchantments.h"
  #include "enums.h"
  #include "explosion.h"
  #include "field.h"
-@@ -5070,6 +5072,11 @@ void map::i_rem( const tripoint_bub_ms &p, item *it )
+@@ -5070,6 +5071,11 @@ void map::i_rem( const tripoint_bub_ms &p, item *it )
      map_stack map_items = i_at( p );
      map_stack::const_iterator iter = map_items.get_iterator_from_pointer( it );
      if( iter != map_items.end() ) {
@@ -78,7 +77,7 @@ index 3e4462f..0308fea 100644
          i_rem( p, iter );
      }
  }
-@@ -5207,6 +5214,11 @@ item &map::add_item_or_charges( const tripoint_bub_ms &pos, item obj, bool overf
+@@ -5207,6 +5213,11 @@ item &map::add_item_or_charges( const tripoint_bub_ms &pos, item obj, bool overf
  std::pair<item *, tripoint_bub_ms> map::_add_item_or_charges( const tripoint_bub_ms &pos, item obj,
          int &copies_remaining, bool overflow )
  {
@@ -90,7 +89,7 @@ index 3e4462f..0308fea 100644
      // Checks if item would not be destroyed if added to this tile
      auto valid_tile = [&]( const tripoint_bub_ms & e ) {
          if( !inbounds( e ) ) {
-@@ -6785,6 +6797,14 @@ void map::on_field_modified( const tripoint_bub_ms &p, const field_type &fd_type
+@@ -6785,6 +6796,14 @@ void map::on_field_modified( const tripoint_bub_ms &p, const field_type &fd_type
      get_cache( p.z() ).field_cache.set(
          static_cast<size_t>( p.x() / SEEX ) + ( ( p.y() / SEEX ) * MAPSIZE ) );
  
@@ -105,7 +104,7 @@ index 3e4462f..0308fea 100644
      // Dirty the transparency cache now that field processing doesn't always do it
      if( fd_type.dirty_transparency_cache || !fd_type.is_transparent() ) {
          set_transparency_cache_dirty( p, true );
-@@ -9800,6 +9820,35 @@ void map::do_vehicle_caching( int z )
+@@ -9800,6 +9819,35 @@ void map::do_vehicle_caching( int z )
      }
  }
  
@@ -141,7 +140,7 @@ index 3e4462f..0308fea 100644
  void map::build_map_cache( const int zlev, bool skip_lightmap )
  {
      const int minz = zlevels ? -OVERMAP_DEPTH : zlev;
-@@ -9864,9 +9913,53 @@ void map::build_map_cache( const int zlev, bool skip_lightmap )
+@@ -9864,9 +9912,53 @@ void map::build_map_cache( const int zlev, bool skip_lightmap )
              }
          }
      }
@@ -195,3 +194,22 @@ index 3e4462f..0308fea 100644
  }
  
  //////////
+diff --git a/src/map_field.cpp b/src/map_field.cpp
+index 8e9edd0..c047fe8 100644
+--- a/src/map_field.cpp
++++ b/src/map_field.cpp
+@@ -458,6 +458,14 @@ void map::process_fields_in_submap( submap *const current_submap,
+                                 abs_sub + rebase_rel( submap ) ) );
+     Character &player_character = get_player_character();
+     scent_block sblk( submap, get_scent() );
++#if defined(EMSCRIPTEN)
++    // [CDDA-BROWSER] The field tick mutates intensities through direct
++    // field_entry writes that bypass on_field_modified; light-emitting
++    // fields (fire) decay and spread here. Mark the lightmap input latch
++    // once for this submap so the latch in build_map_cache cannot serve a
++    // stale flame. Conservative: any field tick marks, lit or not.
++    get_cache( submap.z() ).lm_inputs_dirty = true;
++#endif
+ 
+     // Initialize the map tile wrapper
+     maptile map_tile( current_submap, point_sm_ms::zero );
