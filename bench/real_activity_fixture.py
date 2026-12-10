@@ -213,13 +213,17 @@ script = r'''
     if (mode === 'read') {
         // The character must (a) be in-game and (b) have taken one action
         // before quicksave() is eligible (it early-returns while
-        // moves_since_last_save is 0). A '.' wait sent now is held by the
-        // input queue and executes on the first in-game turn, which makes the
-        // following F5 land; both keys keep their order through the queue.
-        // Under CPU throttle worldgen finishes long after these keypresses,
-        // so a fixed pause here was inherently racy (observed: F5 during
-        // worldgen ignored, then F5 during reading ignored - no save ever).
-        key('.'); await quickSaveToDisk(180000, 6);
+        // moves_since_last_save is 0). A '.' wait + F5 pair sent now is held
+        // by the input queue and executes on the first in-game turns. Under
+        // CPU throttle every timing inside that window scales, so the whole
+        // pair retries until a save file lands (the '.' is idempotent; an F5
+        // with nothing new to write is a harmless no-op).
+        for (let attempt = 0; attempt < 8; ++attempt) {
+            key('.'); key('F5');
+            try { await waitSave(90000); break; }
+            catch (error) { console.log('fixture:first-save retry', attempt, String(error).slice(0, 120)); }
+            await pause(5000 * T);
+        }
         // The quicksave popup is modal while it lasts; an R sent under it is
         // swallowed. Wait it out before opening the book.
         await pause(2000 * T);
