@@ -847,6 +847,33 @@ for future experiments.
   above, with the cata_tiles draw-points rebuild and handle_action
   slicing as the recorded next candidates.
 
+### Change #6 — clairvoyance field gate (kept; field_at eliminated from the visibility pass)
+
+Sixth one-change loop iteration (`60ed731`, CI build 48666593356): the
+symbol-resolved movement-window profile of the change-#5 build measured
+`map::field_at` at 5.4% of the movement window's self time (~17424 calls
+per turn), every call dispatched from `map::apparent_light_at`'s
+clairvoyance-field check - which tests whether the tile carries an
+fd_clairvoyant field, a rare scenario content, and it ran unconditionally
+on every tile even though `field_fd_clairvoyant.is_valid()` is always
+true once the game data loads (the id exists in field_type.json).
+
+The gate: `has_field_at( p )` - one bitset read from the level's
+field_cache, which is populated at submap load from `field_count > 0`
+(map.cpp decouple path) and maintained by on_field_modified,
+process_fields, and map shift. When the tile's submap carries no field of
+any kind, `find_field` could never succeed, so skipping is semantically
+identical; in field-bearing areas the lookup runs as before.
+
+- Profiled move A/B: **field_at eliminated** (target nodes: 0 in the
+  post-change profile; was 5.4% self + call overhead), all other metrics
+  in their bands (movement >50ms frames 4, input-to-frame p95 14.1ms,
+  long tasks 99/16.5s). **Kept.**
+- The remaining movement-window profile (post-#6): apparent_light_helper
+  9.9% + apparent_light_at 8.6% + build helpers ≈26% - the per-turn
+  visibility scan itself, inherent upstream work (the hoisting
+  experiment already measured null on it).
+
 ### The 5-input-burst lag (user signal), measured mechanism
 
 With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays

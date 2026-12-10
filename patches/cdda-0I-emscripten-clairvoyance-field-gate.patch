@@ -1,0 +1,32 @@
+CDDA 0.I browser: gate the per-tile clairvoyance field lookup behind the field_cache bit.
+
+Measured context (movement-window CDP profile, symbol-resolved, change-#5
+build): map::field_at is 5.4% of the movement window's self time - ~17424
+calls per turn - every one dispatched from map::apparent_light_at's
+clairvoyance-field check. The check tests whether the tile carries an
+fd_clairvoyant field, but it runs unconditionally on every tile of the
+visibility pass even though field_fd_clairvoyant tiles are rare scenario
+content and most tiles carry no field at all.
+
+Change: has_field_at( p ) - a single bitset read from the level's
+field_cache (populated at submap load from field_count, maintained by
+on_field_modified / process_fields / map shift) - gates the lookup. When
+the tile's submap has no field of any kind, find_field could never
+succeed, so skipping is semantically identical. In field-bearing areas the
+lookup runs as before.
+
+--- 
+diff --git a/src/lightmap.cpp b/src/lightmap.cpp
+index c343092..e048477 100644
+--- a/src/lightmap.cpp
++++ b/src/lightmap.cpp
+@@ -817,7 +817,8 @@ lit_level map::apparent_light_at( const tripoint_bub_ms &p,
+     if( cache.u_clairvoyance > 0 && dist <= cache.u_clairvoyance ) {
+         return lit_level::BRIGHT;
+     }
+-    if( cache.clairvoyance_field && field_at( p ).find_field( *cache.clairvoyance_field ) ) {
++    if( cache.clairvoyance_field && has_field_at( p ) &&
++        field_at( p ).find_field( *cache.clairvoyance_field ) ) {
+         return lit_level::BRIGHT;
+     }
+     const level_cache &map_cache = get_cache_ref( p.z() );
