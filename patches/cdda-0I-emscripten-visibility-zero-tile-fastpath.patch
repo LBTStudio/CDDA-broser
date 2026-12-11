@@ -1,0 +1,61 @@
+CDDA 0.I browser: per-tile zero-visibility fast path in update_visibility_cache.
+
+Measured context (movement-window CDP profile, symbol-resolved, change-#5
+namesec build): the visibility/seen-cache bucket is 26.3% of the movement
+window's self time. map::update_visibility_cache walks up to 11 z-levels
+per turn, each scanning the full 132x132 bubble and calling apparent_light_at
+per tile. The kept per-level BLANK fill (visibility-narrow) never fires in
+practice: any_visibility is seeded with `vars.clairvoyance_field` which is
+always set once game data loads (fd_clairvoyant exists in field_type.json),
+so every level - including fully dark subterranean ones - pays the full
+per-tile call chain (rl_dist, unimpaired_range(), get_avatar(),
+apparent_light_helper).
+
+Change: inside the any_visibility scan, a tile with seen_cache == 0 and
+camera_cache == 0 is provably BLANK: abs_vis = 0 makes abs_obstructed true,
+so the beyond-unimpaired-range override returns BLANK, and within range
+vis = 0 makes apparent_light 0 and the obstructed path falls through to
+BLANK. The only overrides are clairvoyance (vars.u_clairvoyance > 0 needs
+dist) and the fd_clairvoyant field (has_field_at bit), both checked
+explicitly; when either can apply, the full apparent_light_at call runs as
+before. sm_squares_seen is unchanged (BLANK contributes 0 exactly as the
+full call did).
+
+Verification: all 25 patches apply on a fresh 0.I checkout; verify-static
+PASS; run-tests.sh PASS; A/B pending (profiled move + unthrottled and
+throttled no-regression).
+
+--- 
+diff --git a/src/map.cpp b/src/map.cpp
+index ca28254..8d13318 100644
+--- a/src/map.cpp
++++ b/src/map.cpp
+@@ -7010,9 +7010,27 @@ void map::update_visibility_cache( const int zlev )
+         int &x = p.x();
+         int &y = p.y();
+         if( any_visibility ) {
++            // [CDDA-BROWSER] A tile with zero seen and camera coverage is
++            // provably BLANK: with abs_vis = 0 the beyond-unimpaired-range
++            // override returns BLANK (abs_obstructed is true), and within
++            // range vis is 0 so apparent_light is 0 and the obstructed path
++            // falls through to BLANK. The only overrides are clairvoyance
++            // (vars.u_clairvoyance, needs dist) and the fd_clairvoyant field
++            // (has_field_at bit), both checked here. This skips rl_dist and
++            // the apparent_light_helper call chain for the unseen majority
++            // of the 132x132 per-level scan.
++            const bool no_clairvoyance = vars.u_clairvoyance == 0;
+             for( x = 0; x < MAPSIZE_X; x++ ) {
+                 for( y = 0; y < MAPSIZE_Y; y++ ) {
+-                    lit_level ll = apparent_light_at( p, vars );
++                    lit_level ll;
++                    if( no_clairvoyance &&
++                        lv.seen_cache[x][y] == 0.0f &&
++                        lv.camera_cache[x][y] == 0.0f &&
++                        !has_field_at( p ) ) {
++                        ll = lit_level::BLANK;
++                    } else {
++                        ll = apparent_light_at( p, vars );
++                    }
+                     visibility_cache[x][y] = ll;
+                     sm_squares_seen[ x / SEEX ][ y / SEEY ] += ( ll == lit_level::BRIGHT || ll == lit_level::LIT );
+                 }

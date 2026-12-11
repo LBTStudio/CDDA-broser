@@ -438,14 +438,17 @@ async function main() {
     const frameStartAt = state.startFrameMonitor();
     return { at: performance.now(), frameStartAt, task: state.tasks.length, key: state.keys.length };
   });
-  // Optional CDP CPU profile over exactly the movement window (argv[8] truthy):
-  // the post-latch per-turn block attribution must come from samples, not
-  // guesses. The profile is written to the output dir and aggregated in the
-  // summary when present.
-  const profileMovement = process.argv[8] === 'profile';
-  const cdpProfiler = profileMovement ? await context.newCDPSession(page) : null;
+  // Optional CDP CPU profile over exactly the movement window (argv[8]='profile')
+  // or over the post-movement quicksave window (argv[8]='profile-save'): the
+  // per-turn block attribution and the save-stall attribution must come from
+  // samples, not guesses. The profile is written to the output dir and
+  // aggregated in the summary when present.
+  const profileArg = String(process.argv[8] || '');
+  const profileMovement = profileArg === 'profile';
+  const profileSaveWindow = profileArg === 'profile-save';
+  const cdpProfiler = (profileMovement || profileSaveWindow) ? await context.newCDPSession(page) : null;
   let movementProfile = null;
-  if (cdpProfiler) {
+  if (profileMovement) {
     await cdpProfiler.send('Profiler.enable');
     await cdpProfiler.send('Profiler.setSamplingInterval', { interval: 500 });
     await cdpProfiler.send('Profiler.start');
@@ -455,7 +458,7 @@ async function main() {
   for (let i = 0; i < 18; i++) { await pause(80); await page.keyboard.down('l'); }
   await page.keyboard.up('l');
   const keyUpAt = now();
-  if (cdpProfiler) {
+  if (profileMovement) {
     const prof = await cdpProfiler.send('Profiler.stop').catch(error => {
       consoleLog.push({ type: 'profile-error', text: String(error) });
       return null;
@@ -493,7 +496,41 @@ async function main() {
     return { at, task: state.tasks.length, key: state.keys.length,
       frameMonitorTickCount: state.frameMonitorTickCount, frameTimes: [...state.frameTimes, at] };
   });
+  // Optional CDP CPU profile over the quicksave window itself (the autosave
+  // path is the same game::quicksave code): attributes the measured 435-1042ms
+  // save stall to serialization components instead of guessing.
+  let saveProfile = null;
+  if (profileSaveWindow) {
+    await cdpProfiler.send('Profiler.enable');
+    await cdpProfiler.send('Profiler.setSamplingInterval', { interval: 500 });
+    await cdpProfiler.send('Profiler.start');
+  }
   const after = await quickSave('after-keyup', before);
+  if (profileSaveWindow) {
+    const prof = await cdpProfiler.send('Profiler.stop').catch(error => {
+      consoleLog.push({ type: 'save-profile-error', text: String(error) });
+      return null;
+    });
+    await cdpProfiler.detach().catch(() => {});
+    if (prof?.profile) {
+      const nodes = new Map(prof.profile.nodes.map(n => [n.id, n]));
+      const selfTime = new Map();
+      const deltas = prof.profile.timeDeltas || [];
+      let total = 0;
+      prof.profile.samples.forEach((id, i) => {
+        const dt = deltas[i] ?? 0;
+        total += dt;
+        const node = nodes.get(id);
+        const key = (node?.callFrame.functionName || '(unknown)') + ' @ ' +
+          String(node?.callFrame.url || '').split('/').pop() + ':' + (node?.callFrame.lineNumber ?? -1);
+        selfTime.set(key, (selfTime.get(key) || 0) + dt);
+      });
+      const top = [...selfTime.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20)
+        .map(([key, ms]) => ({ key, ms: Number(ms.toFixed(1)), pct: Number((ms / total * 100).toFixed(1)) }));
+      saveProfile = { samplingIntervalUs: 500, totalMs: Number(total.toFixed(1)), top, sampleCount: prof.profile.samples.length };
+      fs.writeFileSync(path.join(out, 'save-profile.json'), JSON.stringify(prof.profile));
+    }
+  }
   await pause(500);
   const afterSettle = await quickSave('after-keyup-settle', after, 1800);
   const postReleaseTurnDelta = after.available && afterSettle.available &&
@@ -588,7 +625,7 @@ async function main() {
     nodeVersion: process.version, scenario, renderer, population, bundleFiles, bootToNewGameMs: bootMs, newGameMessage, display,
     persistenceInstrumentation,
     movement: { elapsedMs: keyHoldElapsedMs, keyUpAtMs: Number(keyUpAt.toFixed(2)), beforeSave: before, afterSave: after,
-      movementProfile,
+      movementProfile, saveProfile,
       afterSettleSave: afterSettle, postReleaseTurnDelta, postReleasePositionFields,
       turnDelta: before.available && after.available && Number.isFinite(before.turn) && Number.isFinite(after.turn) ? after.turn - before.turn : null,
       changedPositionFields: before.available && after.available ? Object.keys(after.position || {}).filter(key => JSON.stringify(before.position?.[key]) !== JSON.stringify(after.position?.[key])) : [],

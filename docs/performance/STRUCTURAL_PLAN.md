@@ -1,0 +1,161 @@
+# Structural performance plan (measured, 2026-12-11)
+
+The one-change loop (changes #1-#6, `CORE_FLOW_REPORT.md`) removed duplicate
+work and capped wasm block size. Those are smoothing changes: input-to-frame
+p95 fell 57.7 -> 12.4 ms under the 4x proxy and visible gaps halved, but
+**turn throughput did not move** (turnDelta 21 before/after #5), and the
+real-device reports remain: movement still feels heavy, and a save landing
+mid-movement makes it visibly worse. This document lists the measured
+ceilings and the structural tracks that attack total work rather than block
+shape. Every track keeps the loop discipline: one change, identical move/read4
+A/B (unthrottled + 4x throttle), keep-if-faster, revert-otherwise.
+
+## 1. Evidence: where the time actually goes
+
+### 1.1 Movement turn budget (symbol-resolved CDP profile, change-#5
+namesec build, unthrottled; busy 2373 ms over the movement window)
+
+| bucket | share | top entries (self time) |
+|---|---|---|
+| visibility/seen cache | 26.3% | `apparent_light_helper` 9.6, `apparent_light_at` 9.6, `field_at` 5.4 (eliminated by change #6), `update_visibility_cache` 1.5 |
+| render (tiles + GL glue) | 21.0% | diffuse: `cata_tiles::draw` 1.3, `vertexAttribPointer`, `PrepQueueCmdDraw`, malloc under draw |
+| lightmap build | 17.9% | `build_sunlight_cache` 5.3, `generate_lightmap` 2.6, `cast_horizontal_zlight_segment` ~4.4 combined |
+| monster/NPC AI | 7.8% | `creature_tracker::flood_fill_zone` 4.0 |
+| malloc / (program) | 7.3% | mostly `(program)` = unattributed wasm code |
+| idle | 10.7% | |
+
+Post-#6 re-profile confirms `field_at` gone; the remaining visibility
+cluster (~21%) is the per-turn bubble scan itself.
+
+### 1.2 The scan shape (source, with the kept probe)
+
+`map::update_visibility_cache` walks **11 z-levels per turn** (z1 down to
+z-9, `fov_3d_z_range`), each level scanning the full **132x132 = 17,424**
+tiles, calling `apparent_light_at` per tile. The kept `visibility-narrow`
+patch fills BLANK for levels whose seen+camera caches are entirely zero,
+but within a lit level every tile still pays the full call chain
+(`rl_dist`, `unimpaired_range()`, `get_avatar()`, helper). The lightmap
+side regenerates via `generate_lightmap` -> `build_sunlight_cache`, which
+rebuilds sunlight for ~21 z-levels from the top down **every turn** even
+though its inputs are (natural light level, transparency/floor caches) -
+exactly the latch shape of change #4.
+
+### 1.3 Save path (measured + source)
+
+- Quicksave serializes on the main thread: pending 435 ms (quicksave) to
+  1042 ms (Save&Quit, 830 ms long task). IDBFS sync adds 1242-1692 ms
+  wall (async, debounced, one-file-at-a-time reconcile already patched).
+- Browser worlds are **uncompressed by default** (`options.cpp`
+  `WORLD_COMPRESSION2` is `false` under `EMSCRIPTEN`), so
+  `mapbuffer::save` takes the plain per-quad path: `std::filesystem::exists`
+  + full JSON serialize + `write_to_file` for every quad in the bubble.
+  Upstream's own comment records that the per-quad existence check alone
+  approached 70% of mapbuffer save cost in one test.
+- Save-window samples in earlier runs show `overmap::serialize` + `JsonOut`.
+- The kept `autosave-input-defer` postpones the save while keystrokes are
+  queued, but the `AUTOSAVE_TURNS/2` bound force-fires it under a held key;
+  a save landing mid-mash is still the 435-1042 ms block.
+
+### 1.4 Build/runtime facts
+
+- No `-msimd128`, no LTO in the emcc flags.
+- pthreads are compiled for the JSPI pair (`-pthread`, `PTHREAD_POOL_SIZE=4`,
+  COOP/COEP via coi-serviceworker), but the 4-thread visibility probe hung
+  after join and the 1-worker variant saved no wall time (main thread
+  blocked in join while the worker did the same work serially).
+
+## 2. Why micro-patching plateaued
+
+Changes #1/#4/#5/#6 cut *duplicate* work and capped *block size*. What
+remains is the *total* per-turn recompute (1.1/1.2), the save stall (1.3),
+and the real-device gap the 4x proxy cannot observe. Attacking those
+requires structural changes, listed below by measured leverage x risk.
+
+## 3. Tracks
+
+### Track A - save path (the user's explicit complaint)
+
+- **A0 (measurement only, no rebuild)**: profile the quicksave window
+  itself (`bench/playwright_game_measurement.mjs` argv[8]=`profile-save`)
+  and attribute the 435-1042 ms to mapbuffer JSON vs `overmap::serialize`
+  vs player save vs FS write. A0 numbers: see section 5.
+- **A1 dirty-quad skip**: record each quad's content hash + file identity
+  in a sidecar next to the save; on later saves, hash the quad's
+  serialized output and skip `exists`+write when unchanged. Semantically
+  safe (hash match => identical bytes; hash-miss => full save as today).
+  Save cost becomes O(changed quads) instead of O(bubble). Sidecar loss
+  degrades to today's behavior, never to data loss.
+- **A2 frame-budget serialization**: the per-quad yield exists
+  (`CATA_WEB_YIELD`); add a wall-clock budget so no single quad's JSON
+  block exceeds the slice, and drop the synchronous popup redraw in
+  `quicksave()`.
+- **A3 idle-wall-clock deferral**: extend `autosave-input-defer` to
+  postpone on "input seen within the last N seconds", not just a non-empty
+  FIFO, so a held key never force-fires the save mid-mash; keep the
+  bounded fallback.
+
+### Track B - visibility/lightmap (44% of the turn)
+
+- **B1 zero-visibility fast path**: inside the per-level scan, a tile with
+  `seen_cache==0 && camera_cache==0` is provably BLANK (case analysis:
+  beyond `unimpaired_range` with camera 0 -> BLANK because
+  `abs_obstructed` is true; within range `vis=0` -> apparent light 0 ->
+  BLANK), except under clairvoyance (`u_clairvoyance > 0` needs `dist`,
+  and the always-valid `fd_clairvoyant` field needs `has_field_at`).
+  Guarded fast path skips `rl_dist`+helper for the unseen majority of
+  17,424 tiles x lit levels. Expected 5-10% of the turn.
+- **B2 diff-driven visibility**: `build_seen_cache` already rewrites the
+  shadowcast each turn; diff old vs new per tile and recompute
+  `apparent_light_at` only for changed tiles plus the
+  `unimpaired_range` ring. Larger cut, medium semantic risk.
+- **B3 sunlight-cache latch**: rebuild `build_sunlight_cache` only when
+  natural light level or the transparency/floor caches changed (the
+  change-#4 latch shape). Its self share is 5.3% plus callees.
+- **B4 per-source incremental lightmap**: only if B1-B3 leave the cluster
+  dominant; largest and riskiest.
+
+### Track C - parallelism (infrastructure exists)
+
+- **C1 pipelined visibility worker**: double-buffer the visibility caches;
+  a worker computes turn N+1's caches while the main thread renders turn
+  N. No join on the critical path - the failed probe's join is what
+  neutralized it.
+- **C2 PROXY_TO_PTHREAD**: move the whole game loop to a worker thread;
+  the main thread only dispatches input and rAF. This is the systemic fix
+  for *all* main-thread jank (simulation, save, GC). Gate: verify the
+  SDL2 port + OffscreenCanvas path with emcc 3.1.51 before promising it.
+
+### Track D - build-level systemic
+
+- **D1 `-msimd128`** (one flag, one build): the 132x132 cache passes and
+  light casts are the vectorization targets.
+- **D2 LTO** (`-flto`).
+- **D3 allocator** swap against the 7.3% malloc/(program) share.
+
+### Track E - real-device gap (the root of "still feels slow")
+
+- **E1 in-page perf HUD** behind `?perfhud=1`: frame p50/p95, per-turn ms,
+  save ms, selected backend (JSPI/Asyncify), wasm memory. The user reads
+  real-device numbers; the 4x proxy stops being the only evidence source.
+- **E2 (user, still pending)**: `typeof WebAssembly.promising` in their
+  browser console. `undefined` => their browser runs the Asyncify pair
+  (~2x CPU cost) regardless of every wasm-side improvement.
+
+## 4. Sequencing and protocol
+
+A0 -> B1 -> A1 -> B3 -> D1 -> A2 -> B2 -> C1 -> C2. One change per build;
+identical move-scenario profiled A/B + read4 + 4x throttle; keep-if-faster;
+revert otherwise; every verdict recorded in `CORE_FLOW_REPORT.md`.
+
+## 5. A0 result: save-window attribution (filled in when the run completes)
+
+pending - `bench/playwright_game_measurement.mjs` argv[8]=`profile-save`
+on the deployed change-#6 bundle.
+
+## 6. Untouched bottlenecks (carried from CORE_FLOW_REPORT)
+
+- 71 MB gzipped cold-boot transfer for JSPI browsers.
+- Worldgen 12-18 s renderer CPU (two kept patches; remaining clusters
+  diffuse: changed-ids, tile-atlas creation).
+- JSPI/Asyncify capability split: browsers without `WebAssembly.promising`
+  keep the ~2x CPU Asyncify profile.
