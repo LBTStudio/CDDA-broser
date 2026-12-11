@@ -27,7 +27,7 @@ Change (EMSCRIPTEN only; native #else byte-identical):
   existing sync-state hook), so a failed flush always falls back to full
   writes until the next successful sync.
 - mapbuffer::clear() (world load) resets the recorded states, so the first
-  save of a session re-probes and rewrites everything once; later
+  save of the session re-probes and rewrites everything once; later
   autosaves gate.
 
 Shell prerequisite: shell/persistence.js sets window.cdda_idbfs_failed in
@@ -35,11 +35,13 @@ its CDDA_ON_IDBFS_SYNC_STATE hook (committed alongside this patch, not
 part of the C++ patch text).
 
 Verification: verify-static PASS; run-tests.sh PASS 21 / FAIL 0 / SKIP 23;
-A/B pending (profiled save window + move scenario, keep-if-faster).
+save_quad token/byte guards normalized in runtime_efficiency_test.py and
+mapbuffer_fixed_array_test.py; A/B pending (profiled save window + move
+scenario, keep-if-faster).
 
---- 
+---
 diff --git a/src/mapbuffer.cpp b/src/mapbuffer.cpp
-index 14beaee..7567225 100644
+index 14beaee..88f102b 100644
 --- a/src/mapbuffer.cpp
 +++ b/src/mapbuffer.cpp
 @@ -41,6 +41,12 @@
@@ -84,7 +86,7 @@ index 14beaee..7567225 100644
 +}
 +bool idbfs_sync_failed()
 +{
-+    return EM_ASM_INT( return window.cdda_idbfs_failed ? 1 : 0; ) != 0;
++    return EM_ASM_INT( { return window.cdda_idbfs_failed ? 1 : 0; } ) != 0;
 +}
 +}
 +#endif
