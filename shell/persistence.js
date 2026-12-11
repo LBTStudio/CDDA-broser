@@ -181,10 +181,6 @@ window.CDDA_PERSISTENCE = (() => {
 
   window.CDDA_ON_IDBFS_SYNC_STATE = function (failed, detail) {
     cddaSyncFailure = !!failed;
-    /* The patched runtime's save gating (mapbuffer/overmap hash gates) reads
-       this to fall back to full writes while a flush has failed, so no
-       skipped write can strand a file that never reached IndexedDB. */
-    window.cdda_idbfs_failed = !!failed;
     updateSaveWarning();
     if (failed) console.warn("IDBFS sync failed:", detail);
   };

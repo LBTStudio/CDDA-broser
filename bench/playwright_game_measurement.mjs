@@ -21,6 +21,13 @@ if (population !== 0 && scenario !== 'sleep') throw new Error('Monster populatio
 
 const outputRoot = path.resolve('bench/out/browser-measurement');
 const cpuThrottleArg = Number(process.argv[7] ?? '0');
+// argv[8] selects the optional instrumented window: 'profile' (movement CDP
+// profile), 'profile-save' (quicksave CDP profile), 'save-files' (save-tree
+// write audit).
+const profileArg = String(process.argv[8] || '');
+const profileMovement = profileArg === 'profile';
+const profileSaveWindow = profileArg === 'profile-save';
+const saveFilesAudit = profileArg === 'save-files';
 const out = path.join(outputRoot, scenario + '-' + renderer + (Number.isFinite(cpuThrottleArg) && cpuThrottleArg > 1 ? '-cpu' + cpuThrottleArg : ''));
 fs.mkdirSync(out, { recursive: true });
 const captured = { screens: [], result: null, other: [] };
@@ -404,6 +411,28 @@ async function main() {
   });
   await page.screenshot({ path: path.join(out, 'game-start-page.png'), fullPage: true, animations: 'disabled' }).catch(error => consoleLog.push({ type: 'screenshot-error', text: String(error) }));
 
+  // Save-tree write audit (argv[8]='save-files'): snapshot every file's
+  // (mtimeMs, size) under the IDBFS save tree before the movement and after
+  // the post-movement save. The diff counts exactly which files one F5
+  // quicksave rewrote - the direct evidence for whether the save-hash-gate
+  // skips unchanged quads (measurement infrastructure, no game change).
+  const listSaveTree = () => page.evaluate(variant => {
+    const fs = window.Module?.FS || window.FS;
+    const base = '/home/perf_' + variant + '/.cataclysm-dda/save';
+    const out = {};
+    if (!fs || !fs.analyzePath(base).exists) return { available: false };
+    const walk = dir => {
+      for (const name of fs.readdir(dir).filter(n => n !== '.' && n !== '..')) {
+        const p = dir + '/' + name;
+        let st; try { st = fs.stat(p); } catch (e) { continue; }
+        if (fs.isDir(st.mode)) walk(p);
+        else out[p] = [st.mtime?.getTime?.() ?? null, st.size];
+      }
+    };
+    walk(base);
+    return { available: true, files: out };
+  }, profile);
+
   // Wait until the fixture's save/persistence work is stable; don't inject
   // movement keys while an earlier F5 operation still owns the game loop.
   await page.waitForSelector('#fixture-finished', { state: 'attached', timeout: 260000 * throttleFactor });
@@ -413,6 +442,7 @@ async function main() {
   before.saveTiming = { preMovementSaveSettled: stableBefore.settled, preMovementSaveWaitMs: stableBefore.elapsedMs,
     persistenceFlags: stableBefore.flags };
   fs.writeFileSync(path.join(out, 'before-movement-save-snapshot.json'), JSON.stringify(before, null, 2));
+  const saveTreeBefore = saveFilesAudit ? await listSaveTree() : null;
   await page.locator('#canvas').focus().catch(() => {});
 
   // Capture the actual compositor output through Playwright; WebGL
@@ -443,9 +473,6 @@ async function main() {
   // per-turn block attribution and the save-stall attribution must come from
   // samples, not guesses. The profile is written to the output dir and
   // aggregated in the summary when present.
-  const profileArg = String(process.argv[8] || '');
-  const profileMovement = profileArg === 'profile';
-  const profileSaveWindow = profileArg === 'profile-save';
   const cdpProfiler = (profileMovement || profileSaveWindow) ? await context.newCDPSession(page) : null;
   let movementProfile = null;
   if (profileMovement) {
@@ -532,6 +559,18 @@ async function main() {
     }
   }
   await pause(500);
+  const saveTreeAfter = saveFilesAudit ? await listSaveTree() : null;
+  let saveFileAudit = null;
+  if (saveFilesAudit && saveTreeBefore?.available && saveTreeAfter?.available) {
+    const before = saveTreeBefore.files, after = saveTreeAfter.files;
+    const changed = Object.keys(after).filter(p =>
+      !before[p] || before[p][0] !== after[p][0] || before[p][1] !== after[p][1]);
+    const removed = Object.keys(before).filter(p => !after[p]);
+    saveFileAudit = { filesTotal: Object.keys(after).length, written: changed.length,
+      removed: removed.length, changed, removed };
+  } else if (saveFilesAudit) {
+    saveFileAudit = { available: false, before: saveTreeBefore, after: saveTreeAfter };
+  }
   const afterSettle = await quickSave('after-keyup-settle', after, 1800);
   const postReleaseTurnDelta = after.available && afterSettle.available &&
     Number.isFinite(after.turn) && Number.isFinite(afterSettle.turn) ? afterSettle.turn - after.turn : null;
@@ -625,7 +664,7 @@ async function main() {
     nodeVersion: process.version, scenario, renderer, population, bundleFiles, bootToNewGameMs: bootMs, newGameMessage, display,
     persistenceInstrumentation,
     movement: { elapsedMs: keyHoldElapsedMs, keyUpAtMs: Number(keyUpAt.toFixed(2)), beforeSave: before, afterSave: after,
-      movementProfile, saveProfile,
+      movementProfile, saveProfile, saveFileAudit,
       afterSettleSave: afterSettle, postReleaseTurnDelta, postReleasePositionFields,
       turnDelta: before.available && after.available && Number.isFinite(before.turn) && Number.isFinite(after.turn) ? after.turn - before.turn : null,
       changedPositionFields: before.available && after.available ? Object.keys(after.position || {}).filter(key => JSON.stringify(before.position?.[key]) !== JSON.stringify(after.position?.[key])) : [],

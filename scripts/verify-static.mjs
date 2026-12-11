@@ -1176,12 +1176,9 @@ function checkShellInterfaces() {
     'persistence.js': {
       // Encapsulated in an IIFE since round 49: contract is the CDDA_PERSISTENCE
       // registry plus the IDBFS window hooks (the bridge to the runtime).
-      // cdda_idbfs_failed is the save-hash-gate's fallback flag: the runtime's
-      // sync-state hook publishes the last sync outcome and the patched
-      // mapbuffer/overmap gates bypass their skips while a flush has failed.
       defined: [],
       public: [],
-      window: ['CDDA_ON_IDBFS_ERROR', 'CDDA_ON_IDBFS_MOUNTED', 'CDDA_ON_IDBFS_SYNC_STATE', 'CDDA_ON_STORAGE_PERSIST', 'CDDA_PERSISTENCE', 'cdda_idbfs_failed'],
+      window: ['CDDA_ON_IDBFS_ERROR', 'CDDA_ON_IDBFS_MOUNTED', 'CDDA_ON_IDBFS_SYNC_STATE', 'CDDA_ON_STORAGE_PERSIST', 'CDDA_PERSISTENCE'],
       registry: ['cddaFilesystemReady', 'migrateJapaneseDefault', 'requestStorageProtection'],
     },
     'mod-installer.js': {

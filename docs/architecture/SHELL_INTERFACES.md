@@ -101,10 +101,6 @@ warning state flags are file-private by construction. Window bridge:
 `window.CDDA_ON_IDBFS_ERROR`, and `window.CDDA_ON_STORAGE_PERSIST` (invoked
 from persistence.js itself when the storage-protection request settles;
 boot.js reaches it only via `CDDA_PERSISTENCE.requestStorageProtection`).
-`window.cdda_idbfs_failed` mirrors the last sync-state hook outcome for the
-patched C++ save gates (`save-hash-gate`): while a flush has failed they
-bypass their skip decisions so every file is rewritten until the next
-successful sync.
 
 ## mod-installer.js — MOD ZIP installation
 

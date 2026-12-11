@@ -58,13 +58,6 @@ old_loop = """    for( point_rel_sm &offsets_offset : offsets ) {
         submap_addr += offsets_offset.raw(); // TODO: Make += etc. available to relative parameters as well.
         submap_addrs.push_back( submap_addr );
 """
-old_probe = "        file_exists = std::filesystem::exists( filename.get_unrelative_path() );"
-old_write = """        // Don't create the directory if it would be empty
-        assure_dir_exist( dirname );
-        write_to_file( filename, [&]( std::ostream & fout ) {
-            fout << s;
-        } );"""
-old_remove = "            std::filesystem::remove( filename.get_unrelative_path() );"
 new_loop = """    for( const point_rel_sm &offsets_offset : offsets ) {
         tripoint_abs_sm submap_addr = base_addr;
         submap_addr += offsets_offset.raw(); // TODO: Make += etc. available to relative parameters as well.
@@ -72,68 +65,9 @@ new_loop = """    for( const point_rel_sm &offsets_offset : offsets ) {
 """
 assert old_setup in old_quad and old_loop in old_quad, "expected pristine 0.I save_quad setup"
 assert new_setup in new_quad and new_loop in new_quad, "fixed-array save_quad setup missing"
-# save-hash-gate (EMSCRIPTEN-only, patch 25) adds a per-path existence cache,
-# a content-hash skip for the write, and a state reset on the remove path.
-# Those blocks are separately tested/recorded; normalize them away so this
-# test keeps guarding exactly the fixed-array + hoist change.
-gate_probe = """#if defined(EMSCRIPTEN)
-        // MEMFS existence probes cross into JS; the answer only changes
-        // through this process's own writes and removes, so the recorded
-        // state replaces the probe once one observation exists.
-        cata_web_save::file_state *st = cata_web_save::find_file_state(
-            filename.get_unrelative_path().generic_u8string() );
-        if( st != nullptr ) {
-            file_exists = st->exists;
-        } else {
-            file_exists = std::filesystem::exists( filename.get_unrelative_path() );
-            cata_web_save::ensure_file_state(
-                filename.get_unrelative_path().generic_u8string() ).exists = file_exists;
-        }
-#else
-        file_exists = std::filesystem::exists( filename.get_unrelative_path() );
-#endif"""
-gate_write = """#if defined(EMSCRIPTEN)
-        // The serialized bytes are a pure function of the quad; when they
-        // match what this process last wrote to an existing file, the write
-        // (and its later IndexedDB flush) would carry no new information.
-        const std::string path_key = filename.get_unrelative_path().generic_u8string();
-        const uint64_t content_hash = XXH64( s.data(), s.size(),
-                                             cata_web_save::save_hash_seed );
-        cata_web_save::file_state &st = cata_web_save::ensure_file_state( path_key );
-        if( st.has_hash && st.exists && !cata_web_save::idbfs_sync_failed() &&
-            st.hash == content_hash ) {
-            return;
-        }
-        // Don't create the directory if it would be empty
-        assure_dir_exist( dirname );
-        write_to_file( filename, [&]( std::ostream & fout ) {
-            fout << s;
-        } );
-        st.exists = true;
-        st.has_hash = true;
-        st.hash = content_hash;
-#else
-        // Don't create the directory if it would be empty
-        assure_dir_exist( dirname );
-        write_to_file( filename, [&]( std::ostream & fout ) {
-            fout << s;
-        } );
-#endif"""
-gate_remove = """            std::filesystem::remove( filename.get_unrelative_path() );
-#if defined(EMSCRIPTEN)
-            cata_web_save::ensure_file_state(
-                filename.get_unrelative_path().generic_u8string() ) =
-                    cata_web_save::file_state{};
-#endif"""
-assert gate_probe in new_quad and gate_write in new_quad and gate_remove in new_quad, (
-    "save-hash-gate change is missing or unexpectedly edited"
-)
 normalized_quad = new_quad.replace(new_setup, old_setup, 1).replace(new_loop, old_loop, 1)
-normalized_quad = normalized_quad.replace(gate_probe, old_probe, 1).replace(
-    gate_write, old_write, 1).replace(gate_remove, old_remove, 1)
 assert normalized_quad == old_quad, (
-    "save_quad changed beyond fixed-size storage, hoisted invariant address "
-    "calculation, and the recorded save-hash-gate blocks"
+    "save_quad changed beyond fixed-size storage and hoisted invariant address calculation"
 )
 assert "#include <array>" in patched
 assert "std::vector<point_rel_sm> offsets" not in new_quad
