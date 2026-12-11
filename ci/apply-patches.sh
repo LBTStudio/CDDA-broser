@@ -62,7 +62,6 @@ turn-slice-yield
 autosave-input-defer
 lightmap-input-latch
 clairvoyance-field-gate
-visibility-zero-tile-fastpath
 "
 
 for name in $PATCHES; do

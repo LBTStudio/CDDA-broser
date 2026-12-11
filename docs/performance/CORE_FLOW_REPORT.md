@@ -874,6 +874,44 @@ identical; in field-bearing areas the lookup runs as before.
   visibility scan itself, inherent upstream work (the hoisting
   experiment already measured null on it).
 
+### Change #7 — per-tile zero-coverage fast path (reverted, measured)
+
+Seventh one-change loop iteration (`1432ad5`, CI build 48775036521,
+first step of Track B in `STRUCTURAL_PLAN.md`): inside
+`map::update_visibility_cache`'s per-level 132x132 scan, tiles with
+`seen_cache == 0 && camera_cache == 0` are provably BLANK (case analysis
+in the commit), except under clairvoyance or the `fd_clairvoyant` field -
+both checked explicitly before the fast path applies. The added probe per
+tile: two float reads, `has_field_at` (coordinate projection + bitset
+read), one int compare.
+
+Also discovered and still true: the kept per-level BLANK fill
+(`visibility-narrow`) never fires in practice - `any_visibility` is
+seeded with `vars.clairvoyance_field`, which is always set once game
+data loads (`fd_clairvoyant` exists in field_type.json) - so every level,
+including fully dark ones, pays the full per-tile scan.
+
+Same-session A/B (identical protocol, unthrottled profiled move, no
+concurrent I/O; the first patched run was invalidated because a 148 MB
+artifact download ran concurrently and polluted the window):
+
+| metric | change #6 (same session) | change #7 (same session) |
+|---|---|---|
+| input-to-frame p95 | 15.7 ms | 20.1 ms |
+| RAF gaps >50 ms | 9 | 11 |
+| long tasks | 104 / 16.8 s (max 1180) | 128 / 19.8 s (max 1283) |
+| turnDelta | 21 | 21 |
+
+The baseline itself is stable across sessions (yesterday's change-#6 run:
+99 long tasks, p95 14.1 ms). Total sampled busy rate is ~unchanged
+(~1.03 core-equivalents both sides), so the patch did not add aggregate
+work - it made the per-turn path slower: the per-tile probe
+(`has_field_at` projection + bitset) on 17,424 tiles x levels costs more
+than the `apparent_light_at` calls it saves on this scenario. **Reverted**
+(patch removed from `ci/apply-patches.sh` and `patches/`; ownership table
+restored). Track B continues with B2 (diff-driven visibility) only if a
+later named-build profile still ranks the cluster first.
+
 ### The 5-input-burst lag (user signal), measured mechanism
 
 With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays

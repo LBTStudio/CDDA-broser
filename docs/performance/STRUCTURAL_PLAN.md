@@ -96,14 +96,14 @@ requires structural changes, listed below by measured leverage x risk.
 
 ### Track B - visibility/lightmap (44% of the turn)
 
-- **B1 zero-visibility fast path**: inside the per-level scan, a tile with
-  `seen_cache==0 && camera_cache==0` is provably BLANK (case analysis:
-  beyond `unimpaired_range` with camera 0 -> BLANK because
-  `abs_obstructed` is true; within range `vis=0` -> apparent light 0 ->
-  BLANK), except under clairvoyance (`u_clairvoyance > 0` needs `dist`,
-  and the always-valid `fd_clairvoyant` field needs `has_field_at`).
-  Guarded fast path skips `rl_dist`+helper for the unseen majority of
-  17,424 tiles x lit levels. Expected 5-10% of the turn.
+- **B1 zero-visibility fast path (measured, REVERTED)**: implemented and
+  CI-built (commit `1432ad5`), same-session A/B showed a small consistent
+  regression (p95 15.7 -> 20.1 ms, long tasks 104 -> 128) - the per-tile
+  `has_field_at` probe on 17,424 tiles x levels costs more than the
+  `apparent_light_at` calls it saves on this scenario. Reverted; verdict
+  recorded in `CORE_FLOW_REPORT.md`. The discovery stands: the kept
+  per-level BLANK fill never fires because `clairvoyance_field` is always
+  set (fd_clairvoyant exists in game data).
 - **B2 diff-driven visibility**: `build_seen_cache` already rewrites the
   shadowcast each turn; diff old vs new per tile and recompute
   `apparent_light_at` only for changed tiles plus the
@@ -147,10 +147,36 @@ A0 -> B1 -> A1 -> B3 -> D1 -> A2 -> B2 -> C1 -> C2. One change per build;
 identical move-scenario profiled A/B + read4 + 4x throttle; keep-if-faster;
 revert otherwise; every verdict recorded in `CORE_FLOW_REPORT.md`.
 
-## 5. A0 result: save-window attribution (filled in when the run completes)
+## 5. A0 result: save-window attribution
 
-pending - `bench/playwright_game_measurement.mjs` argv[8]=`profile-save`
-on the deployed change-#6 bundle.
+First pass (deployed change-#6 bundle, unthrottled, `argv[8]=profile-save`):
+the profiled window covers the post-keyup drain of the 21 queued turns plus
+the quicksave itself (`autosave-input-defer` working as designed - the F5
+save lands only after the backlog drains, turn 5212802 -> 5212823, F5-to-
+file-update 297.72 ms, .sav 98347 -> 101753 bytes).
+
+Sampled 1657 ms in the window:
+
+| bucket | share | top entries (self time) |
+|---|---|---|
+| other / unnamed wasm | 80.4% | (idle) 453 ms - includes the 250 ms-granularity save-change polling; wasm-function[64097] 95, [31262] 66, [50563] 53, [50558] 53 ms (names unresolved on the O2 build) |
+| malloc/GC | 14.5% | (program) 192 ms + (garbage collector) 47 ms |
+| save/serialization (JS side) | 3.8% | `lookupPath` 46, `getLocalSet` 5, `normalize` 5, `IDBFS.reconcile` 3, `stat` 2 ms |
+| render | 0.1% | |
+
+Reading: the JS-side FS work is small; the save stall's CPU is inside the
+unnamed wasm functions (serialization) plus malloc churn - consistent with
+the mapbuffer per-quad JSON path. A named-section re-run over the same
+window is queued to resolve the wasm functions and pick between A1
+(dirty-quad skip) and A2 (frame-budget chunking).
+
+Wall-clock decomposition of the same run (harness saveTiming):
+F5 -> .sav file update **297.72 ms** (that includes the 21-turn backlog
+drain before quicksave runs), F5 -> IDBFS sync start **1013.44 ms**, F5 ->
+IDBFS sync complete **1476.61 ms** (the debounced sync itself 463.17 ms,
+async). The serialization between file update and sync start is therefore
+roughly **715 ms of main-thread wasm work** (maps quads + overmap + player
+JSON) - the A1 target.
 
 ## 6. Untouched bottlenecks (carried from CORE_FLOW_REPORT)
 
