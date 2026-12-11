@@ -912,6 +912,37 @@ than the `apparent_light_at` calls it saves on this scenario. **Reverted**
 restored). Track B continues with B2 (diff-driven visibility) only if a
 later named-build profile still ranks the cluster first.
 
+### Change #8 — save-hash-gate (reverted, measured; root cause found)
+
+Eighth one-change loop iteration (`d1fe4a3`..`cadfa93`, Track A1 of
+`STRUCTURAL_PLAN.md`): record per-path existence plus the XXH64 of the
+bytes this process wrote to MEMFS; a quad or overmap-view file whose
+serialized bytes match the last written bytes skips the write and its
+later IndexedDB flush, the per-file existence probe is cached, and the
+gates bypass while an IDBFS sync has failed (`window.cdda_idbfs_failed`,
+published by the runtime's existing sync-state hook via persistence.js).
+
+Measured A/B (identical profiled save-window protocol): F5 -> file update
+297.7 -> 338.8 ms, F5 -> sync complete 1476.6 -> 1425.8 ms, sync 463.2 ->
+450.9 ms, save-window FS/IDBFS samples unchanged (IndexedDB `put` 43 ms
+both sides) - no measurable gain.
+
+The save-tree write audit (new harness mode, `argv[8]=save-files`, kept)
+counted what one F5 quicksave rewrites: **102 of 138 files, including all
+77 loaded map-quad files**. Root cause, verified in source:
+`game::save_maps -> map::save` iterates the whole live bubble and calls
+`map::saven` per submap, which stamps `submap->last_touched =
+calendar::turn` (`map.cpp:8369`), and `submap::store` writes
+`turn_last_touched` as the first member of every submap's JSON
+(`savegame_json.cpp:4823`). The stamp is semantically required - on
+reload `actualize` uses it to avoid re-applying decay for the played
+window - so every quad's serialized bytes legitimately change every save
+and a content-hash write gate cannot match, by construction. **Reverted**
+per the keep-if-faster rule (`cadfa93`). The remaining save-stall work
+needs a format-level change (incremental last_touched semantics or
+per-submap dirty hashing with correct actualize semantics) - gameplay
+risk documented in `STRUCTURAL_PLAN.md` Track A.
+
 ### The 5-input-burst lag (user signal), measured mechanism
 
 With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays

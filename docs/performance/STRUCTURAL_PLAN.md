@@ -175,12 +175,20 @@ probes, MEMFS writes, IndexedDB `put` + cursor), malloc/GC ~14%, idle 21%
 file update -> sync start ~715 ms, sync 463.2 ms.
 
 A1 decision from the attribution: the write/probe/flush share (~11% JS +
-part of the diffuse JSON path) is attackable without mutation tracking -
-serialize, hash, skip the MEMFS write when the bytes equal what this
-process last wrote, and cache the existence answer. That is change #8
-(`save-hash-gate`). The diffuse serialization itself is Track A2
-(frame-budget chunking) and the unconditional overmap rewrite is a later
-dirty-flag candidate.
+part of the diffuse JSON path) was implemented as change #8
+(`save-hash-gate`: serialize, hash, skip the MEMFS write when the bytes
+equal what this process last wrote, cache the existence answer) and
+**measured, then reverted**: the save-tree write audit counted 102 of 138
+files rewritten per F5 save including all 77 loaded quads, because
+`map::save -> saven` stamps `last_touched = calendar::turn` on every
+submap of the bubble at every save and `submap::store` writes
+`turn_last_touched` per submap - the save format changes every quad's
+bytes by construction, and the stamp cannot be dropped without breaking
+actualize's decay catch-up on reload. The remaining save-stall work needs
+a format-level change (incremental last_touched semantics or per-submap
+dirty hashing with correct actualize semantics) - gameplay-risky, left
+documented here as the open direction. The diffuse serialization itself
+is Track A2 (frame-budget chunking).
 
 Wall-clock decomposition of the same run (harness saveTiming):
 F5 -> .sav file update **297.72 ms** (that includes the 21-turn backlog
