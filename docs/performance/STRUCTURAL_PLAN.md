@@ -164,11 +164,23 @@ Sampled 1657 ms in the window:
 | save/serialization (JS side) | 3.8% | `lookupPath` 46, `getLocalSet` 5, `normalize` 5, `IDBFS.reconcile` 3, `stat` 2 ms |
 | render | 0.1% | |
 
-Reading: the JS-side FS work is small; the save stall's CPU is inside the
-unnamed wasm functions (serialization) plus malloc churn - consistent with
-the mapbuffer per-quad JSON path. A named-section re-run over the same
-window is queued to resolve the wasm functions and pick between A1
-(dirty-quad skip) and A2 (frame-budget chunking).
+Named re-run (change-#5-stack O1 namesec bundle, same protocol): the
+window's busy time decomposes as diffuse JSON serialization (~15-18%:
+`JsonOut::write` + `printf_core` + ostreambuf), **overmap
+re-serialization of every loaded overmap ~8.5%** (`overmap::serialize` +
+`serialize_view` + `save_monster_groups` - `overmapbuffer::save` rewrites
+all of them unconditionally), **JS-side FS/IDBFS ~11%** (`lookupPath`
+probes, MEMFS writes, IndexedDB `put` + cursor), malloc/GC ~14%, idle 21%
+(250 ms-granularity polling). Wall clock: F5 -> file update 297.7 ms,
+file update -> sync start ~715 ms, sync 463.2 ms.
+
+A1 decision from the attribution: the write/probe/flush share (~11% JS +
+part of the diffuse JSON path) is attackable without mutation tracking -
+serialize, hash, skip the MEMFS write when the bytes equal what this
+process last wrote, and cache the existence answer. That is change #8
+(`save-hash-gate`). The diffuse serialization itself is Track A2
+(frame-budget chunking) and the unconditional overmap rewrite is a later
+dirty-flag candidate.
 
 Wall-clock decomposition of the same run (harness saveTiming):
 F5 -> .sav file update **297.72 ms** (that includes the 21-turn backlog
