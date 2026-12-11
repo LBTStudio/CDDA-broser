@@ -1,5 +1,60 @@
 # Core-flow performance report
 
+## Before/after summary (the 8-change measured loop, 2026-12-09..12)
+
+Protocol: the same CORE FLOW re-run per change on the identical harness
+(movement scenario for the responsiveness loop, profiled save window for
+the save loop), unthrottled + 4x-CPU-throttled proxy for a low-end device.
+
+**Original metrics (deployed bundle before the loop):**
+- Reading: 0.383-0.555 ms/turn (unthrottled n=3); turnDelta 25/25/25.
+- 4x throttled: reading 9.147 ms/turn, >50/>100/>250 ms frames 48/37/12,
+  F5->save 4292 ms, long tasks 601 / 241 s, boot 33.8 s.
+- Input-to-frame p95 14.6-17.1 ms (unthrottled) / 57.7 ms (4x, movement).
+
+**Changes kept (each a separate CI build + identical A/B, deployed and
+live-verified):**
+1. \utosave-input-defer\ - postpone the periodic save while keystrokes
+   are queued (bounded), so the multi-hundred-ms save block lands between
+   actions instead of behind a mash.
+2. \lightmap-input-latch\ - regenerate the lightmap only when an input
+   actually changed (the draw path previously rebuilt it from identical
+   inputs every frame).
+3. \isibility-zlevel-slice\ - slice the per-turn visibility pass per
+   z-level with budgeted yields (replaces a failed pthread probe).
+4. \clairvoyance-field-gate\ - gate the per-tile clairvoyance \ield_at   lookup behind the \has_field_at\ bitset (field_at was 5.4% of the
+   movement window, eliminated: 0 samples after).
+
+**New metrics (kept stack deployed):**
+- 4x throttled movement: input-to-frame p95 57.7 -> **12.4 ms**, >50 ms
+  gaps 32 -> 15, >100 ms 37 -> 2 (turnDelta 21 unchanged - disclosed:
+  per-turn simulation throughput is the same).
+- Unthrottled movement (profiled): input-to-frame p95 14.3 ms, >50 ms 3,
+  turnDelta 21; the removed work is visible in samples (field_at 0%).
+- Reading path unchanged in-band (0.373 ms/turn, the band lower edge).
+
+**Changes reverted (each measured, verdicts below with numbers):**
+- #2 input-queued redraw-skip (turnDelta unchanged), #3 map-cache
+  z-level slice (no keyed metric moved), #7 per-tile zero-coverage
+  visibility fast path (same-session p95 15.7 -> 20.1 ms - the per-tile
+  probe cost more than it saved), #8 save-hash-gate (structurally
+  defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
+  submap every save, so all 77 quads bytes change per save - write
+  audit: 102/138 files rewritten; no measurable gain).
+
+**Bottlenecks deliberately left untouched:**
+1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
+2. Worldgen 12-18 s renderer CPU (diffuse; two patches kept earlier).
+3. The 5-input burst latency = queued-turn simulation cost itself
+   (~5 x per-turn block); slicing \handle_action\ is an untested idea.
+4. The save stall (~0.4-1.0 s serialize + 463 ms sync): the format
+   stamps \last_touched\ on every submap per save, so incremental saves
+   need format-level work (gameplay-risky, see STRUCTURAL_PLAN.md A1/A2).
+5. JSPI/Asyncify capability split (browsers without
+   \WebAssembly.promising\ keep the ~2x CPU profile).
+6. Monster-AI \lood_fill_zone\ 4.0% of the movement window.
+
+
 Core flow measured: open the page → profile screen → enter profile →
 start game → real game reaches the main menu (menuready), on the CI-built
 bundle served locally, with Cache Storage cleared before every run so both
