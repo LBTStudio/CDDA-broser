@@ -41,14 +41,15 @@ scenario, keep-if-faster).
 
 ---
 diff --git a/src/mapbuffer.cpp b/src/mapbuffer.cpp
-index 14beaee..88f102b 100644
+index 14beaee..0af2a3a 100644
 --- a/src/mapbuffer.cpp
 +++ b/src/mapbuffer.cpp
-@@ -41,6 +41,12 @@
+@@ -41,6 +41,13 @@
  #include "worldfactory.h"
  #include "zzip.h"
  
 +#if defined(EMSCRIPTEN)
++#include <emscripten.h>
 +#include <zstd/common/xxhash.h>
 +
 +#include <unordered_map>
@@ -57,7 +58,7 @@ index 14beaee..88f102b 100644
  #define dbg(x) DebugLog((x),D_MAP) << __FILE__ << ":" << __LINE__ << ": "
  
  class game;
-@@ -50,6 +56,36 @@ extern std::unique_ptr<game> g;
+@@ -50,6 +57,36 @@ extern std::unique_ptr<game> g;
  // NOLINTNEXTLINE(cata-static-declarations)
  extern const int savegame_version;
  
@@ -94,7 +95,7 @@ index 14beaee..88f102b 100644
  static std::string quad_file_name( const tripoint_abs_omt &om_addr )
  {
      return string_format( "%d.%d.%d.map", om_addr.x(), om_addr.y(), om_addr.z() );
-@@ -71,6 +107,14 @@ mapbuffer::~mapbuffer() = default;
+@@ -71,6 +108,14 @@ mapbuffer::~mapbuffer() = default;
  void mapbuffer::clear()
  {
      submaps.clear();
@@ -109,7 +110,7 @@ index 14beaee..88f102b 100644
  }
  
  void mapbuffer::clear_outside_reality_bubble()
-@@ -275,7 +319,22 @@ void mapbuffer::save_quad(
+@@ -275,7 +320,22 @@ void mapbuffer::save_quad(
          }
          file_exists = z->has_file( filename.get_relative_path().filename() );
      } else {
@@ -132,7 +133,7 @@ index 14beaee..88f102b 100644
      }
  
      for( const point_rel_sm &offsets_offset : offsets ) {
-@@ -350,11 +409,33 @@ void mapbuffer::save_quad(
+@@ -350,11 +410,33 @@ void mapbuffer::save_quad(
      if( z ) {
          z->add_file( filename.get_relative_path().filename(), s );
      } else {
@@ -166,7 +167,7 @@ index 14beaee..88f102b 100644
      }
  
      if( all_uniform && reverted_to_uniform ) {
-@@ -362,6 +443,11 @@ void mapbuffer::save_quad(
+@@ -362,6 +444,11 @@ void mapbuffer::save_quad(
              z->delete_files( { filename.get_relative_path().filename() } );
          } else {
              std::filesystem::remove( filename.get_unrelative_path() );
