@@ -34,6 +34,7 @@ missing patch, or when the documented order invariants below are violated.
 | 22 | `autosave-input-defer` | 4.8 KB | 2 | no | Defer the autosave while the input FIFO is non-empty (bounded by `AUTOSAVE_TURNS/2` postponed turns), so the multi-hundred-ms save block lands between actions, not behind queued keystrokes |
 | 23 | `lightmap-input-latch` | 7.0 KB | 4 | no | Regenerate the lightmap only when an input changed (seen cache, field/item mutation latch, quantized natural light, player position, mobile-light presence) - the draw path no longer re-runs `generate_lightmap` from identical inputs (lightmap cluster = ~51% of throttled long-task samples) |
 | 24 | `clairvoyance-field-gate` | 1.2 KB | 1 | no | Gate the per-tile clairvoyance `field_at` lookup behind the `has_field_at` bitset check (field_at = 5.4% of the movement window, ~17424 calls/turn, mostly on field-less tiles) |
+| 25 | `input-burst-defer` | 3.0 KB | 1 | no | While keystrokes are queued (bounded 5), skip the per-turn visibility pass and lightmap rebuild - they are superseded before the player can act on them and rebuilt on the first idle call (visibility 26.3% + lightmap 17.9% of the movement window) |
 
 ## Order invariants (load-bearing, asserted by CI)
 
@@ -66,7 +67,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/input_context.cpp` | `world-yield` → `activity-and-ime` |
 | `src/input_popup.cpp` | `activity-and-ime` → `runtime-efficiency` |
 | `src/main.cpp` | `idbfs-debounce` → `runtime-efficiency` → `browser-runtime` |
-| `src/map.cpp` | `browser-runtime` → `large-entity-churn` → `visibility-zlevel-slice` → `lightmap-input-latch` |
+| `src/map.cpp` | `browser-runtime` → `large-entity-churn` → `visibility-zlevel-slice` → `lightmap-input-latch` → `input-burst-defer` |
 | `src/mapbuffer.cpp` | `browser-runtime` → `mapbuffer-fixed-arrays` |
 | `src/lightmap.cpp` | `turn-slice-yield` → `clairvoyance-field-gate` |
 | `src/mapgen.cpp` | `world-yield` → `activity-and-ime` → `mapgen-phase-counting-sort` |
