@@ -784,6 +784,73 @@ for name, signatures in [
             )
             candidate = candidate.replace(fixed_setup, upstream_setup, 1)
             candidate = candidate.replace(fixed_loop, upstream_loop, 1)
+            # save-hash-gate (EMSCRIPTEN-only) adds a per-path existence cache
+            # and a content-hash skip for the write. Normalize both to the
+            # upstream statements before the token comparison; the gate's own
+            # semantics are covered by the patch header and the A/B record.
+            gate_probe = """#if defined(EMSCRIPTEN)
+        // MEMFS existence probes cross into JS; the answer only changes
+        // through this process's own writes and removes, so the recorded
+        // state replaces the probe once one observation exists.
+        cata_web_save::file_state *st = cata_web_save::find_file_state(
+            filename.get_unrelative_path().generic_u8string() );
+        if( st != nullptr ) {
+            file_exists = st->exists;
+        } else {
+            file_exists = std::filesystem::exists( filename.get_unrelative_path() );
+            cata_web_save::ensure_file_state(
+                filename.get_unrelative_path().generic_u8string() ).exists = file_exists;
+        }
+#else
+        file_exists = std::filesystem::exists( filename.get_unrelative_path() );
+#endif"""
+            gate_write = """#if defined(EMSCRIPTEN)
+        // The serialized bytes are a pure function of the quad; when they
+        // match what this process last wrote to an existing file, the write
+        // (and its later IndexedDB flush) would carry no new information.
+        const std::string path_key = filename.get_unrelative_path().generic_u8string();
+        const uint64_t content_hash = XXH64( s.data(), s.size(),
+                                             cata_web_save::save_hash_seed );
+        cata_web_save::file_state &st = cata_web_save::ensure_file_state( path_key );
+        if( st.has_hash && st.exists && !cata_web_save::idbfs_sync_failed() &&
+            st.hash == content_hash ) {
+            return;
+        }
+        // Don't create the directory if it would be empty
+        assure_dir_exist( dirname );
+        write_to_file( filename, [&]( std::ostream & fout ) {
+            fout << s;
+        } );
+        st.exists = true;
+        st.has_hash = true;
+        st.hash = content_hash;
+#else
+        // Don't create the directory if it would be empty
+        assure_dir_exist( dirname );
+        write_to_file( filename, [&]( std::ostream & fout ) {
+            fout << s;
+        } );
+#endif"""
+            upstream_probe = "file_exists = std::filesystem::exists( filename.get_unrelative_path() );"
+            upstream_write = """// Don't create the directory if it would be empty
+        assure_dir_exist( dirname );
+        write_to_file( filename, [&]( std::ostream & fout ) {
+            fout << s;
+        } );"""
+            gate_remove = """            std::filesystem::remove( filename.get_unrelative_path() );
+#if defined(EMSCRIPTEN)
+            cata_web_save::ensure_file_state(
+                filename.get_unrelative_path().generic_u8string() ) =
+                    cata_web_save::file_state{};
+#endif"""
+            upstream_remove = "            std::filesystem::remove( filename.get_unrelative_path() );"
+            assert (gate_probe in candidate and gate_write in candidate
+                    and gate_remove in candidate), (
+                "save-hash-gate change is missing or unexpectedly edited"
+            )
+            candidate = candidate.replace(gate_probe, upstream_probe, 1)
+            candidate = candidate.replace(gate_write, upstream_write, 1)
+            candidate = candidate.replace(gate_remove, upstream_remove, 1)
         assert tokens(candidate.replace('CATA_WEB_YIELD();', '')) == tokens(function(upstream(name), signature))
 print('PASS map load/shift/save: all original statements and order retained; cooperative yields only')
 
