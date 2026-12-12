@@ -35,7 +35,8 @@ missing patch, or when the documented order invariants below are violated.
 | 23 | `lightmap-input-latch` | 7.0 KB | 4 | no | Regenerate the lightmap only when an input changed (seen cache, field/item mutation latch, quantized natural light, player position, mobile-light presence) - the draw path no longer re-runs `generate_lightmap` from identical inputs (lightmap cluster = ~51% of throttled long-task samples) |
 | 24 | `clairvoyance-field-gate` | 1.2 KB | 1 | no | Gate the per-tile clairvoyance `field_at` lookup behind the `has_field_at` bitset check (field_at = 5.4% of the movement window, ~17424 calls/turn, mostly on field-less tiles) |
 | 25 | `input-burst-defer` | 3.0 KB | 1 | no | While keystrokes are queued (bounded 5), skip the per-turn visibility pass and lightmap rebuild - they are superseded before the player can act on them and rebuilt on the first idle call (visibility 26.3% + lightmap 17.9% of the movement window) |
-| 26 | `save-chunk` | 2.6 KB | 2 | no | Yield inside the save serialization: game::serialize_json between member sections, overmap::serialize_view per z-layer, map::save per submap write-back - the 5 s-class throttled save block becomes 16 ms slices (named save-window attribution: overmap serialize ~8.5%, player save unbroken) |
+| 26 | `draw-defer` | 2.4 KB | 1 | no | While keystrokes are queued (bounded 5), game::draw returns early - the frame is superseded before the player can read it; the canvas keeps the previous frame, post-burst draw renders the final state |
+| 27 | `save-chunk` | 2.6 KB | 2 | no | Yield inside the save serialization: game::serialize_json between member sections, overmap::serialize_view per z-layer, map::save per submap write-back - the 5 s-class throttled save block becomes 16 ms slices (named save-window attribution: overmap serialize ~8.5%, player save unbroken) |
 
 ## Order invariants (load-bearing, asserted by CI)
 
@@ -63,7 +64,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/character.cpp` | `runtime-efficiency` → `visible-creature-position-cache` |
 | `src/creature_tracker.cpp` | `snapshot-sharing` → `large-entity-churn` |
 | `src/do_turn.cpp` | `activity-and-ime` → `activity-perf` → `runtime-efficiency` → `browser-runtime` → `autosave-input-defer` |
-| `src/game.cpp` | `world-yield` → `activity-and-ime` → `runtime-efficiency` → `snapshot-sharing` |
+| `src/game.cpp` | `world-yield` → `activity-and-ime` → `runtime-efficiency` → `snapshot-sharing` → `draw-defer` |
 | `src/init.cpp` | `init-yield` → `activity-and-ime` |
 | `src/input_context.cpp` | `world-yield` → `activity-and-ime` |
 | `src/input_popup.cpp` | `activity-and-ime` → `runtime-efficiency` |
