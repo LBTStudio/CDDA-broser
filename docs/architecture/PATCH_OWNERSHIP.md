@@ -72,7 +72,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/mapbuffer.cpp` | `browser-runtime` → `mapbuffer-fixed-arrays` |
 | `src/lightmap.cpp` | `turn-slice-yield` → `clairvoyance-field-gate` |
 | `src/mapgen.cpp` | `world-yield` → `activity-and-ime` → `mapgen-phase-counting-sort` |
-| `src/savegame.cpp` | `snapshot-sharing` → `save-chunk` → `save-row-chunk` |
+| `src/savegame.cpp` | `snapshot-sharing` → `save-chunk` |
 | `src/overmap.cpp` | `world-yield` → `activity-and-ime` → `overmap-safe-zone-scan` |
 | `src/sdltiles.cpp` | `world-yield` → `activity-and-ime` → `input-queue` → `runtime-efficiency` → `autosave-input-defer` |
 | `src/ui_manager.cpp` | `world-yield` → `activity-and-ime` |
