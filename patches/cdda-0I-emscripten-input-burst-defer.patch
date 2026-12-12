@@ -11,7 +11,7 @@ reason the autosave deferral exists).
 Change (EMSCRIPTEN only; native #else byte-identical):
 - map::update_visibility_cache: while cata_web::input_backlog_pending(),
   skip the pass and keep visibility_cache_dirty set, so the first idle
-  call rebuilds it. Bounded to 5 consecutive deferrals so a held key
+  call rebuilds it. Bounded to 20 consecutive deferrals so a held key
   cannot leave the display stale indefinitely.
 - map::build_map_cache (the lightmap-input-latch block): same bounded
   deferral around generate_lightmap - skipping leaves every dirty flag
@@ -57,7 +57,7 @@ index ca28254..326721d 100644
 +    // rebuild on the first idle call (visibility_cache_dirty stays set).
 +    // Bounded so a held key cannot leave the display stale indefinitely.
 +    static int burst_deferred = 0;
-+    if( cata_web::input_backlog_pending() && burst_deferred < 5 ) {
++    if( cata_web::input_backlog_pending() && burst_deferred < 20 ) {
 +        ++burst_deferred;
 +        return;
 +    }
@@ -77,7 +77,7 @@ index ca28254..326721d 100644
 +            // Skipping leaves every dirty flag set, so the first idle call
 +            // regenerates; bounded for held keys.
 +            static int lm_burst_deferred = 0;
-+            if( cata_web::input_backlog_pending() && lm_burst_deferred < 5 ) {
++            if( cata_web::input_backlog_pending() && lm_burst_deferred < 20 ) {
 +                ++lm_burst_deferred;
 +            } else {
 +                lm_burst_deferred = 0;
