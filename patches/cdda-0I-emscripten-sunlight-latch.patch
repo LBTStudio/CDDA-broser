@@ -1,0 +1,164 @@
+CDDA 0.I browser: latch build_sunlight_cache on its inputs (change #14).
+
+Measured context (named movement-window profile at the change-#13
+reverted stack, O1 namesec build): map::build_sunlight_cache is 4.5% of
+the movement window self time (115 ms), rebuilding ~21 z-levels of
+132x132 four-quadrant sunlight every generate_lightmap - and
+generate_lightmap runs once per input change (the #4 latch) plus every
+5th queued turn during bursts (input-burst-defer bound).
+
+Sunlight is a pure function of its inputs: the natural light level, the
+weather sight penalty, the populated-zlevel extent, and the per-level
+transparency/floor/outside caches. Latch those (EMSCRIPTEN only; native
+#else byte-identical):
+- map.h: inline generation counter sunlight_inputs_generation.
+- map.cpp: incremented in the transparency (both variants), outside, and
+  floor dirty setters - every mutation path that can change sunlight
+  routes through them - and in map::load (fresh caches, fresh world).
+- lightmap.cpp build_sunlight_cache: static key {map identity, natural
+  light at level 0 and pzlev, populated-zlevel extent, sight penalty,
+  generation}; identical key skips the rebuild. The map identity is in
+  the key because temporary maps share this code during worldgen, and
+  over-counting only forces a rebuild (never stale).
+
+Verification: 27 patches apply on a fresh 0.I checkout; verify-static
+PASS; run-tests.sh PASS; A/B pending (move scenario, unthrottled +
+throttled; drain elapsed and long tasks are the keyed metrics).
+
+--- 
+diff --git a/src/lightmap.cpp b/src/lightmap.cpp
+index e048477..c5bda0b 100644
+--- a/src/lightmap.cpp
++++ b/src/lightmap.cpp
+@@ -311,6 +311,43 @@ void map::apply_character_light( Character &p )
+ void map::build_sunlight_cache( int pzlev )
+ {
+     const int zlev_min = -OVERMAP_DEPTH;
++#if defined(EMSCRIPTEN)
++    // [CDDA-BROWSER] Sunlight is a pure function of the natural light level,
++    // the weather's sight penalty, the populated-zlevel extent, and the
++    // per-level transparency/floor/outside caches. Every turn without one
++    // of those changing rebuilds ~21 z-levels of 132x132 quadrants for
++    // nothing (measured 4.5% of the movement window). Latch on those
++    // inputs: the generation counter increments in the cache dirty setters
++    // (map.cpp) and on world load, and the map identity is part of the key
++    // because temporary maps share this code during worldgen. Identical
++    // inputs produce identical output, so skipping is unobservable.
++    struct sunlight_latch_key {
++        const void *map_id;
++        int natural0;
++        int naturalz;
++        int maxpop;
++        float sight;
++        uint32_t gen;
++        bool operator==( const sunlight_latch_key &o ) const {
++            return map_id == o.map_id && natural0 == o.natural0 &&
++                   naturalz == o.naturalz && maxpop == o.maxpop &&
++                   sight == o.sight && gen == o.gen;
++        }
++    };
++    const sunlight_latch_key now_key{
++        this,
++        g->natural_light_level( 0 ),
++        g->natural_light_level( pzlev ),
++        calc_max_populated_zlev(),
++        get_weather().weather_id->sight_penalty,
++        sunlight_inputs_generation
++    };
++    static sunlight_latch_key last_key{};
++    static bool last_key_valid = false;
++    if( last_key_valid && now_key == last_key ) {
++        return;
++    }
++#endif
+     // Start at the topmost populated zlevel to avoid unnecessary raycasting
+     // Plus one zlevel to prevent clipping inside structures
+     const int zlev_max = clamp( calc_max_populated_zlev() + 1, std::min( pzlev + 1, OVERMAP_HEIGHT ),
+@@ -442,6 +479,10 @@ void map::build_sunlight_cache( int pzlev )
+             }
+         }
+     }
++#if defined(EMSCRIPTEN)
++    last_key = now_key;
++    last_key_valid = true;
++#endif
+ }
+ 
+ void map::generate_lightmap( const int zlev )
+diff --git a/src/map.cpp b/src/map.cpp
+index 48a73da..415e70a 100644
+--- a/src/map.cpp
++++ b/src/map.cpp
+@@ -307,6 +307,9 @@ static submap null_submap;
+ void map::set_transparency_cache_dirty( const int zlev )
+ {
+     if( inbounds_z( zlev ) ) {
++#if defined(EMSCRIPTEN)
++        ++sunlight_inputs_generation;
++#endif
+         get_cache( zlev ).transparency_cache_dirty.set();
+     }
+ }
+@@ -315,6 +318,9 @@ void map::set_transparency_cache_dirty( const tripoint_bub_ms &p, bool field )
+ {
+     if( inbounds( p ) ) {
+         const tripoint_bub_sm smp = coords::project_to<coords::sm>( p );
++#if defined(EMSCRIPTEN)
++        ++sunlight_inputs_generation;
++#endif
+         get_cache( smp.z() ).transparency_cache_dirty.set( smp.x() * MAPSIZE + smp.y() );
+         if( !field ) {
+             get_creature_tracker().invalidate_reachability_cache();
+@@ -347,6 +353,9 @@ void map::set_seen_cache_dirty( const int zlevel )
+ void map::set_outside_cache_dirty( const int zlev )
+ {
+     if( inbounds_z( zlev ) ) {
++#if defined(EMSCRIPTEN)
++        ++sunlight_inputs_generation;
++#endif
+         get_cache( zlev ).outside_cache_dirty = true;
+     }
+ }
+@@ -354,6 +363,9 @@ void map::set_outside_cache_dirty( const int zlev )
+ void map::set_floor_cache_dirty( const int zlev )
+ {
+     if( inbounds_z( zlev ) ) {
++#if defined(EMSCRIPTEN)
++        ++sunlight_inputs_generation;
++#endif
+         get_cache( zlev ).floor_cache_dirty = true;
+     }
+ }
+@@ -8119,6 +8131,11 @@ void map::save()
+ void map::load( const tripoint_abs_sm &w, const bool update_vehicle,
+                 const bool pump_events )
+ {
++#if defined(EMSCRIPTEN)
++    // [CDDA-BROWSER] New submaps invalidate the sunlight latch even when the
++    // generation counter did not move (fresh caches, fresh world).
++    ++sunlight_inputs_generation;
++#endif
+     map &main_map = get_map();
+     // It used to be unsafe to load a map that overlaps with the primary map;
+     // Show an info line in tests to help track new errors
+diff --git a/src/map.h b/src/map.h
+index e2dd276..643ec3f 100644
+--- a/src/map.h
++++ b/src/map.h
+@@ -95,6 +95,16 @@ struct wrapped_vehicle {
+ using VehicleList = std::vector<wrapped_vehicle>;
+ class map;
+ 
++#if defined(EMSCRIPTEN)
++// [CDDA-BROWSER] Sunlight-input generation counter: incremented by the
++// transparency/floor/outside dirty setters in map.cpp (and on world load).
++// build_sunlight_cache latches on it together with the natural light level
++// and the weather sight penalty, so identical rebuilds are skipped.
++// Over-counting is safe (forces a rebuild); under-counting never happens
++// because every mutation path goes through those setters.
++inline uint32_t sunlight_inputs_generation = 0;
++#endif
++
+ enum class ter_furn_flag : int;
+ struct pathfinding_cache;
+ struct pathfinding_settings;
