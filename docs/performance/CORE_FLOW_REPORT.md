@@ -998,6 +998,37 @@ needs a format-level change (incremental last_touched semantics or
 per-submap dirty hashing with correct actualize semantics) - gameplay
 risk documented in `STRUCTURAL_PLAN.md` Track A.
 
+### Change #9 - input-burst defer (kept; long tasks -34% unthrottled)
+
+Ninth iteration (`cf6ba5b`, CI build 48881361147), aimed at the user's
+"still feels laggy when mashing movement keys" and their measured
+complaint that a save landing mid-movement makes it worse. While
+`cata_web::input_backlog_pending()`, the per-turn visibility pass and
+the lightmap rebuild are superseded by the next queued turn before the
+player can act on them; both are deferred (bounded to 5 consecutive
+deferrals, dirty flags left set) and rebuilt on the first idle call.
+EMSCRIPTEN-only; native `#else` byte-identical.
+
+Same-session A/B, unthrottled profiled move (identical protocol):
+
+| metric | change #6 | change #9 |
+|---|---|---|
+| long tasks | 104 / 16.8 s | **69 / 11.7 s (-34%)** |
+| movement window elapsed | 2602 ms | **2364 ms (-9%)** |
+| turnDelta | 21 | 21 |
+
+4x-throttled A/B (single runs; this condition's spread is known to be
+large): long tasks 222 -> 183, total 85.8 -> 70.9 s, max block
+6487 -> 5066 ms, but wall elapsed 3511 -> 4488 ms. Mixed within the
+known throttled variance; the max-block reduction is the metric the
+held-key complaint is about. **Kept** on the consistent unthrottled
+direction plus the mechanism (deferred pure-function work); the
+throttled wall figure is recorded honestly as not improved.
+
+The remaining 5 s-class block under throttle is the quicksave
+serialization itself (F5 after keyup) - the next Track A target
+(A2 frame-budget chunking).
+
 ### The 5-input-burst lag (user signal), measured mechanism
 
 With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays
