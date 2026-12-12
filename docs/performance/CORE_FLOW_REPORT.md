@@ -51,10 +51,11 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Eleven iterations
-  total: 6 kept, 5 reverted, every verdict sample-backed (#11 per-row
-  chunking reverted: the per-row yield budget checks cost more than they
-  saved).
+  audit: 102/138 files rewritten; no measurable gain). Twelve iterations
+  total: 6 kept, 6 reverted, every verdict sample-backed (#11 per-row
+  chunking reverted: yield budget checks cost more than they saved;
+  #12 draw-defer reverted: -7-10% on aggregates but p95 +10% and a
+  frozen-canvas tradeoff).
 
 **Bottlenecks deliberately left untouched:**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
@@ -1109,6 +1110,24 @@ queue drain rate (turnDelta) unchanged - the one lever that would move
 mash latency further is the per-turn simulation cost itself
 (STRUCTURAL_PLAN.md C-track: handle_action slicing or a pipelined
 worker), plus the boot-phase worldgen blocks for first-load feel.
+
+### Change #12 - draw defer while input is queued (reverted, measured)
+
+Twelfth iteration (`3d9e53f`, CI build 48998580544): a retest of the #2
+idea under post-#9 conditions - with the caches already deferred, the
+per-queued-turn frame draw renders the pre-burst state that the next
+queued turn supersedes, so game::draw returned early while
+`input_backlog_pending()` (bounded 5).
+
+Same-session A/B, unthrottled profiled move: long tasks 69/11.7 s ->
+64/10.5 s (-7%/-10%), window elapsed 2364 -> 2182 ms (-8%) - but
+input-to-frame p95 14.3 -> 15.7 ms (+10%) and turnDelta 21 unchanged.
+The small aggregate gain does not move the queue-drain rate (the actual
+"mash feels laggy" lever), while the tradeoff is a frozen canvas during
+mashes (bounded) plus the p95 regression. **Reverted** per the
+keep-if-faster rule; the #2 null-result prior holds - the remaining
+mash-latency lever is the per-turn simulation cost itself
+(STRUCTURAL_PLAN.md C-track).
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
