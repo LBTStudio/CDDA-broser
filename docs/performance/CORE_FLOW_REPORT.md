@@ -51,11 +51,12 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Twelve iterations
-  total: 6 kept, 6 reverted, every verdict sample-backed (#11 per-row
+  audit: 102/138 files rewritten; no measurable gain). Thirteen iterations
+  total: 6 kept, 7 reverted, every verdict sample-backed (#11 per-row
   chunking reverted: yield budget checks cost more than they saved;
   #12 draw-defer reverted: -7-10% on aggregates but p95 +10% and a
-  frozen-canvas tradeoff).
+  frozen-canvas tradeoff; #13 deferral-bound 20 reverted: drain -8.5%
+  but keypress-response p95 doubled - the bound is a documented tunable).
 
 **Bottlenecks deliberately left untouched:**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
@@ -1128,6 +1129,32 @@ mashes (bounded) plus the p95 regression. **Reverted** per the
 keep-if-faster rule; the #2 null-result prior holds - the remaining
 mash-latency lever is the per-turn simulation cost itself
 (STRUCTURAL_PLAN.md C-track).
+
+### Change #13 - burst-deferral bound 5 -> 20 (reverted, measured; tunable tradeoff)
+
+Thirteenth iteration (`adc3c3f`, CI build 49001982446): the current-stack
+named movement profile showed the visibility+lightmap rebuilds still at
+~31% of the window because the deferral bound (5) lets a 20-turn queued
+burst trigger 4 superseded rebuilds; raising the bound to 20 (constant
+only) gives one rebuild per burst.
+
+Same-session A/B, unthrottled profiled move:
+
+| metric | #9 (bound 5) | #13 (bound 20) |
+|---|---|---|
+| drain elapsed | 2364 ms | **2163 ms (-8.5%)** |
+| long tasks | 69 / 11.7 s | 69 / **10.3 s** (total -12%) |
+| max long task | ~929 ms | **684 ms** |
+| input-to-frame p95 | **14.3 ms** | **29.35 ms (+105%)** |
+| turnDelta | 21 | 21 |
+
+The drain speeds up as designed, but the keypress-to-visible-response
+p95 doubles: with one rebuild per burst, the rebuild (visibility +
+lightmap + seen, ~44 ms unthrottled) lands inside a single drawn frame
+when the backlog briefly empties. The direct felt metric for "mashing
+feels laggy" is the p95, so **reverted** per the keep-if-faster rule.
+The bound is a measured, documented tunable: 5 = p95 14.3 ms / drain
+2364 ms; 20 = p95 29.4 ms / drain 2163 ms - pick per priority.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
