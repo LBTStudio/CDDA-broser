@@ -27,7 +27,7 @@ throttled; drain elapsed and long tasks are the keyed metrics).
 
 --- 
 diff --git a/src/lightmap.cpp b/src/lightmap.cpp
-index e048477..c5bda0b 100644
+index e048477..69aed94 100644
 --- a/src/lightmap.cpp
 +++ b/src/lightmap.cpp
 @@ -311,6 +311,43 @@ void map::apply_character_light( Character &p )
@@ -46,8 +46,8 @@ index e048477..c5bda0b 100644
 +    // inputs produce identical output, so skipping is unobservable.
 +    struct sunlight_latch_key {
 +        const void *map_id;
-+        int natural0;
-+        int naturalz;
++        float natural0;
++        float naturalz;
 +        int maxpop;
 +        float sight;
 +        uint32_t gen;
