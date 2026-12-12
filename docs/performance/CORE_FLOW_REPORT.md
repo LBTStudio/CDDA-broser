@@ -61,10 +61,13 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
 2. Worldgen 12-18 s renderer CPU (diffuse; two patches kept earlier).
 3. The 5-input burst latency = queued-turn simulation cost itself
    (~5 x per-turn block); slicing \handle_action\ is an untested idea.
-4. The save stall (~0.4-1.0 s serialize + 463 ms sync): #10 chunked it
-   into slices, but a 3.7 s-class block remains under 4x throttling
-   (attribution pending on the name-section build); incremental saves
-   need format-level work (gameplay-risky, see STRUCTURAL_PLAN.md A1/A2).
+4. The save stall: #10 chunked the serialization into slices; the
+   mash+save window now has no block above ~1.1 s (largest-task
+   attribution: the 2.6-4 s blocks are boot/worldgen phase, not mash).
+   The remaining mash-latency lever is the per-turn simulation cost
+   itself (turnDelta unchanged) - handle_action slicing or a pipelined
+   worker (STRUCTURAL_PLAN.md C-track); worldgen blocks affect
+   first-load feel, not the mash flow.
 5. JSPI/Asyncify capability split (browsers without
    \WebAssembly.promising\ keep the ~2x CPU profile).
 6. Monster-AI \lood_fill_zone\ 4.0% of the movement window.
@@ -1085,6 +1088,27 @@ throttled save run ([64098] 222 ms, [50563] 168 ms, [31262] 122 ms in
 the longest run) are the serializer core, and the block is not a single
 overmap layer - the next probe needs the long-task timestamps aligned
 with the save-phase marks.
+
+### Follow-up attribution: the multi-second blocks are boot-phase, not mash-phase
+
+The harness now persists the largest long tasks with timestamps
+(`runtime.largestTasks`, top 10). In the 4x-throttled profiled save
+window on the deployed-equivalent bundle (change-#10 stack), the largest
+blocks - 4018 / 2959 / 2634 / 2594 / 2072 ms - all fall in the
+boot/worldgen/setup phase (t = 8-86 s), and **none of the top-10
+overlaps the mash+save window** (t = 102-111.9 s). The mash window's
+input-to-frame p95 stayed 12-15 ms and its largest block is below the
+10th-largest task overall (< 1.1 s).
+
+This resolves the "remaining 3.7 s block" question: it was a
+boot/worldgen artifact (the known 12-18 s worldgen CPU phase throttled
+4x), not part of the mash flow. The mash-relevant picture after the kept
+stack: input-to-frame p95 -78% (57.7 -> 12.4 ms throttled), long tasks
+during the mash+save window -34%, save window max block < 1.1 s, and the
+queue drain rate (turnDelta) unchanged - the one lever that would move
+mash latency further is the per-turn simulation cost itself
+(STRUCTURAL_PLAN.md C-track: handle_action slicing or a pipelined
+worker), plus the boot-phase worldgen blocks for first-load feel.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
