@@ -177,6 +177,24 @@ new_header = (source / "src/map.h").read_text(encoding="utf-8")
 old_decl = "std::vector<zone_data *> get_vehicle_zones( int zlev );"
 new_decl = "std::vector<zone_data *> get_vehicle_zones( int zlev, bool refresh_cache = true );"
 assert old_decl in old_header and new_decl in new_header
+# sunlight-latch (change #14) adds an EMSCRIPTEN-only generation counter at
+# namespace scope in map.h; it is separately recorded in
+# docs/architecture/SHELL... PATCH_OWNERSHIP.md and consumed by
+# build_sunlight_cache. Normalize it away before the byte comparison.
+sunlight_gate = """#if defined(EMSCRIPTEN)
+// [CDDA-BROWSER] Sunlight-input generation counter: incremented by the
+// transparency/floor/outside dirty setters in map.cpp (and on world load).
+// build_sunlight_cache latches on it together with the natural light level
+// and the weather sight penalty, so identical rebuilds are skipped.
+// Over-counting is safe (forces a rebuild); under-counting never happens
+// because every mutation path goes through those setters.
+inline uint32_t sunlight_inputs_generation = 0;
+#endif
+
+"""
+assert sunlight_gate in new_header, (
+    "sunlight-latch generation counter missing or unexpectedly edited")
+new_header = new_header.replace(sunlight_gate, "", 1)
 assert new_header.replace(new_decl, old_decl, 1) == old_header, (
     "map.h changed beyond the vehicle-zone refresh parameter")
 
