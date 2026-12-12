@@ -63,6 +63,7 @@ autosave-input-defer
 lightmap-input-latch
 clairvoyance-field-gate
 input-burst-defer
+save-chunk
 "
 
 for name in $PATCHES; do

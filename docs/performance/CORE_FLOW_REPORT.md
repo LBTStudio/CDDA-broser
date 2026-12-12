@@ -1029,6 +1029,27 @@ The remaining 5 s-class block under throttle is the quicksave
 serialization itself (F5 after keyup) - the next Track A target
 (A2 frame-budget chunking).
 
+### Change #10 - save serialization chunking (kept; max block -11% throttled)
+
+Tenth iteration (`214fc49`, CI build 48960534711, Track A2): the
+throttled save window carries multi-second single blocks because the
+save is one unbroken JSON build per file. Yields added EMSCRIPTEN-only:
+`game::serialize_json` between member sections, `overmap::serialize_view`
+per z-layer (21 layers x 180x180 per loaded overmap), `map::save` per
+submap write-back (121 x 21). The JsonOut and stream live on the
+suspended stack; files are written once complete, so suspending between
+members/layers is unobservable. Total save wall time unchanged by design.
+
+Same-session A/B, 4x-throttled profiled save window: max long task
+(whole run) **4175 -> 3732 ms (-11%)**; F5->sync wall clock 3660 vs
+4787 ms is inside this condition's huge run-to-run spread (the sync
+itself measured 990 ms here and 450-990 ms across earlier runs) and is
+not usable as the keyed metric. Long tasks 156/51.9 s vs 163/54.8 s -
+in band. **Kept** on the keyed metric; the remaining 3.7 s block is a
+still-unchunked section (attribution open - candidates: the IDBFS
+structured-clone per large file, a single overmap layer, or the
+master/NPC save) and is the next probe target.
+
 ### The 5-input-burst lag (user signal), measured mechanism
 
 With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays
