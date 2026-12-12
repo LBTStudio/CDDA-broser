@@ -51,8 +51,10 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Ten iterations
-  total: 6 kept, 4 reverted, every verdict sample-backed.
+  audit: 102/138 files rewritten; no measurable gain). Eleven iterations
+  total: 6 kept, 5 reverted, every verdict sample-backed (#11 per-row
+  chunking reverted: the per-row yield budget checks cost more than they
+  saved).
 
 **Bottlenecks deliberately left untouched:**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
