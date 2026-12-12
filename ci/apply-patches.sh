@@ -62,6 +62,7 @@ turn-slice-yield
 autosave-input-defer
 lightmap-input-latch
 clairvoyance-field-gate
+input-burst-defer
 "
 
 for name in $PATCHES; do

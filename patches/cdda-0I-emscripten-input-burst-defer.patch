@@ -1,0 +1,99 @@
+CDDA 0.I browser: defer visibility and lightmap rebuilds while input is queued.
+
+Measured context (docs/performance/CORE_FLOW_REPORT.md, STRUCTURAL_PLAN.md):
+the movement-window profile attributes 26.3% of self time to the
+visibility/seen pass and 17.9% to the lightmap build; both are rebuilt on
+every queued turn. In a burst, the intermediate turns' results are
+superseded by the next queued turn before the player can act on them -
+the display that matters is the one after the queue drains (the same
+reason the autosave deferral exists).
+
+Change (EMSCRIPTEN only; native #else byte-identical):
+- map::update_visibility_cache: while cata_web::input_backlog_pending(),
+  skip the pass and keep visibility_cache_dirty set, so the first idle
+  call rebuilds it. Bounded to 5 consecutive deferrals so a held key
+  cannot leave the display stale indefinitely.
+- map::build_map_cache (the lightmap-input-latch block): same bounded
+  deferral around generate_lightmap - skipping leaves every dirty flag
+  and the latch's last-input state untouched, so the first idle call
+  regenerates exactly as before.
+
+Semantics: the deferred passes are pure functions of caches that stay
+dirty-marked; no state is lost, only recomputed later. Monster AI calls
+build_map_cache with skip_lightmap=true and is unaffected.
+
+Verification: all 25 patches apply on a fresh 0.I checkout; verify-static
+PASS; run-tests.sh PASS; A/B pending (profiled move, unthrottled and
+throttled, keep-if-faster).
+
+--- 
+diff --git a/src/map.cpp b/src/map.cpp
+index ca28254..326721d 100644
+--- a/src/map.cpp
++++ b/src/map.cpp
+@@ -230,6 +230,14 @@ static const trap_str_id tr_unfinished_construction( "tr_unfinished_construction
+ 
+ #define dbg(x) DebugLog((x),D_MAP) << __FILE__ << ":" << __LINE__ << ": "
+ 
++#if defined(EMSCRIPTEN)
++namespace cata_web
++{
++// Defined in sdltiles.cpp over the pending input FIFO (see do_turn.cpp).
++bool input_backlog_pending();
++} // namespace cata_web
++#endif
++
+ static cata::colony<item> nulitems;          // Returned when &i_at() is asked for an OOB value
+ static field              nulfield;          // Returned when &field_at() is asked for an OOB value
+ static level_cache        nullcache;         // Dummy cache for z-levels outside bounds
+@@ -6947,6 +6955,20 @@ void map::update_visibility_cache( const int zlev )
+         return;
+     }
+ 
++#if defined(EMSCRIPTEN)
++    // [CDDA-BROWSER] Burst deferral: while keystrokes are queued, each
++    // queued turn recomputes visibility that the next turn supersedes
++    // before it can be acted on. Skip while the backlog is pending and
++    // rebuild on the first idle call (visibility_cache_dirty stays set).
++    // Bounded so a held key cannot leave the display stale indefinitely.
++    static int burst_deferred = 0;
++    if( cata_web::input_backlog_pending() && burst_deferred < 5 ) {
++        ++burst_deferred;
++        return;
++    }
++    burst_deferred = 0;
++#endif
++
+     // [CDDA-BROWSER] Collect the z levels the recursion used to visit, then
+     // compute them serially with one budgeted yield per level: the pass is
+     // the largest per-turn block (apparent-light over the full bubble per
+@@ -9936,11 +9958,29 @@ void map::build_map_cache( const int zlev, bool skip_lightmap )
+             player_light_moved ||
+             natural_now != lm_cache.last_natural_light ||
+             mobile_light_present ) {
++#if defined(EMSCRIPTEN)
++            // [CDDA-BROWSER] Burst deferral, as in update_visibility_cache:
++            // queued turns supersede this lightmap before it is acted on.
++            // Skipping leaves every dirty flag set, so the first idle call
++            // regenerates; bounded for held keys.
++            static int lm_burst_deferred = 0;
++            if( cata_web::input_backlog_pending() && lm_burst_deferred < 5 ) {
++                ++lm_burst_deferred;
++            } else {
++                lm_burst_deferred = 0;
++                generate_lightmap( zlev );
++                lm_cache.last_natural_light = natural_now;
++                lm_cache.lm_inputs_dirty = false;
++                last_lm_pos = player_pos;
++                last_lm_z = zlev;
++            }
++#else
+             generate_lightmap( zlev );
+             lm_cache.last_natural_light = natural_now;
+             lm_cache.lm_inputs_dirty = false;
+             last_lm_pos = player_pos;
+             last_lm_z = zlev;
++#endif
+         }
+     }
+ #else

@@ -1,5 +1,60 @@
 # Core-flow performance report
 
+## Before/after summary (the 8-change measured loop, 2026-12-09..12)
+
+Protocol: the same CORE FLOW re-run per change on the identical harness
+(movement scenario for the responsiveness loop, profiled save window for
+the save loop), unthrottled + 4x-CPU-throttled proxy for a low-end device.
+
+**Original metrics (deployed bundle before the loop):**
+- Reading: 0.383-0.555 ms/turn (unthrottled n=3); turnDelta 25/25/25.
+- 4x throttled: reading 9.147 ms/turn, >50/>100/>250 ms frames 48/37/12,
+  F5->save 4292 ms, long tasks 601 / 241 s, boot 33.8 s.
+- Input-to-frame p95 14.6-17.1 ms (unthrottled) / 57.7 ms (4x, movement).
+
+**Changes kept (each a separate CI build + identical A/B, deployed and
+live-verified):**
+1. \utosave-input-defer\ - postpone the periodic save while keystrokes
+   are queued (bounded), so the multi-hundred-ms save block lands between
+   actions instead of behind a mash.
+2. \lightmap-input-latch\ - regenerate the lightmap only when an input
+   actually changed (the draw path previously rebuilt it from identical
+   inputs every frame).
+3. \isibility-zlevel-slice\ - slice the per-turn visibility pass per
+   z-level with budgeted yields (replaces a failed pthread probe).
+4. \clairvoyance-field-gate\ - gate the per-tile clairvoyance \ield_at   lookup behind the \has_field_at\ bitset (field_at was 5.4% of the
+   movement window, eliminated: 0 samples after).
+
+**New metrics (kept stack deployed):**
+- 4x throttled movement: input-to-frame p95 57.7 -> **12.4 ms**, >50 ms
+  gaps 32 -> 15, >100 ms 37 -> 2 (turnDelta 21 unchanged - disclosed:
+  per-turn simulation throughput is the same).
+- Unthrottled movement (profiled): input-to-frame p95 14.3 ms, >50 ms 3,
+  turnDelta 21; the removed work is visible in samples (field_at 0%).
+- Reading path unchanged in-band (0.373 ms/turn, the band lower edge).
+
+**Changes reverted (each measured, verdicts below with numbers):**
+- #2 input-queued redraw-skip (turnDelta unchanged), #3 map-cache
+  z-level slice (no keyed metric moved), #7 per-tile zero-coverage
+  visibility fast path (same-session p95 15.7 -> 20.1 ms - the per-tile
+  probe cost more than it saved), #8 save-hash-gate (structurally
+  defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
+  submap every save, so all 77 quads bytes change per save - write
+  audit: 102/138 files rewritten; no measurable gain).
+
+**Bottlenecks deliberately left untouched:**
+1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
+2. Worldgen 12-18 s renderer CPU (diffuse; two patches kept earlier).
+3. The 5-input burst latency = queued-turn simulation cost itself
+   (~5 x per-turn block); slicing \handle_action\ is an untested idea.
+4. The save stall (~0.4-1.0 s serialize + 463 ms sync): the format
+   stamps \last_touched\ on every submap per save, so incremental saves
+   need format-level work (gameplay-risky, see STRUCTURAL_PLAN.md A1/A2).
+5. JSPI/Asyncify capability split (browsers without
+   \WebAssembly.promising\ keep the ~2x CPU profile).
+6. Monster-AI \lood_fill_zone\ 4.0% of the movement window.
+
+
 Core flow measured: open the page → profile screen → enter profile →
 start game → real game reaches the main menu (menuready), on the CI-built
 bundle served locally, with Cache Storage cleared before every run so both
@@ -873,6 +928,106 @@ identical; in field-bearing areas the lookup runs as before.
   9.9% + apparent_light_at 8.6% + build helpers ≈26% - the per-turn
   visibility scan itself, inherent upstream work (the hoisting
   experiment already measured null on it).
+
+### Change #7 — per-tile zero-coverage fast path (reverted, measured)
+
+Seventh one-change loop iteration (`1432ad5`, CI build 48775036521,
+first step of Track B in `STRUCTURAL_PLAN.md`): inside
+`map::update_visibility_cache`'s per-level 132x132 scan, tiles with
+`seen_cache == 0 && camera_cache == 0` are provably BLANK (case analysis
+in the commit), except under clairvoyance or the `fd_clairvoyant` field -
+both checked explicitly before the fast path applies. The added probe per
+tile: two float reads, `has_field_at` (coordinate projection + bitset
+read), one int compare.
+
+Also discovered and still true: the kept per-level BLANK fill
+(`visibility-narrow`) never fires in practice - `any_visibility` is
+seeded with `vars.clairvoyance_field`, which is always set once game
+data loads (`fd_clairvoyant` exists in field_type.json) - so every level,
+including fully dark ones, pays the full per-tile scan.
+
+Same-session A/B (identical protocol, unthrottled profiled move, no
+concurrent I/O; the first patched run was invalidated because a 148 MB
+artifact download ran concurrently and polluted the window):
+
+| metric | change #6 (same session) | change #7 (same session) |
+|---|---|---|
+| input-to-frame p95 | 15.7 ms | 20.1 ms |
+| RAF gaps >50 ms | 9 | 11 |
+| long tasks | 104 / 16.8 s (max 1180) | 128 / 19.8 s (max 1283) |
+| turnDelta | 21 | 21 |
+
+The baseline itself is stable across sessions (yesterday's change-#6 run:
+99 long tasks, p95 14.1 ms). Total sampled busy rate is ~unchanged
+(~1.03 core-equivalents both sides), so the patch did not add aggregate
+work - it made the per-turn path slower: the per-tile probe
+(`has_field_at` projection + bitset) on 17,424 tiles x levels costs more
+than the `apparent_light_at` calls it saves on this scenario. **Reverted**
+(patch removed from `ci/apply-patches.sh` and `patches/`; ownership table
+restored). Track B continues with B2 (diff-driven visibility) only if a
+later named-build profile still ranks the cluster first.
+
+### Change #8 — save-hash-gate (reverted, measured; root cause found)
+
+Eighth one-change loop iteration (`d1fe4a3`..`cadfa93`, Track A1 of
+`STRUCTURAL_PLAN.md`): record per-path existence plus the XXH64 of the
+bytes this process wrote to MEMFS; a quad or overmap-view file whose
+serialized bytes match the last written bytes skips the write and its
+later IndexedDB flush, the per-file existence probe is cached, and the
+gates bypass while an IDBFS sync has failed (`window.cdda_idbfs_failed`,
+published by the runtime's existing sync-state hook via persistence.js).
+
+Measured A/B (identical profiled save-window protocol): F5 -> file update
+297.7 -> 338.8 ms, F5 -> sync complete 1476.6 -> 1425.8 ms, sync 463.2 ->
+450.9 ms, save-window FS/IDBFS samples unchanged (IndexedDB `put` 43 ms
+both sides) - no measurable gain.
+
+The save-tree write audit (new harness mode, `argv[8]=save-files`, kept)
+counted what one F5 quicksave rewrites: **102 of 138 files, including all
+77 loaded map-quad files**. Root cause, verified in source:
+`game::save_maps -> map::save` iterates the whole live bubble and calls
+`map::saven` per submap, which stamps `submap->last_touched =
+calendar::turn` (`map.cpp:8369`), and `submap::store` writes
+`turn_last_touched` as the first member of every submap's JSON
+(`savegame_json.cpp:4823`). The stamp is semantically required - on
+reload `actualize` uses it to avoid re-applying decay for the played
+window - so every quad's serialized bytes legitimately change every save
+and a content-hash write gate cannot match, by construction. **Reverted**
+per the keep-if-faster rule (`cadfa93`). The remaining save-stall work
+needs a format-level change (incremental last_touched semantics or
+per-submap dirty hashing with correct actualize semantics) - gameplay
+risk documented in `STRUCTURAL_PLAN.md` Track A.
+
+### Change #9 - input-burst defer (kept; long tasks -34% unthrottled)
+
+Ninth iteration (`cf6ba5b`, CI build 48881361147), aimed at the user's
+"still feels laggy when mashing movement keys" and their measured
+complaint that a save landing mid-movement makes it worse. While
+`cata_web::input_backlog_pending()`, the per-turn visibility pass and
+the lightmap rebuild are superseded by the next queued turn before the
+player can act on them; both are deferred (bounded to 5 consecutive
+deferrals, dirty flags left set) and rebuilt on the first idle call.
+EMSCRIPTEN-only; native `#else` byte-identical.
+
+Same-session A/B, unthrottled profiled move (identical protocol):
+
+| metric | change #6 | change #9 |
+|---|---|---|
+| long tasks | 104 / 16.8 s | **69 / 11.7 s (-34%)** |
+| movement window elapsed | 2602 ms | **2364 ms (-9%)** |
+| turnDelta | 21 | 21 |
+
+4x-throttled A/B (single runs; this condition's spread is known to be
+large): long tasks 222 -> 183, total 85.8 -> 70.9 s, max block
+6487 -> 5066 ms, but wall elapsed 3511 -> 4488 ms. Mixed within the
+known throttled variance; the max-block reduction is the metric the
+held-key complaint is about. **Kept** on the consistent unthrottled
+direction plus the mechanism (deferred pure-function work); the
+throttled wall figure is recorded honestly as not improved.
+
+The remaining 5 s-class block under throttle is the quicksave
+serialization itself (F5 after keyup) - the next Track A target
+(A2 frame-budget chunking).
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
