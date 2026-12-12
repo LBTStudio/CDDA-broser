@@ -24,10 +24,10 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
    z-level with budgeted yields (replaces a failed pthread probe).
 4. \clairvoyance-field-gate\ - gate the per-tile clairvoyance \ield_at   lookup behind the \has_field_at\ bitset (field_at was 5.4% of the
    movement window, eliminated: 0 samples after).
-5. \input-burst-defer\ - while keystrokes are queued (bounded 5), defer
+5. `input-burst-defer` - while keystrokes are queued (bounded 5), defer
    the per-turn visibility pass and lightmap rebuild; rebuilt on the
    first idle call.
-6. \save-chunk\ - yield inside the save serialization (player save
+6. `save-chunk` - yield inside the save serialization (player save
    between sections, overmap view per z-layer, map write-back per
    submap); total save time unchanged, the block becomes slices.
 
