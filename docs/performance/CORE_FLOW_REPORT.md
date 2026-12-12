@@ -12,8 +12,8 @@ the save loop), unthrottled + 4x-CPU-throttled proxy for a low-end device.
   F5->save 4292 ms, long tasks 601 / 241 s, boot 33.8 s.
 - Input-to-frame p95 14.6-17.1 ms (unthrottled) / 57.7 ms (4x, movement).
 
-**Changes kept (each a separate CI build + identical A/B, deployed and
-live-verified):**
+**Changes kept (each a separate CI build + identical A/B; #1/#4/#5/#6
+deployed and live-verified, #9/#10 merged to main and live-verified):**
 1. \utosave-input-defer\ - postpone the periodic save while keystrokes
    are queued (bounded), so the multi-hundred-ms save block lands between
    actions instead of behind a mash.
@@ -24,6 +24,12 @@ live-verified):**
    z-level with budgeted yields (replaces a failed pthread probe).
 4. \clairvoyance-field-gate\ - gate the per-tile clairvoyance \ield_at   lookup behind the \has_field_at\ bitset (field_at was 5.4% of the
    movement window, eliminated: 0 samples after).
+5. \input-burst-defer\ - while keystrokes are queued (bounded 5), defer
+   the per-turn visibility pass and lightmap rebuild; rebuilt on the
+   first idle call.
+6. \save-chunk\ - yield inside the save serialization (player save
+   between sections, overmap view per z-layer, map write-back per
+   submap); total save time unchanged, the block becomes slices.
 
 **New metrics (kept stack deployed):**
 - 4x throttled movement: input-to-frame p95 57.7 -> **12.4 ms**, >50 ms
@@ -31,6 +37,11 @@ live-verified):**
   per-turn simulation throughput is the same).
 - Unthrottled movement (profiled): input-to-frame p95 14.3 ms, >50 ms 3,
   turnDelta 21; the removed work is visible in samples (field_at 0%).
+- After #9 (same-session A/B): long tasks 104/16.8 s -> **69/11.7 s
+  (-34%)**, window elapsed -9%, turnDelta 21 unchanged.
+- After #10 (same-session throttled save window): max long task
+  4175 -> 3732 ms (-11%); cumulative worst-case block across the loop
+  6487 -> 3732 ms (**-42%**).
 - Reading path unchanged in-band (0.373 ms/turn, the band lower edge).
 
 **Changes reverted (each measured, verdicts below with numbers):**
@@ -40,15 +51,17 @@ live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain).
+  audit: 102/138 files rewritten; no measurable gain). Ten iterations
+  total: 6 kept, 4 reverted, every verdict sample-backed.
 
 **Bottlenecks deliberately left untouched:**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; two patches kept earlier).
 3. The 5-input burst latency = queued-turn simulation cost itself
    (~5 x per-turn block); slicing \handle_action\ is an untested idea.
-4. The save stall (~0.4-1.0 s serialize + 463 ms sync): the format
-   stamps \last_touched\ on every submap per save, so incremental saves
+4. The save stall (~0.4-1.0 s serialize + 463 ms sync): #10 chunked it
+   into slices, but a 3.7 s-class block remains under 4x throttling
+   (attribution pending on the name-section build); incremental saves
    need format-level work (gameplay-risky, see STRUCTURAL_PLAN.md A1/A2).
 5. JSPI/Asyncify capability split (browsers without
    \WebAssembly.promising\ keep the ~2x CPU profile).
