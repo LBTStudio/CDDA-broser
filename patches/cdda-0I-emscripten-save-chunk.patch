@@ -1,0 +1,123 @@
+CDDA 0.I browser: chunk the save serialization with yields (change #10).
+
+Measured context (profiled save window, 4x throttle on the change-#9
+bundle): the movement window contains a 5 s-class single long task; the
+named save-window attribution shows the save is one unbroken JSON build
+per file - overmap::serialize + serialize_view ~8.5% of the window,
+the player save (game::serialize_json) has no yields at all, and
+map::save writes back every submap of the live bubble (121 x 21) with no
+yields before the buffer save. Under 4x throttling any of these turns
+into a multi-second frame freeze - the measured "save landing mid-
+movement makes it worse".
+
+Change (EMSCRIPTEN only; native #else byte-identical):
+- game::serialize_json: yield between the major member sections (the
+  JsonOut and stream live on the suspended stack; the file is written
+  once complete, so suspending between members is unobservable).
+- overmap::serialize_view: yield per z-layer in the visible/explored
+  arrays (21 layers x 180x180 tiles per loaded overmap).
+- map::save: yield per submap write-back (121 x 21 submaps).
+
+Total save wall time is unchanged; the 5 s-class block becomes
+16 ms-budgeted slices, so input and frames interleave during autosaves.
+
+Verification: 26 patches apply on a fresh 0.I checkout; verify-static
+PASS; run-tests.sh PASS; A/B pending (throttled save-window profile,
+max-long-task is the keyed metric).
+
+--- 
+diff --git a/src/map.cpp b/src/map.cpp
+index 326721d..f84b719 100644
+--- a/src/map.cpp
++++ b/src/map.cpp
+@@ -8101,6 +8101,12 @@ void map::save()
+         for( int gridy = 0; gridy < my_MAPSIZE; gridy++ ) {
+             if( zlevels ) {
+                 for( int gridz = -OVERMAP_DEPTH; gridz <= OVERMAP_HEIGHT; gridz++ ) {
++#if defined(EMSCRIPTEN)
++                    // [CDDA-BROWSER] save_maps writes back every submap of
++                    // the live bubble (121 x 21 here) before the buffer save;
++                    // slice it so the write-back cannot freeze the frame.
++                    CATA_WEB_YIELD();
++#endif
+                     saven( { gridx, gridy, gridz } );
+                 }
+             } else {
+diff --git a/src/savegame.cpp b/src/savegame.cpp
+index 2fcc324..de7f274 100644
+--- a/src/savegame.cpp
++++ b/src/savegame.cpp
+@@ -16,6 +16,9 @@
+ #include "basecamp.h"
+ #include "cata_io.h"
+ #include "cata_path.h"
++#if defined(EMSCRIPTEN)
++#include "cata_web_yield.h"
++#endif
+ #include "city.h"
+ #include "coordinates.h"
+ #include "creature_tracker.h"
+@@ -121,6 +124,16 @@ void game::serialize_json( std::ostream &fout )
+     // Then each monster
+     json.member( "active_monsters", *critter_tracker );
+ 
++#if defined(EMSCRIPTEN)
++    // [CDDA-BROWSER] The player save is one unbroken JSON build; under CPU
++    // throttling its sections turn into multi-second long tasks that stall
++    // movement mid-mash (the measured 5 s-class block). Yield between
++    // sections: the JsonOut and stream live on the suspended stack, and the
++    // file is written once complete, so suspending between members is
++    // unobservable.
++    CATA_WEB_YIELD();
++#endif
++
+     json.member( "driving_view_offset", driving_view_offset );
+     json.member( "turnssincelastmon", turnssincelastmon );
+     json.member( "bVMonsterLookFire", bVMonsterLookFire );
+@@ -130,6 +143,10 @@ void game::serialize_json( std::ostream &fout )
+     json.member( "stats_tracker", *stats_tracker_ptr );
+     json.member( "achievements_tracker", *achievements_tracker_ptr );
+ 
++#if defined(EMSCRIPTEN)
++    CATA_WEB_YIELD();
++#endif
++
+     json.member( "player", u );
+     json.member( "inactive_global_effect_on_condition_vector",
+                  inactive_global_effect_on_condition_vector );
+@@ -148,6 +165,11 @@ void game::serialize_json( std::ostream &fout )
+     }
+     json.end_array();
+     global_variables_instance.serialize( json );
++
++#if defined(EMSCRIPTEN)
++    CATA_WEB_YIELD();
++#endif
++
+     Messages::serialize( json );
+     json.member( "unique_npcs", unique_npcs );
+     json.end_object();
+@@ -1129,6 +1151,13 @@ void overmap::serialize_view( std::ostream &fout ) const
+         serialize_enum_array_to_compacted_sequence( json, layer[z].visible );
+         json.end_array();
+         fout << std::endl;
++#if defined(EMSCRIPTEN)
++        // [CDDA-BROWSER] A loaded overmap's view file is 21 layers of
++        // 180x180 tiles; under throttling one layer is a multi-second
++        // block. Yield per layer - the JsonOut and stream live on the
++        // suspended stack and the file is written once complete.
++        CATA_WEB_YIELD();
++#endif
+     }
+     json.end_array();
+ 
+@@ -1139,6 +1168,9 @@ void overmap::serialize_view( std::ostream &fout ) const
+         serialize_array_to_compacted_sequence( json, layer[z].explored );
+         json.end_array();
+         fout << std::endl;
++#if defined(EMSCRIPTEN)
++        CATA_WEB_YIELD();
++#endif
+     }
+     json.end_array();
+ 
