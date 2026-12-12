@@ -36,7 +36,6 @@ missing patch, or when the documented order invariants below are violated.
 | 24 | `clairvoyance-field-gate` | 1.2 KB | 1 | no | Gate the per-tile clairvoyance `field_at` lookup behind the `has_field_at` bitset check (field_at = 5.4% of the movement window, ~17424 calls/turn, mostly on field-less tiles) |
 | 25 | `input-burst-defer` | 3.0 KB | 1 | no | While keystrokes are queued (bounded 5), skip the per-turn visibility pass and lightmap rebuild - they are superseded before the player can act on them and rebuilt on the first idle call (visibility 26.3% + lightmap 17.9% of the movement window) |
 | 26 | `save-chunk` | 2.6 KB | 2 | no | Yield inside the save serialization: game::serialize_json between member sections, overmap::serialize_view per z-layer, map::save per submap write-back - the 5 s-class throttled save block becomes 16 ms slices (named save-window attribution: overmap serialize ~8.5%, player save unbroken) |
-| 27 | `save-row-chunk` | 3.4 KB | 1 | no | Yield per row inside the overmap compacted sequences (visible/explored/terrain, 180 rows per layer) - one layer is still a 1.3 s contiguous block under 4x throttle (printf_core-dominated number formatting) |
 
 ## Order invariants (load-bearing, asserted by CI)
 

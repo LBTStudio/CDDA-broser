@@ -1063,6 +1063,27 @@ still-unchunked section (attribution open - candidates: the IDBFS
 structured-clone per large file, a single overmap layer, or the
 master/NPC save) and is the next probe target.
 
+### Change #11 - per-row chunking of the overmap sequences (reverted, measured)
+
+Eleventh iteration (`52607b4`, CI build 48992540142): the named 4x
+throttled save-window profile at the change-#10 stack attributed the
+longest contiguous busy run (1355 ms) to one overmap serialization block
+(printf_core 224 ms + overmap::serialize 155 ms + JsonOut::write 105 ms),
+so the #10 yields were refined per row (180 rows per layer) in the three
+compacted-sequence loops.
+
+Same-session A/B, 4x-throttled profiled save window: longest contiguous
+busy run 1355 -> **1642 ms** (no better), max long task 3732 -> 3789 ms
+(same), and `_emscripten_get_now` appears at 148 ms inside the longest
+run - the per-row yield budget checks themselves add measurable overhead
+at this frequency (180 rows x 21 layers x N overmaps). No gain, added
+cost. **Reverted** per the keep-if-faster rule. The remaining 3.7 s
+block's attribution stays open: the dominant unnamed functions in the
+throttled save run ([64098] 222 ms, [50563] 168 ms, [31262] 122 ms in
+the longest run) are the serializer core, and the block is not a single
+overmap layer - the next probe needs the long-task timestamps aligned
+with the save-phase marks.
+
 ### The 5-input-burst lag (user signal), measured mechanism
 
 With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays

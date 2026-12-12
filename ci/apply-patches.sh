@@ -64,7 +64,6 @@ lightmap-input-latch
 clairvoyance-field-gate
 input-burst-defer
 save-chunk
-save-row-chunk
 "
 
 for name in $PATCHES; do
