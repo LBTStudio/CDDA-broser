@@ -194,6 +194,21 @@ inline uint32_t vis_inputs_generation = 0;
 assert vis_gen_block in new_header, (
     "incremental-visibility counter missing or unexpectedly edited")
 new_header = new_header.replace(vis_gen_block, "class map;", 1)
+# incremental-visibility (change #17) also declares classify_apparent_light
+# next to apparent_light_at (the O(1) reclassification half of the split);
+# normalize that declaration away before the byte comparison too.
+classify_decl = """
+        /** Classification from precomputed components: everything in
+         * apparent_light_at except the apparent_light_helper call. Used by the
+         * incremental visibility pass to reclassify tiles whose inputs did not
+         * change from stored components (see update_visibility_cache). */
+        lit_level classify_apparent_light( const level_cache &map_cache,
+                                           const tripoint_bub_ms &p,
+                                           const map::apparent_light_info &a,
+                                           const visibility_variables &cache ) const;"""
+assert classify_decl in new_header, (
+    "incremental-visibility classify_apparent_light declaration missing or unexpectedly edited")
+new_header = new_header.replace(classify_decl, "", 1)
 assert new_header.replace(new_decl, old_decl, 1) == old_header, (
     "map.h changed beyond the vehicle-zone refresh parameter")
 
