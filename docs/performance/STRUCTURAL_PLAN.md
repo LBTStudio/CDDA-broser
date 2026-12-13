@@ -276,7 +276,12 @@ shadowcast is order-dependent per z-level), the 3D vertical propagation,
 and the seen-cache accumulation. Payoff: the rebuild drops from ~400 ms
 to ~20-40 ms - the held-key frame spikes disappear AND the rebuild
 stops dominating the drain. This is the only design that reduces the
-per-turn cost itself.
+per-turn cost itself. (Measured attempt, change #17, reverted: a per-tile
+snapshot diff of seen/camera/lm plus neighbour and range relations found
+almost nothing unchanged after a player move - the rebuilds that reach
+this code run exactly because the player moved - so the diff overhead
+remained while the saving did not. A region-based variant centred on the
+player's movement would need fresh evidence before retrying.)
 
 **Design 2 - pipelined visibility/lightmap worker (C1).** Move the
 rebuild to a dedicated worker thread with double-buffered caches: the

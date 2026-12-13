@@ -51,15 +51,19 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Sixteen iterations
-  total: 7 kept, 9 reverted, every kept change sample-backed. The
+  audit: 102/138 files rewritten; no measurable gain). Seventeen iterations
+  total: 7 kept, 10 reverted, every kept change sample-backed. The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
   map-cache slice, #7 zero-tile fast path (p95 +28%), #8 save-hash gate
   (the save format stamps every submap per save), #11 per-row chunking
   (yield overhead > savings), #13 deferral-bound 20 (drain -8.5% but p95
   x2 - documented tunable), #14 sunlight latch (the counter moves every
   turn), #16 zone-tag exchange (mixed within the single-run spread, and
-  the zone-map surgery adds container churn per swap). #15 held-repeat
+  the zone-map surgery adds container churn per swap), #17 incremental
+  visibility (the rebuilds that survive the burst deferral run exactly when
+  the player moved, so seen/camera changed wholesale and the
+  stored-component reuse rarely fired; the per-tile input diff cost more
+  than the saved helper work). #15 held-repeat
   defer kept on mechanism - the hold case cannot be driven by Playwright,
   real-device verification pending.
   chunking reverted: yield budget checks cost more than they saved;
@@ -71,8 +75,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism - the hold case cannot be
   driven by Playwright, real-device verification pending).
 
-**Bottlenecks deliberately left untouched (14 iterations: 6 kept,
-8 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (17 iterations: 7 kept,
+10 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1240,6 +1244,34 @@ spread, no consistent improvement, and the zone-map surgery adds
 container churn per swap. **Reverted** per the keep-if-faster rule; the
 flood_fill re-flood on swaps stays as upstream designed it (documented
 in STRUCTURAL_PLAN.md section 7 option E).
+
+### Change #17 - incremental visibility pass (reverted, measured)
+
+Seventeenth iteration (CI build 49162753793): split apparent_light_at into
+the expensive apparent_light_helper and an O(1) classify step, stored the
+helper components per tile in level_cache, and on each rebuild recomputed
+only the tiles whose inputs (own seen/camera/lm, the 8 neighbours'
+seen/camera, and the range-vs-distance relations; any transparency
+mutation, aiming transition, or unimpaired-range change forcing a full
+pass) differed from the previous pass's snapshots, reclassifying the rest
+from stored components.
+
+Same-protocol A/B against a same-day #15-stack recheck (move scenario,
+2 s hold phase in both; turnDelta 21 and final position identical in all
+four runs): unthrottled drain elapsed 4464 -> 4753 ms (+6%), long tasks
+96/18.6 s -> 104/17.5 s (mixed), frame p95 unchanged (33.3 ms); CPU-4x
+throttled drain elapsed 5883 -> 6080 ms (+3%), long tasks 176/62.4 s ->
+196/68.5 s, frame p95 83.3 -> 100.0 ms. The CDP-profile pair (unthrottled)
+shows no visibility-cluster saving and ~7% more busy time for the
+candidate. **Reverted** per the keep-if-faster rule: a rebuild that
+survives the burst deferral runs exactly when the player has moved, so
+seen/camera changed wholesale across the bubble and the stored-component
+reuse rarely fired - what remained was the per-tile diff overhead
+(3x3 seen/camera comparisons plus range checks) on top of mostly-full
+recomputes. The update_visibility_cache subtree share (17.9%) therefore
+stays with the deferral gates (#2/#13/#15) rather than an incremental pass;
+Design 1 in STRUCTURAL_PLAN.md would need region-based invalidation
+(player-move-centred dirty regions), not per-tile snapshot diffs.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 

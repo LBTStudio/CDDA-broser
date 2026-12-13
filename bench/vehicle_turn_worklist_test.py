@@ -177,38 +177,7 @@ new_header = (source / "src/map.h").read_text(encoding="utf-8")
 old_decl = "std::vector<zone_data *> get_vehicle_zones( int zlev );"
 new_decl = "std::vector<zone_data *> get_vehicle_zones( int zlev, bool refresh_cache = true );"
 assert old_decl in old_header and new_decl in new_header
-# held-repeat-defer (change #15) does not touch map.h. incremental-visibility
-# (change #17) adds an EMSCRIPTEN-only visibility-input generation counter at
-# namespace scope in map.h, consumed by update_visibility_cache's incremental
-# pass; normalize it away before the byte comparison.
-vis_gen_block = """class map;
-
-#if defined(EMSCRIPTEN)
-// [CDDA-BROWSER] Visibility-input generation counter (change #17):
-// incremented by the transparency dirty setters in map.cpp. The incremental
-// visibility pass (update_visibility_cache) rebuilds only the tiles whose
-// inputs changed since the counter's last value; any transparency mutation
-// forces a full pass. Over-counting is safe (forces a full pass).
-inline uint32_t vis_inputs_generation = 0;
-#endif"""
-assert vis_gen_block in new_header, (
-    "incremental-visibility counter missing or unexpectedly edited")
-new_header = new_header.replace(vis_gen_block, "class map;", 1)
-# incremental-visibility (change #17) also declares classify_apparent_light
-# next to apparent_light_at (the O(1) reclassification half of the split);
-# normalize that declaration away before the byte comparison too.
-classify_decl = """
-        /** Classification from precomputed components: everything in
-         * apparent_light_at except the apparent_light_helper call. Used by the
-         * incremental visibility pass to reclassify tiles whose inputs did not
-         * change from stored components (see update_visibility_cache). */
-        lit_level classify_apparent_light( const level_cache &map_cache,
-                                           const tripoint_bub_ms &p,
-                                           const map::apparent_light_info &a,
-                                           const visibility_variables &cache ) const;"""
-assert classify_decl in new_header, (
-    "incremental-visibility classify_apparent_light declaration missing or unexpectedly edited")
-new_header = new_header.replace(classify_decl, "", 1)
+# held-repeat-defer (change #15) does not touch map.h.
 assert new_header.replace(new_decl, old_decl, 1) == old_header, (
     "map.h changed beyond the vehicle-zone refresh parameter")
 
