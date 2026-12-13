@@ -784,19 +784,8 @@ for name, signatures in [
             )
             candidate = candidate.replace(fixed_setup, upstream_setup, 1)
             candidate = candidate.replace(fixed_loop, upstream_loop, 1)
-        # sunlight-latch (change #14) bumps the sunlight-input generation
-        # counter at the top of map::load so fresh caches/fresh worlds
-        # invalidate the latch; normalize it away before the comparison.
-        gate_load = """#if defined(EMSCRIPTEN)
-    // [CDDA-BROWSER] New submaps invalidate the sunlight latch even when the
-    // generation counter did not move (fresh caches, fresh world).
-    ++sunlight_inputs_generation;
-#endif
-    map &main_map = get_map();"""
-        upstream_load = "    map &main_map = get_map();"
-        if name == "map.cpp" and signature == "void map::load(":
-            assert gate_load in candidate, "sunlight-latch load bump missing or unexpectedly edited"
-            candidate = candidate.replace(gate_load, upstream_load, 1)
+        # held-repeat-defer (change #15) edits update_visibility_cache and
+        # build_map_cache, which are not in this guard's compared signatures.
         assert tokens(candidate.replace('CATA_WEB_YIELD();', '')) == tokens(function(upstream(name), signature))
 print('PASS map load/shift/save: all original statements and order retained; cooperative yields only')
 
