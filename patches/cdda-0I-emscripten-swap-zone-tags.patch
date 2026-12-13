@@ -1,0 +1,90 @@
+CDDA 0.I browser: exchange zone tags on cross-zone creature swaps instead of
+invalidating the reachability cache (change #16).
+
+Measured context (named movement-window profile at the kept stack):
+creature_tracker::flood_fill_zone is 6.4% self + 1.2% lambda of the
+window (142 ms) - a full-bubble 10-connected BFS that re-floods every
+zone after an invalidation. One invalidation source during held
+movement: creature_tracker::swap_positions invalidated the WHOLE cache
+whenever two monsters swapped positions across different zones - the
+zone partition is unchanged by a swap (terrain-based regions), only the
+two creatures membership moved, so the lazy per-zone flood fills were
+still valid for every other creature.
+
+Change (EMSCRIPTEN only; native #else byte-identical): when both zone
+tags are current-tick (the same check flood_fill_zone uses), exchange
+the tags and their creatures_by_zone_and_faction_ entries instead of
+invalidating. Stale-tag creatures and unavailable shared_ptrs fall back
+to the invalidation path (safe direction - the next query re-floods
+that zone). The zone-map surgery mirrors the fill visitor's own
+insertions (same container, same faction key).
+
+Verification: 28 patches apply on a fresh 0.I checkout; verify-static
+PASS; run-tests.sh PASS; A/B pending (move scenario, unthrottled +
+throttled; the flood_fill share and drain elapsed are the keyed
+metrics).
+
+--- 
+diff --git a/src/creature_tracker.cpp b/src/creature_tracker.cpp
+index 22de88c..a073d50 100644
+--- a/src/creature_tracker.cpp
++++ b/src/creature_tracker.cpp
+@@ -249,7 +249,57 @@ void creature_tracker::swap_positions( monster &first, monster &second )
+         return;
+     }
+ 
+-    if( first.get_reachable_zone() != second.get_reachable_zone() ) {
++    const int first_zone = first.get_reachable_zone();
++    const int second_zone = second.get_reachable_zone();
++    if( first_zone != second_zone ) {
++#if defined(EMSCRIPTEN)
++        // [CDDA-BROWSER] A swap moves each creature into the other's zone:
++        // exchange the zone tags and their zone-map entries instead of
++        // invalidating the whole reachability cache. The zone partition is
++        // unchanged by a swap - only these two creatures' membership moved -
++        // so the lazy per-zone flood fills stay valid for every other
++        // creature. Invalidating here re-flooded the entire bubble (a
++        // measured 142 ms block) on every cross-zone monster swap during
++        // held movement. Only current-tick tags are exchanged; a stale tag
++        // falls back to the invalidation path (safe direction - the next
++        // query re-floods that creature's zone).
++        if( first_zone * zone_tick_ > 0 && second_zone * zone_tick_ > 0 ) {
++            shared_ptr_fast<Creature> fptr = g->shared_from( first );
++            shared_ptr_fast<Creature> sptr = g->shared_from( second );
++            if( fptr && sptr ) {
++                auto detach = [this]( int zone, const Creature *c ) {
++                    auto z_it = creatures_by_zone_and_faction_.find( zone );
++                    if( z_it == creatures_by_zone_and_faction_.end() ) {
++                        return;
++                    }
++                    auto f_it = z_it->second.find( c->get_monster_faction() );
++                    if( f_it == z_it->second.end() ) {
++                        return;
++                    }
++                    auto &vec = f_it->second;
++                    for( auto it = vec.begin(); it != vec.end(); ++it ) {
++                        if( it->get() == c ) {
++                            vec.erase( it );
++                            break;
++                        }
++                    }
++                    if( vec.empty() ) {
++                        z_it->second.erase( f_it );
++                    }
++                    if( z_it->second.empty() ) {
++                        creatures_by_zone_and_faction_.erase( z_it );
++                    }
++                };
++                detach( first_zone, fptr.get() );
++                detach( second_zone, sptr.get() );
++                creatures_by_zone_and_faction_[second_zone][fptr->get_monster_faction()].emplace_back( fptr );
++                creatures_by_zone_and_faction_[first_zone][sptr->get_monster_faction()].emplace_back( sptr );
++                first.set_reachable_zone( second_zone );
++                second.set_reachable_zone( first_zone );
++                return;
++            }
++        }
++#endif
+         invalidate_reachability_cache();
+     }
+ 
