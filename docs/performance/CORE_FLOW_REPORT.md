@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 8-change measured loop, 2026-12-09..12)
+## Before/after summary (the 17-change measured loop, 2026-12-09..14)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -30,6 +30,13 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
 6. `save-chunk` - yield inside the save serialization (player save
    between sections, overmap view per z-layer, map write-back per
    submap); total save time unchanged, the block becomes slices.
+7. `held-repeat-defer` (#15) - extend the burst-deferral gate to the
+   coalesced held-key repeat slot, so a physical key hold also defers the
+   per-turn visibility/lightmap rebuilds (bounded 20, the #13 measured
+   tradeoff). Kept on mechanism: the hold case cannot be driven by
+   Playwright, so its acceptance test is a real-device hold on the
+   deployed site (pending). #17 incremental visibility was implemented
+   and reverted after A/B showed no gain (see its section below).
 
 **New metrics (kept stack deployed):**
 - 4x throttled movement: input-to-frame p95 57.7 -> **12.4 ms**, >50 ms
