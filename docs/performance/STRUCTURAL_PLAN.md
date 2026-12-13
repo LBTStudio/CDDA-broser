@@ -205,3 +205,34 @@ JSON) - the A1 target.
   diffuse: changed-ids, tile-atlas creation).
 - JSPI/Asyncify capability split: browsers without `WebAssembly.promising`
   keep the ~2x CPU Asyncify profile.
+
+
+## 7. Held-key movement: measured mechanism and reviewed options (2026-12-13)
+
+User report after the kept stack: "mashing improved, but holding the
+movement key still feels laggy."
+
+Measured mechanism: the input-queue patch already coalesces OS key
+repeats - `filter_web_key_repeat` (sdltiles.cpp) consumes repeat events
+into a single `pending_key_repeat` slot that materializes only when the
+FIFO is idle, so a held key produces one move per turn with no backlog.
+The felt lag while holding is therefore **the per-turn simulation rate
+itself** (1 tile per turn; ~110 ms/turn on this host, ~450 ms at the 4x
+proxy). Queue surgery cannot improve it - the queue is already
+coalesced.
+
+Reviewed options:
+
+| option | mechanism | expected gain | effort / risk | verdict |
+|---|---|---|---|---|
+| **A. run movement mode (built-in)** | `move_modes.json`: run = `move_speed_multiplier` 2.0 vs walk 1.0 - 2x tiles per turn, costs stamina (ACTIVE_EXERCISE) and makes more noise | **2x travel speed - meets the 50% request for held-key travel** | zero (in-game movement-mode toggle) | **recommended now** |
+| B. deferral-bound tunable | #13 measured: bound 20 = drain -8.5% but keypress-response p95 x2; bound 5 = p95 14.3 ms | up to -8.5% drain | zero (one constant) | documented tunable, pick per priority |
+| C. pipelined visibility/lightmap worker (C1) | move the deferred rebuilds off the sim thread | removes most of the per-5-turn rebuild cost (~10-20% of a burst) | multi-day; pthread hang precedent | structural phase, needs design decision |
+| D. WebGL renderer batching/instancing | the draw bucket (3-21% depending on cache state): PrepQueueCmdDraw, per-tile uploads | 5-15% of per-turn cost | multi-day, no gameplay risk | structural phase |
+| E. monster-AI / zone incrementalization | flood_fill_zone 3.4% (already lazy upstream), AI 8% total | 3-8% each | deep upstream surgery | not recommended |
+| F. turn coalescing for held repeats | already implemented (repeat slot) | none - no backlog exists | - | done |
+
+Recommendation: A gives the requested 50% for held-key travel today at
+zero code cost (with a stamina/noise tradeoff the player controls);
+the code-level options that remain are the structural phase (C/D) and
+should be scheduled as such.
