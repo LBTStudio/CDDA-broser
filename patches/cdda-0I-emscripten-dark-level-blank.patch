@@ -1,0 +1,75 @@
+CDDA 0.I browser: revive the dark-level BLANK fill in
+update_visibility_cache (change #18).
+
+vars.clairvoyance_field is set on every call once game data loads
+(field_fd_clairvoyant always exists), so it seeds any_visibility=true and
+the upstream BLANK-fill branch never fires: all ~11 z-levels
+(132x132 tiles each) pay the full apparent_light_at scan on every
+rebuild, including completely dark underground levels.
+
+Seed any_visibility only from u_clairvoyance and let the existing
+seen/camera scan decide; on a dark level fill BLANK (provably what
+apparent_light_at returns there: abs_vis=0 makes every tile BLANK) and
+overlay fd_clairvoyant field tiles as BRIGHT, scanning only submaps
+flagged in field_cache. Lit levels pay only the early-exit scan prefix.
+
+EMSCRIPTEN-only; native #else byte-identical. Apply after
+held-repeat-defer, before save-chunk. A/B pending.
+
+--- 
+diff --git a/src/map.cpp b/src/map.cpp
+index 0b55b64..6fa1c03 100644
+--- a/src/map.cpp
++++ b/src/map.cpp
+@@ -7018,7 +7018,18 @@ void map::update_visibility_cache( const int zlev )
+         // so fill the cache directly. Clairvoyance can override the caches,
+         // so keep the full scan in that case.
+         const level_cache &lv = get_cache_ref( z );
++#if defined(EMSCRIPTEN)
++        // [CDDA-BROWSER] (change #18) vars.clairvoyance_field is set on
++        // every call once game data loads, which seeds any_visibility=true
++        // and deadens the BLANK-fill below: all ~11 z-levels pay the full
++        // apparent_light_at scan even when the level is completely dark.
++        // Seed only from u_clairvoyance, let the seen/camera scan decide,
++        // and overlay any fd_clairvoyant field tiles (BRIGHT in
++        // apparent_light_at) after the BLANK fill.
++        bool any_visibility = vars.u_clairvoyance > 0;
++#else
+         bool any_visibility = vars.u_clairvoyance > 0 || vars.clairvoyance_field;
++#endif
+         for( int vx = 0; vx < MAPSIZE_X && !any_visibility; vx++ ) {
+             for( int vy = 0; vy < MAPSIZE_Y; vy++ ) {
+                 if( lv.seen_cache[vx][vy] > 0.0f || lv.camera_cache[vx][vy] > 0.0f ) {
+@@ -7046,6 +7057,32 @@ void map::update_visibility_cache( const int zlev )
+                     visibility_cache[x][y] = lit_level::BLANK;
+                 }
+             }
++#if defined(EMSCRIPTEN)
++            if( vars.clairvoyance_field ) {
++                // Only submaps flagged in field_cache can hold fields;
++                // fd_clairvoyant tiles are BRIGHT even on a dark level.
++                for( int smy = 0; smy < MAPSIZE; smy++ ) {
++                    for( int smx = 0; smx < MAPSIZE; smx++ ) {
++                        if( !lv.field_cache[smx + smy * MAPSIZE] ) {
++                            continue;
++                        }
++                        for( int ty = 0; ty < SEEY; ty++ ) {
++                            for( int tx = 0; tx < SEEX; tx++ ) {
++                                tripoint_bub_ms fp;
++                                fp.z() = z;
++                                fp.x() = smx * SEEX + tx;
++                                fp.y() = smy * SEEY + ty;
++                                if( has_field_at( fp, false ) &&
++                                    field_at( fp ).find_field( *vars.clairvoyance_field ) ) {
++                                    visibility_cache[fp.x()][fp.y()] = lit_level::BRIGHT;
++                                    sm_squares_seen[ fp.x() / SEEX ][ fp.y() / SEEY ] += 1;
++                                }
++                            }
++                        }
++                    }
++                }
++            }
++#endif
+         }
+     };
+ 
