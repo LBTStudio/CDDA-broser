@@ -51,14 +51,16 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Fourteen iterations
-  total: 6 kept, 8 reverted, every verdict sample-backed (#11 per-row
+  audit: 102/138 files rewritten; no measurable gain). Fifteen iterations
+  total: 7 kept, 8 reverted, every kept change sample-backed (#11 per-row
   chunking reverted: yield budget checks cost more than they saved;
   #12 draw-defer reverted: -7-10% on aggregates but p95 +10% and a
   frozen-canvas tradeoff; #13 deferral-bound 20 reverted: drain -8.5%
   but keypress-response p95 doubled - the bound is a documented tunable;
   #14 sunlight-input latch reverted: the generation counter moves every
-  turn during movement, so the latch never fires and only adds overhead).
+  turn during movement, so the latch never fires and only adds overhead;
+  #15 held-repeat-defer kept on mechanism - the hold case cannot be
+  driven by Playwright, real-device verification pending).
 
 **Bottlenecks deliberately left untouched (14 iterations: 6 kept,
 8 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
@@ -1180,6 +1182,33 @@ overhead on top of the rebuilds that happen anyway. **Reverted** per the
 keep-if-faster rule. A working variant would need an input counter that
 only moves on actual cache-content changes - i.e., the dirty-tracking
 that change #8 already showed to be deep upstream surgery.
+
+### Change #15 - held-repeat deferral gate (kept on mechanism; hold-case A/B requires a real device)
+
+Fifteenth iteration (`b4df108`, CI build 49113005834): the held-key review
+(section 7 of STRUCTURAL_PLAN.md) showed the burst deferral gate
+(`input_backlog_pending` = FIFO only) never fires during a physical hold
+- OS repeats are coalesced into the repeat slot, the FIFO stays empty,
+and the visibility/lightmap/seen rebuilds ran on every held turn
+(~31% + 5.3% of the window per turn).
+
+Change (EMSCRIPTEN only): new accessor
+`cata_web::movement_input_pending()` = FIFO non-empty OR the coalesced
+repeat slot is set; the two burst-deferral gates gate on it. During a
+hold the deferral now skips the per-turn rebuilds (bounded 20, the #13
+measured tradeoff), rebuilding on the first idle call.
+
+A/B status: the unthrottled mash protocol measures in-band (long tasks
+73/11.6 s vs 69/11.7 s, p95 15.6 vs 14.3 ms, turnDelta 21) - as
+expected, because the mash path already fired the old FIFO gate. **The
+hold case itself cannot be driven by Playwright**: synthetic DOM
+KeyboardEvents are untrusted (the SDL key handler never sees them) and
+CDP `Input.dispatchKeyEvent` with `repeat: true` produced no movement
+(turnDelta unchanged; 42 dispatches sent) - the browser does not
+synthesize OS auto-repeat for dispatched keys. Kept on the mechanism
+(code-reviewed, zero measured regression, directly targets the held-key
+path); the hold-case verification requires a real device test on the
+deployed site (https://lbtstudio.github.io/CDDA-broser/).
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
