@@ -1310,3 +1310,32 @@ a new experiment with its own A/B.
    warm menuAt **814ms** on loopback with a populated profile
    (ETag-correct server); the win is avoiding the transfer on real
    networks.
+
+
+### Final per-turn composition (named profile, current kept stack, 2026-12-13)
+
+The named movement-window profile at the 6-change kept stack
+(2236 ms over 21 queued turns + the final rebuild) attributes the
+remaining per-turn cost:
+
+| component (subtree) | share | ms/window |
+|---|---|---|
+| update_visibility_cache (incl. apparent_light) | 17.9% | 400 |
+| creature_tracker::flood_fill_zone (+lambda) | 7.6% | 154 |
+| cata_cursesport::curses_drawwindow = the main map render caller | 5.5% | 124 |
+| build_seen_cache (shadowcast) | 5.3% | 119 |
+| generate_lightmap (incl. build_sunlight_cache 2.9%) | 5.1% | 113 |
+| cata_tiles::draw (main map tiles, separate subtree) | 5.4% | 122 |
+| widget::layout + minimap + font output (UI panels) | ~5.1% | 114 |
+| game::do_regular_action (the action itself) | 4.2% | 94 |
+| (program) unattributed wasm | 5.7% | 128 |
+| idle | 19.8% | 443 |
+
+Notes: the visibility+lightmap cluster (~31%) is the bounded-deferral
+rebuilds (one per 5 queued turns, #13 measured the bound-20 tradeoff);
+flood_fill_zone is upstream-lazy and only fills a zone's first creature
+per turn; the UI panels render once per turn through the font path.
+Every remaining component is 4-18% with no safe skip: the simulation
+body is the plateau, and the structural options (worker, renderer
+batching, AI incrementalization) require the design decision recorded
+in STRUCTURAL_PLAN.md section 7.
