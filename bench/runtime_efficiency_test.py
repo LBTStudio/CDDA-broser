@@ -784,8 +784,21 @@ for name, signatures in [
             )
             candidate = candidate.replace(fixed_setup, upstream_setup, 1)
             candidate = candidate.replace(fixed_loop, upstream_loop, 1)
-        # held-repeat-defer (change #15) edits update_visibility_cache and
-        # build_map_cache, which are not in this guard's compared signatures.
+        # incremental-visibility (change #17) bumps the visibility-input
+        # generation counter at the top of map::load so fresh caches/fresh
+        # worlds invalidate the incremental pass; normalize it away before the
+        # comparison.
+        if name == "map.cpp" and signature == "void map::load(":
+            load_bump = """#if defined(EMSCRIPTEN)
+    // [CDDA-BROWSER] New submaps invalidate the incremental visibility pass
+    // even when the generation counter did not move (fresh caches, fresh
+    // world).
+    ++vis_inputs_generation;
+#endif
+    map &main_map = get_map();"""
+            upstream_load = "    map &main_map = get_map();"
+            assert load_bump in candidate, "incremental-visibility load bump missing or unexpectedly edited"
+            candidate = candidate.replace(load_bump, upstream_load, 1)
         assert tokens(candidate.replace('CATA_WEB_YIELD();', '')) == tokens(function(upstream(name), signature))
 print('PASS map load/shift/save: all original statements and order retained; cooperative yields only')
 
