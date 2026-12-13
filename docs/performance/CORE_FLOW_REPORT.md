@@ -51,8 +51,17 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Fifteen iterations
-  total: 7 kept, 8 reverted, every kept change sample-backed (#11 per-row
+  audit: 102/138 files rewritten; no measurable gain). Sixteen iterations
+  total: 7 kept, 9 reverted, every kept change sample-backed. The
+  reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
+  map-cache slice, #7 zero-tile fast path (p95 +28%), #8 save-hash gate
+  (the save format stamps every submap per save), #11 per-row chunking
+  (yield overhead > savings), #13 deferral-bound 20 (drain -8.5% but p95
+  x2 - documented tunable), #14 sunlight latch (the counter moves every
+  turn), #16 zone-tag exchange (mixed within the single-run spread, and
+  the zone-map surgery adds container churn per swap). #15 held-repeat
+  defer kept on mechanism - the hold case cannot be driven by Playwright,
+  real-device verification pending.
   chunking reverted: yield budget checks cost more than they saved;
   #12 draw-defer reverted: -7-10% on aggregates but p95 +10% and a
   frozen-canvas tradeoff; #13 deferral-bound 20 deployed
