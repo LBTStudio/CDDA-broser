@@ -12,8 +12,10 @@ g_light_level). Change #17 splits it into the component computation
 (apparent_light_helper - the expensive part) and the classification
 (classify_apparent_light - O(1) given the components), stores the
 components per tile in level_cache, and rebuilds only the tiles whose
-seen/camera/lm inputs differ from the snapshots the previous pass
-consumed; the rest are reclassified from the stored components with the
+seen/camera/lm inputs (plus the 8 neighbours' seen/camera and the
+range-vs-distance relations the helper reads) differ from the snapshots
+the previous pass consumed; the rest are reclassified from the stored
+components with the
 current dist/threshold/light (O(1) per tile). Full pass on: the first
 pass per level, any transparency mutation (the vis_inputs_generation
 counter), a player-state change (aiming/unimpaired_range), a stale
@@ -30,10 +32,10 @@ verify-static PASS; run-tests.sh PASS 21 / FAIL 0 / SKIP 23. A/B pending.
 
 --- 
 diff --git a/src/level_cache.h b/src/level_cache.h
-index 080c1e6..a1edf83 100644
+index 080c1e6..5c4128c 100644
 --- a/src/level_cache.h
 +++ b/src/level_cache.h
-@@ -81,6 +81,33 @@ struct level_cache {
+@@ -81,6 +81,37 @@ struct level_cache {
  
          // stores resulting apparent brightness to player, calculated by map::apparent_light_at
          cata::mdarray<lit_level, point_bub_ms> visibility_cache;
@@ -60,6 +62,10 @@ index 080c1e6..a1edf83 100644
 +        bool vis_vars_unchanged = false;
 +        bool vis_recoil_aiming = false;
 +        int vis_unimpaired_range = 0;
++        // Player position at the snapshot: apparent_light_helper also reads
++        // the range-vs-distance relation for the tile AND its neighbours, so
++        // the per-tile diff must compare that against the snapshot position.
++        tripoint_bub_ms vis_snapshot_pos;
 +#if defined( CATA_WEB_VERIFY_INCREMENTAL )
 +        cata::mdarray<lit_level, point_bub_ms> al_verify_shadow;
 +#endif
@@ -109,7 +115,7 @@ index e048477..1ac2262 100644
  {
      if( !inbounds( t ) ) {
 diff --git a/src/map.cpp b/src/map.cpp
-index 0b55b64..894c034 100644
+index 0b55b64..c1517a1 100644
 --- a/src/map.cpp
 +++ b/src/map.cpp
 @@ -1,6 +1,7 @@
@@ -148,35 +154,71 @@ index 0b55b64..894c034 100644
          get_cache( smp.z() ).transparency_cache_dirty.set( smp.x() * MAPSIZE + smp.y() );
          if( !field ) {
              get_creature_tracker().invalidate_reachability_cache();
-@@ -7033,6 +7041,69 @@ void map::update_visibility_cache( const int zlev )
+@@ -7033,6 +7041,106 @@ void map::update_visibility_cache( const int zlev )
          int &x = p.x();
          int &y = p.y();
          if( any_visibility ) {
 +#if defined(EMSCRIPTEN)
 +            // [CDDA-BROWSER] Incremental pass (change #17): a tile's
 +            // apparent_light_at result is a pure function of its inputs
-+            // (seen/camera/lm at the tile, the player position via the range
-+            // and clairvoyance checks, the vision_threshold, g_light_level,
-+            // and sm). Recompute the expensive helper only for tiles whose
-+            // seen/camera/lm inputs differ from the snapshots the previous
++            // (seen/camera/lm at the tile, the neighbours' seen/camera and
++            // range relations for opaque tiles, the player position via the
++            // range and clairvoyance checks, the vision_threshold,
++            // g_light_level, and sm). Recompute the expensive helper only
++            // for tiles whose inputs differ from the snapshots the previous
 +            // pass consumed, and reclassify the rest from the stored
 +            // components in O(1). The verification build (defined
 +            // CATA_WEB_VERIFY_INCREMENTAL) re-runs the full pass per tile and
 +            // asserts zero diff, proving the input set is complete.
 +            level_cache &lv_mut = get_cache( z );
++            const avatar &av = get_avatar();
++            const bool aiming_now = av.recoil < MAX_RECOIL;
++            const int range_now = av.unimpaired_range();
++            const tripoint_bub_ms player_pos = av.pos_bub();
++            // Aiming makes apparent_light_helper take its cant_see shortcut,
++            // whose inputs are not part of the snapshot diff; never reuse
++            // stored components around an aiming transition (aiming turns
++            // are not the movement hot path this pass targets).
 +            const bool vars_unchanged = lv_mut.vis_vars_unchanged &&
-+                lv_mut.vis_recoil_aiming == ( get_avatar().recoil < MAX_RECOIL ) &&
-+                lv_mut.vis_unimpaired_range == get_avatar().unimpaired_range() &&
++                !aiming_now && !lv_mut.vis_recoil_aiming &&
++                lv_mut.vis_unimpaired_range == range_now &&
 +                lv_mut.vis_inputs_gen_seen == vis_inputs_generation;
 +            const bool incremental_ok = vars_unchanged && lv_mut.vis_inputs_snapshotted;
 +            for( x = 0; x < MAPSIZE_X; x++ ) {
 +                for( y = 0; y < MAPSIZE_Y; y++ ) {
 +                    lit_level ll;
-+                    const bool inputs_changed = !incremental_ok ||
++                    bool inputs_changed = !incremental_ok ||
 +                        lv.seen_cache[x][y] != lv_mut.seen_prev[x][y] ||
 +                        lv.camera_cache[x][y] != lv_mut.camera_prev[x][y] ||
 +                        lv.lm[x][y].values != lv_mut.lm_prev[x][y].values ||
-+                        !lv_mut.al_components[x][y].valid;
++                        !lv_mut.al_components[x][y].valid ||
++                        ( rl_dist( player_pos, p ) > range_now ) !=
++                        ( rl_dist( lv_mut.vis_snapshot_pos, p ) > lv_mut.vis_unimpaired_range );
++                    if( !inputs_changed ) {
++                        // For an opaque tile the helper also reads the eight
++                        // neighbours' seen/camera caches and their
++                        // range-vs-distance relation; a neighbour-only change
++                        // must therefore also force a recompute.
++                        for( int dx = -1; dx <= 1 && !inputs_changed; dx++ ) {
++                            for( int dy = -1; dy <= 1 && !inputs_changed; dy++ ) {
++                                if( dx == 0 && dy == 0 ) {
++                                    continue;
++                                }
++                                const int nx = x + dx;
++                                const int ny = y + dy;
++                                if( nx < 0 || ny < 0 || nx >= MAPSIZE_X || ny >= MAPSIZE_Y ) {
++                                    continue;
++                                }
++                                const point_bub_ms nb = p.xy() + point( dx, dy );
++                                inputs_changed =
++                                    lv.seen_cache[nx][ny] != lv_mut.seen_prev[nx][ny] ||
++                                    lv.camera_cache[nx][ny] != lv_mut.camera_prev[nx][ny] ||
++                                    ( rl_dist( player_pos.xy(), nb ) > range_now ) !=
++                                    ( rl_dist( lv_mut.vis_snapshot_pos.xy(), nb ) >
++                                      lv_mut.vis_unimpaired_range );
++                            }
++                        }
++                    }
 +                    if( inputs_changed ) {
 +                        const apparent_light_info a = apparent_light_helper( lv, p );
 +                        ll = classify_apparent_light( lv, p, a, vars );
@@ -212,13 +254,14 @@ index 0b55b64..894c034 100644
 +            lv_mut.vis_inputs_snapshotted = true;
 +            lv_mut.vis_inputs_gen_seen = vis_inputs_generation;
 +            lv_mut.vis_vars_unchanged = true;
-+            lv_mut.vis_recoil_aiming = ( get_avatar().recoil < MAX_RECOIL );
-+            lv_mut.vis_unimpaired_range = get_avatar().unimpaired_range();
++            lv_mut.vis_recoil_aiming = aiming_now;
++            lv_mut.vis_unimpaired_range = range_now;
++            lv_mut.vis_snapshot_pos = player_pos;
 +#else
              for( x = 0; x < MAPSIZE_X; x++ ) {
                  for( y = 0; y < MAPSIZE_Y; y++ ) {
                      lit_level ll = apparent_light_at( p, vars );
-@@ -7040,6 +7111,7 @@ void map::update_visibility_cache( const int zlev )
+@@ -7040,6 +7148,7 @@ void map::update_visibility_cache( const int zlev )
                      sm_squares_seen[ x / SEEX ][ y / SEEY ] += ( ll == lit_level::BRIGHT || ll == lit_level::LIT );
                  }
              }
@@ -226,7 +269,7 @@ index 0b55b64..894c034 100644
          } else {
              for( x = 0; x < MAPSIZE_X; x++ ) {
                  for( y = 0; y < MAPSIZE_Y; y++ ) {
-@@ -8120,6 +8192,12 @@ void map::save()
+@@ -8120,6 +8229,12 @@ void map::save()
  void map::load( const tripoint_abs_sm &w, const bool update_vehicle,
                  const bool pump_events )
  {
