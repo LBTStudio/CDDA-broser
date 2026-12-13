@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 17-change measured loop, 2026-12-09..14)
+## Before/after summary (the 18-change measured loop, 2026-12-09..14)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -58,8 +58,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Seventeen iterations
-  total: 7 kept, 10 reverted, every kept change sample-backed. The
+  audit: 102/138 files rewritten; no measurable gain). Eighteen iterations
+  total: 7 kept, 11 reverted, every kept change sample-backed. The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
   map-cache slice, #7 zero-tile fast path (p95 +28%), #8 save-hash gate
   (the save format stamps every submap per save), #11 per-row chunking
@@ -70,7 +70,9 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   visibility (the rebuilds that survive the burst deferral run exactly when
   the player moved, so seen/camera changed wholesale and the
   stored-component reuse rarely fired; the per-tile input diff cost more
-  than the saved helper work). #15 held-repeat
+  than the saved helper work), #18 dark-level BLANK fill (unthrottled
+  mixed, every CPU-4x window metric worse; same-bundle baseline spread
+  within the day exceeded the candidate delta). #15 held-repeat
   defer kept on mechanism - the hold case cannot be driven by Playwright,
   real-device verification pending.
   chunking reverted: yield budget checks cost more than they saved;
@@ -82,8 +84,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism - the hold case cannot be
   driven by Playwright, real-device verification pending).
 
-**Bottlenecks deliberately left untouched (17 iterations: 7 kept,
-10 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (18 iterations: 7 kept,
+11 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1279,6 +1281,34 @@ recomputes. The update_visibility_cache subtree share (17.9%) therefore
 stays with the deferral gates (#2/#13/#15) rather than an incremental pass;
 Design 1 in STRUCTURAL_PLAN.md would need region-based invalidation
 (player-move-centred dirty regions), not per-tile snapshot diffs.
+
+### Change #18 - dark-level BLANK fill revival (reverted, measured)
+
+Eighteenth iteration (CI build 49173441808): level-gated version of the
+#7 idea. vars.clairvoyance_field is set on every call once game data
+loads, which seeded any_visibility=true and deadened upstream's
+BLANK-fill branch, so all ~11 z-levels paid the full apparent_light_at
+scan per rebuild. Seeding only from u_clairvoyance lets the existing
+seen/camera scan decide; dark levels are BLANK-filled with fd_clairvoyant
+field tiles overlaid BRIGHT (only field_cache-flagged submaps are
+scanned). Unlike #7 there is no per-tile probe on lit levels - only the
+early-exit scan prefix.
+
+Same-protocol A/B against a fresh same-session #15-stack recheck
+(turnDelta 21 and pre-move screenshots identical in all four runs):
+unthrottled drain elapsed 4974 -> 4498 ms (-10%), key-to-frame p95
+21.1 -> 16.7 ms, but window long tasks 5/305 -> 5/330 ms; CPU-4x drain
+elapsed 5641 -> 6331 ms (+12%), window long tasks 37/2672 -> 41/3590 ms,
+frame p95 83.3 -> 116.7 ms, key p95 18.8 -> 37.2 ms - every throttled
+window metric worse, where a real visibility saving should amplify
+most. Whole-run long-task totals swung too widely between same-bundle
+baselines within the day (96/18.6 s vs 175/54.2 s, unthrottled) to credibly
+credit the unthrottled whole-run delta. **Reverted** per the keep-if-faster
+rule: no consistent improvement under throttle, and the lit-level scan
+prefix plus BLANK writes apparently cost about what the dark-level scans
+saved in this fixture. The BLANK-fill remains dead upstream; reviving it
+would need a multi-run median protocol to separate signal from this
+host's run-to-run spread.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
