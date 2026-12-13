@@ -64,7 +64,6 @@ lightmap-input-latch
 clairvoyance-field-gate
 input-burst-defer
 held-repeat-defer
-swap-zone-tags
 save-chunk
 "
 

@@ -1214,6 +1214,24 @@ synthesize OS auto-repeat for dispatched keys. Kept on the mechanism
 path); the hold-case verification requires a real device test on the
 deployed site (https://lbtstudio.github.io/CDDA-broser/).
 
+### Change #16 - zone-tag exchange on cross-zone swaps (reverted, measured)
+
+Sixteenth iteration (`63e4631`, CI build 49123127739): flood_fill_zone
+(6.4% self + 1.2% lambda, 142 ms per invalidation) re-flooded the whole
+bubble whenever swap_positions invalidated the reachability cache for a
+cross-zone monster swap - although the zone partition (terrain-based
+regions) is unchanged by a swap. The change exchanged the two creatures'
+zone tags and their zone-map entries instead (current-tick tags only;
+stale tags fell back to the invalidation path).
+
+Same-protocol A/B (unthrottled move with the 2 s hold phase in both
+runs): drain elapsed 5504 -> 4860 ms (-12%) but long tasks 81/12.7 ->
+105/17.6 s (+18%) and p95 17.8 -> 19.25 ms - mixed within the single-run
+spread, no consistent improvement, and the zone-map surgery adds
+container churn per swap. **Reverted** per the keep-if-faster rule; the
+flood_fill re-flood on swaps stays as upstream designed it (documented
+in STRUCTURAL_PLAN.md section 7 option E).
+
 ### The 5-input-burst lag (user signal), measured mechanism
 
 With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays
