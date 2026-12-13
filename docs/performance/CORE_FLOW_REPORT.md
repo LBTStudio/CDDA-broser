@@ -60,22 +60,26 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #14 sunlight-input latch reverted: the generation counter moves every
   turn during movement, so the latch never fires and only adds overhead).
 
-**Bottlenecks deliberately left untouched:**
+**Bottlenecks deliberately left untouched (14 iterations: 6 kept,
+8 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
-2. Worldgen 12-18 s renderer CPU (diffuse; two patches kept earlier).
-3. The 5-input burst latency = queued-turn simulation cost itself
-   (~5 x per-turn block); slicing \handle_action\ is an untested idea.
+2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
+   attributed there - not part of the mash flow).
+3. **Queue-drain throughput (the unmet 50%)**: turnDelta 21 unchanged,
+   drain elapsed -16% - the remaining per-turn cost is the simulation
+   body itself (monster AI 8%, (program) diffuse ~10%, malloc 7%,
+   items/fields ~5%). Closing it needs the structural phase
+   (handle_action slicing, pipelined worker, or AI incrementalization -
+   STRUCTURAL_PLAN.md C-track; the #13/#14 attempts measured the
+   adjacent tunables and reverted).
 4. The save stall: #10 chunked the serialization into slices; the
    mash+save window now has no block above ~1.1 s (largest-task
    attribution: the 2.6-4 s blocks are boot/worldgen phase, not mash).
-   The remaining mash-latency lever is the per-turn simulation cost
-   itself (turnDelta unchanged) - handle_action slicing or a pipelined
-   worker (STRUCTURAL_PLAN.md C-track); worldgen blocks affect
-   first-load feel, not the mash flow.
 5. JSPI/Asyncify capability split (browsers without
-   \WebAssembly.promising\ keep the ~2x CPU profile).
-6. Monster-AI \lood_fill_zone\ 4.0% of the movement window.
-
+   `WebAssembly.promising` keep the ~2x CPU profile).
+6. Monster-AI `flood_fill_zone` 3.4% of the movement window (already
+   lazy upstream; incrementalization is upstream surgery).
 
 Core flow measured: open the page → profile screen → enter profile →
 start game → real game reaches the main menu (menuready), on the CI-built
