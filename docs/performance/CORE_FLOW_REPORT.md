@@ -51,12 +51,14 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Thirteen iterations
-  total: 6 kept, 7 reverted, every verdict sample-backed (#11 per-row
+  audit: 102/138 files rewritten; no measurable gain). Fourteen iterations
+  total: 6 kept, 8 reverted, every verdict sample-backed (#11 per-row
   chunking reverted: yield budget checks cost more than they saved;
   #12 draw-defer reverted: -7-10% on aggregates but p95 +10% and a
   frozen-canvas tradeoff; #13 deferral-bound 20 reverted: drain -8.5%
-  but keypress-response p95 doubled - the bound is a documented tunable).
+  but keypress-response p95 doubled - the bound is a documented tunable;
+  #14 sunlight-input latch reverted: the generation counter moves every
+  turn during movement, so the latch never fires and only adds overhead).
 
 **Bottlenecks deliberately left untouched:**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
@@ -1155,6 +1157,25 @@ when the backlog briefly empties. The direct felt metric for "mashing
 feels laggy" is the p95, so **reverted** per the keep-if-faster rule.
 The bound is a measured, documented tunable: 5 = p95 14.3 ms / drain
 2364 ms; 20 = p95 29.4 ms / drain 2163 ms - pick per priority.
+
+### Change #14 - sunlight-input latch (reverted, measured)
+
+Fourteenth iteration (`d05cce9`..`9a88cf6`, CI build 49009315541):
+build_sunlight_cache (4.5% of the movement window) latched on its inputs
+via an EMSCRIPTEN-only generation counter (incremented in the
+transparency/outside/floor dirty setters and on world load) plus the map
+identity, natural light levels, sight penalty, and populated-zlevel
+extent in the key.
+
+Same-session A/B, unthrottled profiled move: drain elapsed 2364 ->
+2847 ms (+20%), long tasks 69/11.7 -> 83/17.3 s (+20%) - clearly worse.
+Mechanism: during movement the field/terrain dirty setters fire every
+turn, so the generation counter moves every turn, the latch almost never
+matches, and the key construction plus natural-light queries are pure
+overhead on top of the rebuilds that happen anyway. **Reverted** per the
+keep-if-faster rule. A working variant would need an input counter that
+only moves on actual cache-content changes - i.e., the dirty-tracking
+that change #8 already showed to be deep upstream surgery.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
