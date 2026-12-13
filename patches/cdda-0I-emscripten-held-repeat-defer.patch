@@ -1,0 +1,77 @@
+CDDA 0.I browser: extend the burst deferral gate to held-key repeats (change #15).
+
+Measured mechanism (held-key review, STRUCTURAL_PLAN.md section 7): the
+input-queue patch already coalesces OS key repeats - repeat events are
+consumed into a single pending_key_repeat slot materialized only when
+the FIFO is idle, so a held key produces one move per turn with no
+backlog. The felt lag while holding is the per-turn simulation rate, and
+the input-burst-defer gate (input_backlog_pending) never fires during a
+hold because the FIFO stays empty: the visibility/lightmap rebuilds run
+on every single held turn (the named profile at the kept stack measured
+the visibility pass at 17.9% + lightmap 5.1% + seen 5.3% of the window).
+
+Change (EMSCRIPTEN only; native #else byte-identical): new accessor
+cata_web::movement_input_pending() = FIFO non-empty OR the held-repeat
+slot is set; the two burst-deferral gates (update_visibility_cache and
+the lightmap latch) gate on it. During a hold the deferral now skips
+the per-turn rebuilds (bounded 20, as measured for the #13 tradeoff),
+rebuilding on the first idle call; mashing behavior is unchanged (the
+FIFO gate already fired).
+
+Verification: 27 patches apply on a fresh 0.I checkout; verify-static
+PASS; run-tests.sh PASS; A/B pending (move scenario with a hold phase,
+frame cadence during the hold is the keyed metric).
+
+--- 
+diff --git a/src/map.cpp b/src/map.cpp
+index 48a73da..0b55b64 100644
+--- a/src/map.cpp
++++ b/src/map.cpp
+@@ -235,6 +235,7 @@ namespace cata_web
+ {
+ // Defined in sdltiles.cpp over the pending input FIFO (see do_turn.cpp).
+ bool input_backlog_pending();
++bool movement_input_pending();
+ } // namespace cata_web
+ #endif
+ 
+@@ -6962,7 +6963,7 @@ void map::update_visibility_cache( const int zlev )
+     // rebuild on the first idle call (visibility_cache_dirty stays set).
+     // Bounded so a held key cannot leave the display stale indefinitely.
+     static int burst_deferred = 0;
+-    if( cata_web::input_backlog_pending() && burst_deferred < 20 ) {
++    if( cata_web::movement_input_pending() && burst_deferred < 20 ) {
+         ++burst_deferred;
+         return;
+     }
+@@ -9970,7 +9971,7 @@ void map::build_map_cache( const int zlev, bool skip_lightmap )
+             // Skipping leaves every dirty flag set, so the first idle call
+             // regenerates; bounded for held keys.
+             static int lm_burst_deferred = 0;
+-            if( cata_web::input_backlog_pending() && lm_burst_deferred < 20 ) {
++            if( cata_web::movement_input_pending() && lm_burst_deferred < 20 ) {
+                 ++lm_burst_deferred;
+             } else {
+                 lm_burst_deferred = 0;
+diff --git a/src/sdltiles.cpp b/src/sdltiles.cpp
+index dd25298..b7817b6 100644
+--- a/src/sdltiles.cpp
++++ b/src/sdltiles.cpp
+@@ -339,6 +339,17 @@ bool input_backlog_pending()
+ {
+     return !pending_input_queue.empty();
+ }
++
++// [CDDA-BROWSER] True while a movement input is waiting to be processed in
++// ANY form: queued keydowns (mashing) or a held key whose OS repeats are
++// coalesced into the pending_key_repeat slot. The burst deferral gates on
++// this so held-key movement skips the per-turn cache rebuilds too - during
++// a hold the FIFO is empty (repeats never enter it) and without this the
++// visibility/lightmap rebuilds would run on every single turn.
++bool movement_input_pending()
++{
++    return !pending_input_queue.empty() || pending_key_repeat.has_value();
++}
+ } // namespace cata_web
+ 
+ #else // !EMSCRIPTEN

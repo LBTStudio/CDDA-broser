@@ -63,7 +63,7 @@ autosave-input-defer
 lightmap-input-latch
 clairvoyance-field-gate
 input-burst-defer
-sunlight-latch
+held-repeat-defer
 save-chunk
 "
 
