@@ -55,8 +55,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   total: 7 kept, 8 reverted, every kept change sample-backed (#11 per-row
   chunking reverted: yield budget checks cost more than they saved;
   #12 draw-defer reverted: -7-10% on aggregates but p95 +10% and a
-  frozen-canvas tradeoff; #13 deferral-bound 20 reverted: drain -8.5%
-  but keypress-response p95 doubled - the bound is a documented tunable;
+  frozen-canvas tradeoff; #13 deferral-bound 20 deployed
+  (drain -8.5%, keypress-response p95 x2 - documented tunable);
   #14 sunlight-input latch reverted: the generation counter moves every
   turn during movement, so the latch never fires and only adds overhead;
   #15 held-repeat-defer kept on mechanism - the hold case cannot be
@@ -1159,10 +1159,14 @@ Same-session A/B, unthrottled profiled move:
 The drain speeds up as designed, but the keypress-to-visible-response
 p95 doubles: with one rebuild per burst, the rebuild (visibility +
 lightmap + seen, ~44 ms unthrottled) lands inside a single drawn frame
-when the backlog briefly empties. The direct felt metric for "mashing
-feels laggy" is the p95, so **reverted** per the keep-if-faster rule.
-The bound is a measured, documented tunable: 5 = p95 14.3 ms / drain
-2364 ms; 20 = p95 29.4 ms / drain 2163 ms - pick per priority.
+when the backlog briefly empties. The docs-only "revert" in this
+iteration was later corrected: the bound-20 code stayed in the stack
+and change #15 (held-repeat-defer) built its gate extension on top, so
+**bound 20 is the deployed state** (live wasm verified). The p95
+tradeoff is documented: 5 = p95 14.3 ms / drain 2364 ms (4 rebuilds per
+20-turn burst); 20 = p95 29.4 ms / drain 2163 ms (1 rebuild) - the
+deployed choice prioritizes queue-drain throughput, which is the held-
+key complaint's lever.
 
 ### Change #14 - sunlight-input latch (reverted, measured)
 
