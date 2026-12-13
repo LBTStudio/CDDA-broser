@@ -36,6 +36,7 @@ missing patch, or when the documented order invariants below are violated.
 | 24 | `clairvoyance-field-gate` | 1.2 KB | 1 | no | Gate the per-tile clairvoyance `field_at` lookup behind the `has_field_at` bitset check (field_at = 5.4% of the movement window, ~17424 calls/turn, mostly on field-less tiles) |
 | 25 | `input-burst-defer` | 3.0 KB | 1 | no | While keystrokes are queued (bounded 5), skip the per-turn visibility pass and lightmap rebuild - they are superseded before the player can act on them and rebuilt on the first idle call (visibility 26.3% + lightmap 17.9% of the movement window) |
 | 26 | `held-repeat-defer` | 2.8 KB | 2 | no | Extend the burst deferral gate to held-key repeats: movement_input_pending() = FIFO OR the coalesced repeat slot - during a hold the per-turn visibility/lightmap rebuilds are deferred too (they ran every held turn; 17.9%+5.1%+5.3% of the window) |
+| 27 | `incremental-visibility` | 7.1 KB | 2 | no | Incremental visibility pass: recompute apparent_light only for tiles whose seen/camera/lm inputs changed (diff vs the snapshots), reclassify the rest from stored components O(1) per tile; full pass on transparency mutations/player-state changes (update_visibility_cache subtree measured 17.9%/400 ms) |
 | 26 | `save-chunk` | 2.6 KB | 2 | no | Yield inside the save serialization: game::serialize_json between member sections, overmap::serialize_view per z-layer, map::save per submap write-back - the 5 s-class throttled save block becomes 16 ms slices (named save-window attribution: overmap serialize ~8.5%, player save unbroken) |
 
 ## Order invariants (load-bearing, asserted by CI)
@@ -69,9 +70,9 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/input_context.cpp` | `world-yield` → `activity-and-ime` |
 | `src/input_popup.cpp` | `activity-and-ime` → `runtime-efficiency` |
 | `src/main.cpp` | `idbfs-debounce` → `runtime-efficiency` → `browser-runtime` |
-| `src/map.cpp` | `browser-runtime` → `large-entity-churn` → `visibility-zlevel-slice` → `lightmap-input-latch` → `input-burst-defer` → `held-repeat-defer` → `save-chunk` |
+| `src/map.cpp` | `browser-runtime` → `large-entity-churn` → `visibility-zlevel-slice` → `lightmap-input-latch` → `input-burst-defer` → `held-repeat-defer` → `incremental-visibility` → `save-chunk` |
 | `src/mapbuffer.cpp` | `browser-runtime` → `mapbuffer-fixed-arrays` |
-| `src/lightmap.cpp` | `turn-slice-yield` → `clairvoyance-field-gate` |
+| `src/lightmap.cpp` | `turn-slice-yield` → `clairvoyance-field-gate` → `incremental-visibility` |
 | `src/mapgen.cpp` | `world-yield` → `activity-and-ime` → `mapgen-phase-counting-sort` |
 | `src/savegame.cpp` | `snapshot-sharing` → `save-chunk` |
 | `src/overmap.cpp` | `world-yield` → `activity-and-ime` → `overmap-safe-zone-scan` |

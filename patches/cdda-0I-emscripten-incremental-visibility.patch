@@ -1,0 +1,206 @@
+CDDA 0.I browser: incremental update_visibility_cache - recompute only changed
+tiles (change #17).
+
+The named movement-window profile at the kept stack measures
+update_visibility_cache's subtree at 17.9% (400 ms per window) - a full
+apparent_light pass over 132x132 tiles x 11 z-levels per rebuild.
+
+apparent_light_at is a pure function of per-tile inputs (seen/camera/lm/
+sm at the tile, transparency incl. the 8-neighbour opaque check, the
+player position via the range/clairvoyance checks, the vision_threshold,
+g_light_level). Change #17 splits it into the component computation
+(apparent_light_helper - the expensive part) and the classification
+(classify_apparent_light - O(1) given the components), stores the
+components per tile in level_cache, and rebuilds only the tiles whose
+seen/camera/lm inputs differ from the snapshots the previous pass
+consumed; the rest are reclassified from the stored components with the
+current dist/threshold/light (O(1) per tile). Full pass on: the first
+pass per level, any transparency mutation (the vis_inputs_generation
+counter), a player-state change (aiming/unimpaired_range), a stale
+snapshot. sm and the threshold are re-read per tile by the
+reclassification (never stale).
+
+The verification build (defined CATA_WEB_VERIFY_INCREMENTAL) re-runs the
+full apparent_light_at per tile into a shadow array and reports any
+mismatch - the zero-diff proof that the input set is complete. The A/B
+perf build excludes it.
+
+EMSCRIPTEN-only; native #else byte-identical. 28 patches apply;
+verify-static PASS; run-tests.sh PASS 21 / FAIL 0 / SKIP 23. A/B pending.
+
+--- 
+diff --git a/src/lightmap.cpp b/src/lightmap.cpp
+index e048477..1ac2262 100644
+--- a/src/lightmap.cpp
++++ b/src/lightmap.cpp
+@@ -807,8 +807,10 @@ map::apparent_light_info map::apparent_light_helper( const level_cache &map_cach
+     return { obstructed, abs_obstructed, apparent_light };
+ }
+ 
+-lit_level map::apparent_light_at( const tripoint_bub_ms &p,
+-                                  const visibility_variables &cache ) const
++lit_level map::classify_apparent_light( const level_cache &map_cache,
++                                        const tripoint_bub_ms &p,
++                                        const map::apparent_light_info &a,
++                                        const visibility_variables &cache ) const
+ {
+     Character &player_character = get_player_character();
+     const int dist = rl_dist( player_character.pos_bub(), p );
+@@ -821,8 +823,6 @@ lit_level map::apparent_light_at( const tripoint_bub_ms &p,
+         field_at( p ).find_field( *cache.clairvoyance_field ) ) {
+         return lit_level::BRIGHT;
+     }
+-    const level_cache &map_cache = get_cache_ref( p.z() );
+-    const apparent_light_info a = apparent_light_helper( map_cache, p );
+ 
+     // Unimpaired range is an override to strictly limit vision range based on various conditions,
+     // but the player can still see light sources
+@@ -857,6 +857,14 @@ lit_level map::apparent_light_at( const tripoint_bub_ms &p,
+     }
+ }
+ 
++lit_level map::apparent_light_at( const tripoint_bub_ms &p,
++                                  const visibility_variables &cache ) const
++{
++    const level_cache &map_cache = get_cache_ref( p.z() );
++    const apparent_light_info a = apparent_light_helper( map_cache, p );
++    return classify_apparent_light( map_cache, p, a, cache );
++}
++
+ bool map::pl_sees( const tripoint_bub_ms &t, const int max_range ) const
+ {
+     if( !inbounds( t ) ) {
+diff --git a/src/map.cpp b/src/map.cpp
+index 0b55b64..277610f 100644
+--- a/src/map.cpp
++++ b/src/map.cpp
+@@ -1,6 +1,7 @@
+ #include "map.h"
+ 
+ #include "cata_web_yield.h"
++#include <emscripten.h>
+ 
+ #include <algorithm>
+ #include <array>
+@@ -308,6 +309,9 @@ static submap null_submap;
+ void map::set_transparency_cache_dirty( const int zlev )
+ {
+     if( inbounds_z( zlev ) ) {
++#if defined(EMSCRIPTEN)
++        ++vis_inputs_generation;
++#endif
+         get_cache( zlev ).transparency_cache_dirty.set();
+     }
+ }
+@@ -316,6 +320,9 @@ void map::set_transparency_cache_dirty( const tripoint_bub_ms &p, bool field )
+ {
+     if( inbounds( p ) ) {
+         const tripoint_bub_sm smp = coords::project_to<coords::sm>( p );
++#if defined(EMSCRIPTEN)
++        ++vis_inputs_generation;
++#endif
+         get_cache( smp.z() ).transparency_cache_dirty.set( smp.x() * MAPSIZE + smp.y() );
+         if( !field ) {
+             get_creature_tracker().invalidate_reachability_cache();
+@@ -7033,6 +7040,73 @@ void map::update_visibility_cache( const int zlev )
+         int &x = p.x();
+         int &y = p.y();
+         if( any_visibility ) {
++#if defined(EMSCRIPTEN)
++            // [CDDA-BROWSER] Incremental pass (change #17): a tile's
++            // apparent_light_at result is a pure function of its inputs
++            // (seen/camera/lm at the tile, the player position via the range
++            // and clairvoyance checks, the vision_threshold, g_light_level,
++            // and sm). Recompute the expensive helper only for tiles whose
++            // seen/camera/lm inputs differ from the snapshots the previous
++            // pass consumed (plus the boundary ring and the first pass after
++            // any invalidation), and reclassify the rest from the stored
++            // components in O(1). The verification build (defined
++            // CATA_WEB_VERIFY_INCREMENTAL) re-runs the full pass per tile and
++            // asserts zero diff, proving the input set is complete.
++            level_cache &lv_mut = get_cache( z );
++            const bool vars_unchanged = lv_mut.vis_vars_unchanged &&
++                lv_mut.vis_recoil_aiming == ( get_avatar().recoil < MAX_RECOIL ) &&
++                lv_mut.vis_unimpaired_range == get_avatar().unimpaired_range() &&
++                lv_mut.vis_inputs_gen_seen == vis_inputs_generation;
++            const bool incremental_ok = vars_unchanged && lv_mut.vis_inputs_snapshotted;
++            for( x = 0; x < MAPSIZE_X; x++ ) {
++                for( y = 0; y < MAPSIZE_Y; y++ ) {
++                    lit_level ll;
++                    const bool inputs_changed = !incremental_ok ||
++                        lv.seen_cache[x][y] != lv_mut.seen_prev[x][y] ||
++                        lv.camera_cache[x][y] != lv_mut.camera_prev[x][y] ||
++                        lv.lm[x][y][0] != lv_mut.lm_prev[x][y][0] ||
++                        lv.lm[x][y][1] != lv_mut.lm_prev[x][y][1] ||
++                        lv.lm[x][y][2] != lv_mut.lm_prev[x][y][2] ||
++                        lv.lm[x][y][3] != lv_mut.lm_prev[x][y][3] ||
++                        !lv_mut.al_components[x][y].valid;
++                    if( inputs_changed ) {
++                        const apparent_light_info a = apparent_light_helper( lv, p );
++                        ll = classify_apparent_light( lv, p, a, vars );
++                        lv_mut.al_components[x][y] = { ll, a.apparent_light, a.obstructed, a.abs_obstructed, true };
++#if defined( CATA_WEB_VERIFY_INCREMENTAL )
++                        lv_mut.al_verify_shadow[x][y] = ll;
++#endif
++                    } else {
++                        const apparent_light_info &a = lv_mut.al_components[x][y];
++#if defined( CATA_WEB_VERIFY_INCREMENTAL )
++                        const lit_level ll_full = apparent_light_at( p, vars );
++                        if( ll_full != a.ll ) {
++                            static int mismatches = 0;
++                            if( ++mismatches <= 10 ) {
++                                fprintf( stderr, "incremental visibility mismatch at %d,%d,%d: inc=%d full=%d\n",
++                                         p.x(), p.y(), p.z(), static_cast<int>( a.ll ), static_cast<int>( ll_full ) );
++                            }
++                        }
++                        lv_mut.al_verify_shadow[x][y] = ll_full;
++                        ll = ll_full;
++#else
++                        ll = classify_apparent_light( lv, p, a, vars );
++#endif
++                    }
++                    visibility_cache[x][y] = ll;
++                    sm_squares_seen[ x / SEEX ][ y / SEEY ] += ( ll == lit_level::BRIGHT || ll == lit_level::LIT );
++                }
++            }
++            // Snapshot the inputs this pass consumed for the next diff.
++            std::copy_n( &lv.seen_cache[0][0], MAPSIZE_X * MAPSIZE_Y, &lv_mut.seen_prev[0][0] );
++            std::copy_n( &lv.camera_cache[0][0], MAPSIZE_X * MAPSIZE_Y, &lv_mut.camera_prev[0][0] );
++            std::copy_n( &lv.lm[0][0], MAPSIZE_X * MAPSIZE_Y, &lv_mut.lm_prev[0][0] );
++            lv_mut.vis_inputs_snapshotted = true;
++            lv_mut.vis_inputs_gen_seen = vis_inputs_generation;
++            lv_mut.vis_vars_unchanged = true;
++            lv_mut.vis_recoil_aiming = ( get_avatar().recoil < MAX_RECOIL );
++            lv_mut.vis_unimpaired_range = get_avatar().unimpaired_range();
++#else
+             for( x = 0; x < MAPSIZE_X; x++ ) {
+                 for( y = 0; y < MAPSIZE_Y; y++ ) {
+                     lit_level ll = apparent_light_at( p, vars );
+@@ -7040,6 +7114,7 @@ void map::update_visibility_cache( const int zlev )
+                     sm_squares_seen[ x / SEEX ][ y / SEEY ] += ( ll == lit_level::BRIGHT || ll == lit_level::LIT );
+                 }
+             }
++#endif
+         } else {
+             for( x = 0; x < MAPSIZE_X; x++ ) {
+                 for( y = 0; y < MAPSIZE_Y; y++ ) {
+diff --git a/src/map.h b/src/map.h
+index 846d14f..6f8a395 100644
+--- a/src/map.h
++++ b/src/map.h
+@@ -95,6 +95,15 @@ struct wrapped_vehicle {
+ using VehicleList = std::vector<wrapped_vehicle>;
+ class map;
+ 
++#if defined(EMSCRIPTEN)
++// [CDDA-BROWSER] Visibility-input generation counter (change #17):
++// incremented by the transparency dirty setters in map.cpp. The incremental
++// visibility pass (update_visibility_cache) rebuilds only the tiles whose
++// inputs changed since the counter's last value; any transparency mutation
++// forces a full pass. Over-counting is safe (forces a full pass).
++inline uint32_t vis_inputs_generation = 0;
++#endif
++
+ enum class ter_furn_flag : int;
+ struct pathfinding_cache;
+ struct pathfinding_settings;

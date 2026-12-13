@@ -64,6 +64,7 @@ lightmap-input-latch
 clairvoyance-field-gate
 input-burst-defer
 held-repeat-defer
+incremental-visibility
 save-chunk
 "
 
