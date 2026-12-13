@@ -115,7 +115,7 @@ index e048477..1ac2262 100644
  {
      if( !inbounds( t ) ) {
 diff --git a/src/map.cpp b/src/map.cpp
-index 0b55b64..c1517a1 100644
+index 0b55b64..cc34ecc 100644
 --- a/src/map.cpp
 +++ b/src/map.cpp
 @@ -1,6 +1,7 @@
@@ -154,7 +154,7 @@ index 0b55b64..c1517a1 100644
          get_cache( smp.z() ).transparency_cache_dirty.set( smp.x() * MAPSIZE + smp.y() );
          if( !field ) {
              get_creature_tracker().invalidate_reachability_cache();
-@@ -7033,6 +7041,106 @@ void map::update_visibility_cache( const int zlev )
+@@ -7033,6 +7041,108 @@ void map::update_visibility_cache( const int zlev )
          int &x = p.x();
          int &y = p.y();
          if( any_visibility ) {
@@ -227,19 +227,21 @@ index 0b55b64..c1517a1 100644
 +                        lv_mut.al_verify_shadow[x][y] = ll;
 +#endif
 +                    } else {
-+                        const apparent_light_info &a = lv_mut.al_components[x][y];
++                        const auto &comp = lv_mut.al_components[x][y];
 +#if defined( CATA_WEB_VERIFY_INCREMENTAL )
 +                        const lit_level ll_full = apparent_light_at( p, vars );
-+                        if( ll_full != a.ll ) {
++                        if( ll_full != comp.ll ) {
 +                            static int mismatches = 0;
 +                            if( ++mismatches <= 10 ) {
 +                                fprintf( stderr, "incremental visibility mismatch at %d,%d,%d: inc=%d full=%d\n",
-+                                         p.x(), p.y(), p.z(), static_cast<int>( a.ll ), static_cast<int>( ll_full ) );
++                                         p.x(), p.y(), p.z(), static_cast<int>( comp.ll ), static_cast<int>( ll_full ) );
 +                            }
 +                        }
 +                        lv_mut.al_verify_shadow[x][y] = ll_full;
 +                        ll = ll_full;
 +#else
++                        const apparent_light_info a{ comp.obstructed, comp.abs_obstructed,
++                                                     comp.apparent_light };
 +                        ll = classify_apparent_light( lv, p, a, vars );
 +#endif
 +                    }
@@ -261,7 +263,7 @@ index 0b55b64..c1517a1 100644
              for( x = 0; x < MAPSIZE_X; x++ ) {
                  for( y = 0; y < MAPSIZE_Y; y++ ) {
                      lit_level ll = apparent_light_at( p, vars );
-@@ -7040,6 +7148,7 @@ void map::update_visibility_cache( const int zlev )
+@@ -7040,6 +7150,7 @@ void map::update_visibility_cache( const int zlev )
                      sm_squares_seen[ x / SEEX ][ y / SEEY ] += ( ll == lit_level::BRIGHT || ll == lit_level::LIT );
                  }
              }
@@ -269,7 +271,7 @@ index 0b55b64..c1517a1 100644
          } else {
              for( x = 0; x < MAPSIZE_X; x++ ) {
                  for( y = 0; y < MAPSIZE_Y; y++ ) {
-@@ -8120,6 +8229,12 @@ void map::save()
+@@ -8120,6 +8231,12 @@ void map::save()
  void map::load( const tripoint_abs_sm &w, const bool update_vehicle,
                  const bool pump_events )
  {
