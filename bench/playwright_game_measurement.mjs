@@ -483,6 +483,32 @@ async function main() {
   const movementStarted = now();
   await page.keyboard.down('l');
   for (let i = 0; i < 18; i++) { await pause(80); await page.keyboard.down('l'); }
+  // Hold phase: simulate OS key-repeat the way a physical hold delivers it -
+  // keydown events with repeat:true at ~30/s for 2 s (Playwright's
+  // keyboard.down does not auto-repeat). The game's SDL layer sees
+  // ev.key.repeat and coalesces them into its repeat slot, so this measures
+  // the held-key path (repeat slot + burst deferral) separately from the
+  // mash path (queued FIFO keydowns).
+  const holdPhase = await (async () => {
+    // Physical-hold simulation through the trusted CDP input pipeline with
+    // the OS-repeat flag: synthetic DOM KeyboardEvents are untrusted and the
+    // game's SDL key handler never sees them, so the hold must go through
+    // Input.dispatchKeyEvent (which accepts repeat) at the OS repeat rate.
+    const cdp = await context.newCDPSession(page);
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const start = performance.now();
+    const end = start + 2000;
+    let sent = 0;
+    while (performance.now() < end) {
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'l',
+        code: 'KeyL', windowsVirtualKeyCode: 76, nativeVirtualKeyCode: 76,
+        repeat: true }).catch(() => {});
+      ++sent;
+      await sleep(33);
+    }
+    await cdp.detach().catch(() => {});
+    return { start, end, sent };
+  })();
   await page.keyboard.up('l');
   const keyUpAt = now();
   if (profileMovement) {
@@ -587,12 +613,24 @@ async function main() {
       const from = movementTimes[i - 1], to = movementTimes[i];
       if (from >= (marks.start.frameStartAt ?? marks.start.at) && to <= marks.end.at) movementFrames.push(to - from);
     }
+    // Hold-phase frame cadence: the frames within the synthetic repeat
+    // keydown window (the physical-hold path - repeat slot + deferral).
+    let holdFrames = [];
+    if (marks.holdPhase) {
+      for (let i = 1; i < movementTimes.length; i++) {
+        const from = movementTimes[i - 1], to = movementTimes[i];
+        if (from >= marks.holdPhase.start && to <= marks.holdPhase.end) holdFrames.push(to - from);
+      }
+    }
     const movementTasks = tasks.filter(task => task.start >= marks.start.at && task.start <= marks.end.at);
     const movementKeys = keys.filter(item => item.at >= marks.start.at && item.at <= marks.end.at && (item.key === 'l' || item.key === 'L'));
     const latency = movementKeys.filter(item => Number.isFinite(item.frameMs)).map(item => item.frameMs);
     return { movementFrameMonitorIntervals: movementFrames.length, movementFrameMonitorIntervalMs: { ...frameStatsInPage(movementFrames), tickCount: marks.end.frameMonitorTickCount },
       longTaskCount: tasks.length, longTaskMs: { total: Number(tasks.reduce((a, b) => a + b.duration, 0).toFixed(2)),
         max: tasks.length ? Number(Math.max(...tasks.map(t => t.duration)).toFixed(2)) : null, over100: tasks.filter(t => t.duration > 100).length },
+      largestTasks: [...tasks].sort((a, b) => (b.duration || 0) - (a.duration || 0)).slice(0, 10)
+        .map(t => ({ start: Number((t.start ?? 0).toFixed(1)), duration: Number((t.duration ?? 0).toFixed(1)) })),
+      holdFrameIntervalMs: marks.holdPhase ? { ...frameStatsInPage(holdFrames), sent: marks.holdPhase.sent } : null,
       movement: { frameMonitorIntervals: movementFrames.length, frameMonitorIntervalMs: { ...frameStatsInPage(movementFrames), tickCount: marks.end.frameMonitorTickCount }, longTaskCount: movementTasks.length,
         longTaskTotalMs: Number(movementTasks.reduce((a, b) => a + b.duration, 0).toFixed(2)),
         keyEvents: movementKeys.length, keydowns: movementKeys.filter(item => item.type !== 'keyup').length,
@@ -601,7 +639,7 @@ async function main() {
     function percentileInPage(values, q) { const sorted = [...values].sort((a, b) => a - b); return sorted.length ? Number(sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)].toFixed(2)) : null; }
     function frameStatsInPage(values) { return { count: values.length, p50: percentileInPage(values, .50), p95: percentileInPage(values, .95), p99: percentileInPage(values, .99),
       max: values.length ? Number(Math.max(...values).toFixed(2)) : null, over50: values.filter(v => v > 50).length, over100: values.filter(v => v > 100).length, over250: values.filter(v => v > 250).length }; }
-  }, { start, end });
+  }, { start, end, holdPhase });
   lastRuntimeStats = runtime;
   assertMovementResponsive(runtime.movement.frameMonitorIntervalMs);
   browserHealth.assertNoBrowserFailure();

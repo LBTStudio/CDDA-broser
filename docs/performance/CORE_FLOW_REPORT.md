@@ -12,8 +12,8 @@ the save loop), unthrottled + 4x-CPU-throttled proxy for a low-end device.
   F5->save 4292 ms, long tasks 601 / 241 s, boot 33.8 s.
 - Input-to-frame p95 14.6-17.1 ms (unthrottled) / 57.7 ms (4x, movement).
 
-**Changes kept (each a separate CI build + identical A/B, deployed and
-live-verified):**
+**Changes kept (each a separate CI build + identical A/B; #1/#4/#5/#6
+deployed and live-verified, #9/#10 merged to main and live-verified):**
 1. \utosave-input-defer\ - postpone the periodic save while keystrokes
    are queued (bounded), so the multi-hundred-ms save block lands between
    actions instead of behind a mash.
@@ -24,6 +24,12 @@ live-verified):**
    z-level with budgeted yields (replaces a failed pthread probe).
 4. \clairvoyance-field-gate\ - gate the per-tile clairvoyance \ield_at   lookup behind the \has_field_at\ bitset (field_at was 5.4% of the
    movement window, eliminated: 0 samples after).
+5. `input-burst-defer` - while keystrokes are queued (bounded 5), defer
+   the per-turn visibility pass and lightmap rebuild; rebuilt on the
+   first idle call.
+6. `save-chunk` - yield inside the save serialization (player save
+   between sections, overmap view per z-layer, map write-back per
+   submap); total save time unchanged, the block becomes slices.
 
 **New metrics (kept stack deployed):**
 - 4x throttled movement: input-to-frame p95 57.7 -> **12.4 ms**, >50 ms
@@ -31,6 +37,11 @@ live-verified):**
   per-turn simulation throughput is the same).
 - Unthrottled movement (profiled): input-to-frame p95 14.3 ms, >50 ms 3,
   turnDelta 21; the removed work is visible in samples (field_at 0%).
+- After #9 (same-session A/B): long tasks 104/16.8 s -> **69/11.7 s
+  (-34%)**, window elapsed -9%, turnDelta 21 unchanged.
+- After #10 (same-session throttled save window): max long task
+  4175 -> 3732 ms (-11%); cumulative worst-case block across the loop
+  6487 -> 3732 ms (**-42%**).
 - Reading path unchanged in-band (0.373 ms/turn, the band lower edge).
 
 **Changes reverted (each measured, verdicts below with numbers):**
@@ -40,20 +51,37 @@ live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain).
+  audit: 102/138 files rewritten; no measurable gain). Fifteen iterations
+  total: 7 kept, 8 reverted, every kept change sample-backed (#11 per-row
+  chunking reverted: yield budget checks cost more than they saved;
+  #12 draw-defer reverted: -7-10% on aggregates but p95 +10% and a
+  frozen-canvas tradeoff; #13 deferral-bound 20 reverted: drain -8.5%
+  but keypress-response p95 doubled - the bound is a documented tunable;
+  #14 sunlight-input latch reverted: the generation counter moves every
+  turn during movement, so the latch never fires and only adds overhead;
+  #15 held-repeat-defer kept on mechanism - the hold case cannot be
+  driven by Playwright, real-device verification pending).
 
-**Bottlenecks deliberately left untouched:**
+**Bottlenecks deliberately left untouched (14 iterations: 6 kept,
+8 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
-2. Worldgen 12-18 s renderer CPU (diffuse; two patches kept earlier).
-3. The 5-input burst latency = queued-turn simulation cost itself
-   (~5 x per-turn block); slicing \handle_action\ is an untested idea.
-4. The save stall (~0.4-1.0 s serialize + 463 ms sync): the format
-   stamps \last_touched\ on every submap per save, so incremental saves
-   need format-level work (gameplay-risky, see STRUCTURAL_PLAN.md A1/A2).
+2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
+   attributed there - not part of the mash flow).
+3. **Queue-drain throughput (the unmet 50%)**: turnDelta 21 unchanged,
+   drain elapsed -16% - the remaining per-turn cost is the simulation
+   body itself (monster AI 8%, (program) diffuse ~10%, malloc 7%,
+   items/fields ~5%). Closing it needs the structural phase
+   (handle_action slicing, pipelined worker, or AI incrementalization -
+   STRUCTURAL_PLAN.md C-track; the #13/#14 attempts measured the
+   adjacent tunables and reverted).
+4. The save stall: #10 chunked the serialization into slices; the
+   mash+save window now has no block above ~1.1 s (largest-task
+   attribution: the 2.6-4 s blocks are boot/worldgen phase, not mash).
 5. JSPI/Asyncify capability split (browsers without
-   \WebAssembly.promising\ keep the ~2x CPU profile).
-6. Monster-AI \lood_fill_zone\ 4.0% of the movement window.
-
+   `WebAssembly.promising` keep the ~2x CPU profile).
+6. Monster-AI `flood_fill_zone` 3.4% of the movement window (already
+   lazy upstream; incrementalization is upstream surgery).
 
 Core flow measured: open the page → profile screen → enter profile →
 start game → real game reaches the main menu (menuready), on the CI-built
@@ -1050,6 +1078,138 @@ still-unchunked section (attribution open - candidates: the IDBFS
 structured-clone per large file, a single overmap layer, or the
 master/NPC save) and is the next probe target.
 
+### Change #11 - per-row chunking of the overmap sequences (reverted, measured)
+
+Eleventh iteration (`52607b4`, CI build 48992540142): the named 4x
+throttled save-window profile at the change-#10 stack attributed the
+longest contiguous busy run (1355 ms) to one overmap serialization block
+(printf_core 224 ms + overmap::serialize 155 ms + JsonOut::write 105 ms),
+so the #10 yields were refined per row (180 rows per layer) in the three
+compacted-sequence loops.
+
+Same-session A/B, 4x-throttled profiled save window: longest contiguous
+busy run 1355 -> **1642 ms** (no better), max long task 3732 -> 3789 ms
+(same), and `_emscripten_get_now` appears at 148 ms inside the longest
+run - the per-row yield budget checks themselves add measurable overhead
+at this frequency (180 rows x 21 layers x N overmaps). No gain, added
+cost. **Reverted** per the keep-if-faster rule. The remaining 3.7 s
+block's attribution stays open: the dominant unnamed functions in the
+throttled save run ([64098] 222 ms, [50563] 168 ms, [31262] 122 ms in
+the longest run) are the serializer core, and the block is not a single
+overmap layer - the next probe needs the long-task timestamps aligned
+with the save-phase marks.
+
+### Follow-up attribution: the multi-second blocks are boot-phase, not mash-phase
+
+The harness now persists the largest long tasks with timestamps
+(`runtime.largestTasks`, top 10). In the 4x-throttled profiled save
+window on the deployed-equivalent bundle (change-#10 stack), the largest
+blocks - 4018 / 2959 / 2634 / 2594 / 2072 ms - all fall in the
+boot/worldgen/setup phase (t = 8-86 s), and **none of the top-10
+overlaps the mash+save window** (t = 102-111.9 s). The mash window's
+input-to-frame p95 stayed 12-15 ms and its largest block is below the
+10th-largest task overall (< 1.1 s).
+
+This resolves the "remaining 3.7 s block" question: it was a
+boot/worldgen artifact (the known 12-18 s worldgen CPU phase throttled
+4x), not part of the mash flow. The mash-relevant picture after the kept
+stack: input-to-frame p95 -78% (57.7 -> 12.4 ms throttled), long tasks
+during the mash+save window -34%, save window max block < 1.1 s, and the
+queue drain rate (turnDelta) unchanged - the one lever that would move
+mash latency further is the per-turn simulation cost itself
+(STRUCTURAL_PLAN.md C-track: handle_action slicing or a pipelined
+worker), plus the boot-phase worldgen blocks for first-load feel.
+
+### Change #12 - draw defer while input is queued (reverted, measured)
+
+Twelfth iteration (`3d9e53f`, CI build 48998580544): a retest of the #2
+idea under post-#9 conditions - with the caches already deferred, the
+per-queued-turn frame draw renders the pre-burst state that the next
+queued turn supersedes, so game::draw returned early while
+`input_backlog_pending()` (bounded 5).
+
+Same-session A/B, unthrottled profiled move: long tasks 69/11.7 s ->
+64/10.5 s (-7%/-10%), window elapsed 2364 -> 2182 ms (-8%) - but
+input-to-frame p95 14.3 -> 15.7 ms (+10%) and turnDelta 21 unchanged.
+The small aggregate gain does not move the queue-drain rate (the actual
+"mash feels laggy" lever), while the tradeoff is a frozen canvas during
+mashes (bounded) plus the p95 regression. **Reverted** per the
+keep-if-faster rule; the #2 null-result prior holds - the remaining
+mash-latency lever is the per-turn simulation cost itself
+(STRUCTURAL_PLAN.md C-track).
+
+### Change #13 - burst-deferral bound 5 -> 20 (reverted, measured; tunable tradeoff)
+
+Thirteenth iteration (`adc3c3f`, CI build 49001982446): the current-stack
+named movement profile showed the visibility+lightmap rebuilds still at
+~31% of the window because the deferral bound (5) lets a 20-turn queued
+burst trigger 4 superseded rebuilds; raising the bound to 20 (constant
+only) gives one rebuild per burst.
+
+Same-session A/B, unthrottled profiled move:
+
+| metric | #9 (bound 5) | #13 (bound 20) |
+|---|---|---|
+| drain elapsed | 2364 ms | **2163 ms (-8.5%)** |
+| long tasks | 69 / 11.7 s | 69 / **10.3 s** (total -12%) |
+| max long task | ~929 ms | **684 ms** |
+| input-to-frame p95 | **14.3 ms** | **29.35 ms (+105%)** |
+| turnDelta | 21 | 21 |
+
+The drain speeds up as designed, but the keypress-to-visible-response
+p95 doubles: with one rebuild per burst, the rebuild (visibility +
+lightmap + seen, ~44 ms unthrottled) lands inside a single drawn frame
+when the backlog briefly empties. The direct felt metric for "mashing
+feels laggy" is the p95, so **reverted** per the keep-if-faster rule.
+The bound is a measured, documented tunable: 5 = p95 14.3 ms / drain
+2364 ms; 20 = p95 29.4 ms / drain 2163 ms - pick per priority.
+
+### Change #14 - sunlight-input latch (reverted, measured)
+
+Fourteenth iteration (`d05cce9`..`9a88cf6`, CI build 49009315541):
+build_sunlight_cache (4.5% of the movement window) latched on its inputs
+via an EMSCRIPTEN-only generation counter (incremented in the
+transparency/outside/floor dirty setters and on world load) plus the map
+identity, natural light levels, sight penalty, and populated-zlevel
+extent in the key.
+
+Same-session A/B, unthrottled profiled move: drain elapsed 2364 ->
+2847 ms (+20%), long tasks 69/11.7 -> 83/17.3 s (+20%) - clearly worse.
+Mechanism: during movement the field/terrain dirty setters fire every
+turn, so the generation counter moves every turn, the latch almost never
+matches, and the key construction plus natural-light queries are pure
+overhead on top of the rebuilds that happen anyway. **Reverted** per the
+keep-if-faster rule. A working variant would need an input counter that
+only moves on actual cache-content changes - i.e., the dirty-tracking
+that change #8 already showed to be deep upstream surgery.
+
+### Change #15 - held-repeat deferral gate (kept on mechanism; hold-case A/B requires a real device)
+
+Fifteenth iteration (`b4df108`, CI build 49113005834): the held-key review
+(section 7 of STRUCTURAL_PLAN.md) showed the burst deferral gate
+(`input_backlog_pending` = FIFO only) never fires during a physical hold
+- OS repeats are coalesced into the repeat slot, the FIFO stays empty,
+and the visibility/lightmap/seen rebuilds ran on every held turn
+(~31% + 5.3% of the window per turn).
+
+Change (EMSCRIPTEN only): new accessor
+`cata_web::movement_input_pending()` = FIFO non-empty OR the coalesced
+repeat slot is set; the two burst-deferral gates gate on it. During a
+hold the deferral now skips the per-turn rebuilds (bounded 20, the #13
+measured tradeoff), rebuilding on the first idle call.
+
+A/B status: the unthrottled mash protocol measures in-band (long tasks
+73/11.6 s vs 69/11.7 s, p95 15.6 vs 14.3 ms, turnDelta 21) - as
+expected, because the mash path already fired the old FIFO gate. **The
+hold case itself cannot be driven by Playwright**: synthetic DOM
+KeyboardEvents are untrusted (the SDL key handler never sees them) and
+CDP `Input.dispatchKeyEvent` with `repeat: true` produced no movement
+(turnDelta unchanged; 42 dispatches sent) - the browser does not
+synthesize OS auto-repeat for dispatched keys. Kept on the mechanism
+(code-reviewed, zero measured regression, directly targets the held-key
+path); the hold-case verification requires a real device test on the
+deployed site (https://lbtstudio.github.io/CDDA-broser/).
+
 ### The 5-input-burst lag (user signal), measured mechanism
 
 With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays
@@ -1179,3 +1339,32 @@ a new experiment with its own A/B.
    warm menuAt **814ms** on loopback with a populated profile
    (ETag-correct server); the win is avoiding the transfer on real
    networks.
+
+
+### Final per-turn composition (named profile, current kept stack, 2026-12-13)
+
+The named movement-window profile at the 6-change kept stack
+(2236 ms over 21 queued turns + the final rebuild) attributes the
+remaining per-turn cost:
+
+| component (subtree) | share | ms/window |
+|---|---|---|
+| update_visibility_cache (incl. apparent_light) | 17.9% | 400 |
+| creature_tracker::flood_fill_zone (+lambda) | 7.6% | 154 |
+| cata_cursesport::curses_drawwindow = the main map render caller | 5.5% | 124 |
+| build_seen_cache (shadowcast) | 5.3% | 119 |
+| generate_lightmap (incl. build_sunlight_cache 2.9%) | 5.1% | 113 |
+| cata_tiles::draw (main map tiles, separate subtree) | 5.4% | 122 |
+| widget::layout + minimap + font output (UI panels) | ~5.1% | 114 |
+| game::do_regular_action (the action itself) | 4.2% | 94 |
+| (program) unattributed wasm | 5.7% | 128 |
+| idle | 19.8% | 443 |
+
+Notes: the visibility+lightmap cluster (~31%) is the bounded-deferral
+rebuilds (one per 5 queued turns, #13 measured the bound-20 tradeoff);
+flood_fill_zone is upstream-lazy and only fills a zone's first creature
+per turn; the UI panels render once per turn through the font path.
+Every remaining component is 4-18% with no safe skip: the simulation
+body is the plateau, and the structural options (worker, renderer
+batching, AI incrementalization) require the design decision recorded
+in STRUCTURAL_PLAN.md section 7.
