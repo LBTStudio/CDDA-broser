@@ -29,6 +29,44 @@ EMSCRIPTEN-only; native #else byte-identical. 28 patches apply;
 verify-static PASS; run-tests.sh PASS 21 / FAIL 0 / SKIP 23. A/B pending.
 
 --- 
+diff --git a/src/level_cache.h b/src/level_cache.h
+index 080c1e6..a1edf83 100644
+--- a/src/level_cache.h
++++ b/src/level_cache.h
+@@ -81,6 +81,33 @@ struct level_cache {
+ 
+         // stores resulting apparent brightness to player, calculated by map::apparent_light_at
+         cata::mdarray<lit_level, point_bub_ms> visibility_cache;
++
++#if defined(EMSCRIPTEN)
++        // [CDDA-BROWSER] Incremental visibility (change #17): the per-tile
++        // apparent-light components from the last visibility pass, plus the
++        // input snapshots that pass consumed. The next pass recomputes only
++        // the tiles whose seen/camera/lm inputs differ from the snapshots and
++        // reclassifies the rest from the stored components (O(1) per tile).
++        struct apparent_light_components {
++            lit_level ll;
++            float apparent_light;
++            bool obstructed;
++            bool abs_obstructed;
++            bool valid;
++        };
++        cata::mdarray<apparent_light_components, point_bub_ms> al_components;
++        cata::mdarray<float, point_bub_ms> seen_prev;
++        cata::mdarray<float, point_bub_ms> camera_prev;
++        cata::mdarray<four_quadrants, point_bub_ms> lm_prev;
++        bool vis_inputs_snapshotted = false;
++        uint32_t vis_inputs_gen_seen = 0;
++        bool vis_vars_unchanged = false;
++        bool vis_recoil_aiming = false;
++        int vis_unimpaired_range = 0;
++#if defined( CATA_WEB_VERIFY_INCREMENTAL )
++        cata::mdarray<lit_level, point_bub_ms> al_verify_shadow;
++#endif
++#endif
+         std::bitset<MAPSIZE_X *MAPSIZE_Y> map_memory_cache_dec;
+         std::bitset<MAPSIZE_X *MAPSIZE_Y> map_memory_cache_ter;
+         std::bitset<MAPSIZE *MAPSIZE> field_cache;
 diff --git a/src/lightmap.cpp b/src/lightmap.cpp
 index e048477..1ac2262 100644
 --- a/src/lightmap.cpp
@@ -71,7 +109,7 @@ index e048477..1ac2262 100644
  {
      if( !inbounds( t ) ) {
 diff --git a/src/map.cpp b/src/map.cpp
-index 0b55b64..277610f 100644
+index 0b55b64..8b1863e 100644
 --- a/src/map.cpp
 +++ b/src/map.cpp
 @@ -1,6 +1,7 @@
@@ -82,7 +120,15 @@ index 0b55b64..277610f 100644
  
  #include <algorithm>
  #include <array>
-@@ -308,6 +309,9 @@ static submap null_submap;
+@@ -236,6 +237,7 @@ namespace cata_web
+ // Defined in sdltiles.cpp over the pending input FIFO (see do_turn.cpp).
+ bool input_backlog_pending();
+ bool movement_input_pending();
++bool movement_input_pending();
+ } // namespace cata_web
+ #endif
+ 
+@@ -308,6 +310,9 @@ static submap null_submap;
  void map::set_transparency_cache_dirty( const int zlev )
  {
      if( inbounds_z( zlev ) ) {
@@ -92,7 +138,7 @@ index 0b55b64..277610f 100644
          get_cache( zlev ).transparency_cache_dirty.set();
      }
  }
-@@ -316,6 +320,9 @@ void map::set_transparency_cache_dirty( const tripoint_bub_ms &p, bool field )
+@@ -316,6 +321,9 @@ void map::set_transparency_cache_dirty( const tripoint_bub_ms &p, bool field )
  {
      if( inbounds( p ) ) {
          const tripoint_bub_sm smp = coords::project_to<coords::sm>( p );
@@ -102,7 +148,7 @@ index 0b55b64..277610f 100644
          get_cache( smp.z() ).transparency_cache_dirty.set( smp.x() * MAPSIZE + smp.y() );
          if( !field ) {
              get_creature_tracker().invalidate_reachability_cache();
-@@ -7033,6 +7040,73 @@ void map::update_visibility_cache( const int zlev )
+@@ -7033,6 +7041,72 @@ void map::update_visibility_cache( const int zlev )
          int &x = p.x();
          int &y = p.y();
          if( any_visibility ) {
@@ -113,8 +159,7 @@ index 0b55b64..277610f 100644
 +            // and clairvoyance checks, the vision_threshold, g_light_level,
 +            // and sm). Recompute the expensive helper only for tiles whose
 +            // seen/camera/lm inputs differ from the snapshots the previous
-+            // pass consumed (plus the boundary ring and the first pass after
-+            // any invalidation), and reclassify the rest from the stored
++            // pass consumed, and reclassify the rest from the stored
 +            // components in O(1). The verification build (defined
 +            // CATA_WEB_VERIFY_INCREMENTAL) re-runs the full pass per tile and
 +            // asserts zero diff, proving the input set is complete.
@@ -184,8 +229,21 @@ index 0b55b64..277610f 100644
          } else {
              for( x = 0; x < MAPSIZE_X; x++ ) {
                  for( y = 0; y < MAPSIZE_Y; y++ ) {
+@@ -8120,6 +8195,12 @@ void map::save()
+ void map::load( const tripoint_abs_sm &w, const bool update_vehicle,
+                 const bool pump_events )
+ {
++#if defined(EMSCRIPTEN)
++    // [CDDA-BROWSER] New submaps invalidate the incremental visibility pass
++    // even when the generation counter did not move (fresh caches, fresh
++    // world).
++    ++vis_inputs_generation;
++#endif
+     map &main_map = get_map();
+     // It used to be unsafe to load a map that overlaps with the primary map;
+     // Show an info line in tests to help track new errors
 diff --git a/src/map.h b/src/map.h
-index 846d14f..6f8a395 100644
+index e2dd276..4b1d7f0 100644
 --- a/src/map.h
 +++ b/src/map.h
 @@ -95,6 +95,15 @@ struct wrapped_vehicle {
