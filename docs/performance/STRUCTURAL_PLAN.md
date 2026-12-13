@@ -229,7 +229,7 @@ Reviewed options:
 | B. deferral-bound tunable | #13 measured: bound 20 = drain -8.5% but keypress-response p95 x2; bound 5 = p95 14.3 ms | up to -8.5% drain | zero (one constant) | documented tunable, pick per priority |
 | C. pipelined visibility/lightmap worker (C1) | move the deferred rebuilds off the sim thread | removes most of the per-5-turn rebuild cost (~10-20% of a burst) | multi-day; pthread hang precedent | structural phase, needs design decision |
 | D. WebGL renderer batching/instancing | the draw bucket (3-21% depending on cache state): PrepQueueCmdDraw, per-tile uploads | 5-15% of per-turn cost | multi-day, no gameplay risk | structural phase |
-| E. monster-AI / zone incrementalization | flood_fill_zone 3.4% (already lazy upstream), AI 8% total | 3-8% each | deep upstream surgery | not recommended |
+| E. monster-AI / zone incrementalization | flood_fill_zone 3.4% self / 7.6% subtree (already lazy upstream: fills only on invalidation or first-creature-per-zone), AI 8% total | 3-8% each | the BFS span loop cannot be usefully sliced: MessageChannel yields interleave input but the frame still blocks (the 142 ms block stays), and PAINT-resume adds a 16 ms wait per z-level (21 levels = +340 ms wall time, slower than the block - the #11 lesson) | **analyzed, dead end** |
 | F. turn coalescing for held repeats | already implemented (repeat slot) | none - no backlog exists | - | done |
 
 Recommendation: A gives the requested 50% for held-key travel today at
