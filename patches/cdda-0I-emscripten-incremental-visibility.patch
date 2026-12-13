@@ -109,7 +109,7 @@ index e048477..1ac2262 100644
  {
      if( !inbounds( t ) ) {
 diff --git a/src/map.cpp b/src/map.cpp
-index 0b55b64..8b1863e 100644
+index 0b55b64..894c034 100644
 --- a/src/map.cpp
 +++ b/src/map.cpp
 @@ -1,6 +1,7 @@
@@ -148,7 +148,7 @@ index 0b55b64..8b1863e 100644
          get_cache( smp.z() ).transparency_cache_dirty.set( smp.x() * MAPSIZE + smp.y() );
          if( !field ) {
              get_creature_tracker().invalidate_reachability_cache();
-@@ -7033,6 +7041,72 @@ void map::update_visibility_cache( const int zlev )
+@@ -7033,6 +7041,69 @@ void map::update_visibility_cache( const int zlev )
          int &x = p.x();
          int &y = p.y();
          if( any_visibility ) {
@@ -175,10 +175,7 @@ index 0b55b64..8b1863e 100644
 +                    const bool inputs_changed = !incremental_ok ||
 +                        lv.seen_cache[x][y] != lv_mut.seen_prev[x][y] ||
 +                        lv.camera_cache[x][y] != lv_mut.camera_prev[x][y] ||
-+                        lv.lm[x][y][0] != lv_mut.lm_prev[x][y][0] ||
-+                        lv.lm[x][y][1] != lv_mut.lm_prev[x][y][1] ||
-+                        lv.lm[x][y][2] != lv_mut.lm_prev[x][y][2] ||
-+                        lv.lm[x][y][3] != lv_mut.lm_prev[x][y][3] ||
++                        lv.lm[x][y].values != lv_mut.lm_prev[x][y].values ||
 +                        !lv_mut.al_components[x][y].valid;
 +                    if( inputs_changed ) {
 +                        const apparent_light_info a = apparent_light_helper( lv, p );
@@ -221,7 +218,7 @@ index 0b55b64..8b1863e 100644
              for( x = 0; x < MAPSIZE_X; x++ ) {
                  for( y = 0; y < MAPSIZE_Y; y++ ) {
                      lit_level ll = apparent_light_at( p, vars );
-@@ -7040,6 +7114,7 @@ void map::update_visibility_cache( const int zlev )
+@@ -7040,6 +7111,7 @@ void map::update_visibility_cache( const int zlev )
                      sm_squares_seen[ x / SEEX ][ y / SEEY ] += ( ll == lit_level::BRIGHT || ll == lit_level::LIT );
                  }
              }
@@ -229,7 +226,7 @@ index 0b55b64..8b1863e 100644
          } else {
              for( x = 0; x < MAPSIZE_X; x++ ) {
                  for( y = 0; y < MAPSIZE_Y; y++ ) {
-@@ -8120,6 +8195,12 @@ void map::save()
+@@ -8120,6 +8192,12 @@ void map::save()
  void map::load( const tripoint_abs_sm &w, const bool update_vehicle,
                  const bool pump_events )
  {
@@ -243,7 +240,7 @@ index 0b55b64..8b1863e 100644
      // It used to be unsafe to load a map that overlaps with the primary map;
      // Show an info line in tests to help track new errors
 diff --git a/src/map.h b/src/map.h
-index e2dd276..4b1d7f0 100644
+index e2dd276..6f8a395 100644
 --- a/src/map.h
 +++ b/src/map.h
 @@ -95,6 +95,15 @@ struct wrapped_vehicle {
@@ -262,3 +259,18 @@ index e2dd276..4b1d7f0 100644
  enum class ter_furn_flag : int;
  struct pathfinding_cache;
  struct pathfinding_settings;
+@@ -465,6 +474,14 @@ class map
+          * @param cache Currently cached visibility parameters
+          */
+         lit_level apparent_light_at( const tripoint_bub_ms &p, const visibility_variables &cache ) const;
++        /** Classification from precomputed components: everything in
++         * apparent_light_at except the apparent_light_helper call. Used by the
++         * incremental visibility pass to reclassify tiles whose inputs did not
++         * change from stored components (see update_visibility_cache). */
++        lit_level classify_apparent_light( const level_cache &map_cache,
++                                           const tripoint_bub_ms &p,
++                                           const map::apparent_light_info &a,
++                                           const visibility_variables &cache ) const;
+         visibility_type get_visibility( lit_level ll,
+                                         const visibility_variables &cache ) const;
+ 
