@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 23-change measured loop, 2026-12-09..15)
+## Before/after summary (the 24-change measured loop, 2026-12-09..15)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -69,8 +69,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Twenty-three iterations
-  total: 8 kept, 15 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Twenty-four iterations
+  total: 8 kept, 16 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -101,8 +101,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (23 iterations: 8 kept,
-15 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (24 iterations: 8 kept,
+16 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1477,6 +1477,32 @@ false at cast time and the deferral rarely fires - the casts it skips
 in profile were mostly not on the mash path it targets. (The earlier
 deferral keeps measured their gains in the profiled windows where the
 backlog actually forms; a deferral whose gate never opens cannot.)
+
+### Change #24 - sunlight worker (Design 2 phase 1; reverted, measured neutral)
+
+Twenty-fourth iteration (CI build 49345813327): compute
+build_sunlight_cache on a lazily spawned pthread worker from snapshot
+copies of the transparency/floor/outside caches into a scratch buffer;
+generate_lightmap adopts finished results by input key (transparency
+generation + quantized natural light + sight penalty) and otherwise
+reuses the previous snapshot, posting a fresh snapshot task whenever
+the worker is idle - never blocking. JSPI/pthread builds only; the
+Asyncify pair and native take the unchanged synchronous path.
+
+Feasibility (the phase-0 gate): the worker boots and runs in this
+stack with no hang, turnDelta 21 in all runs, and byte-identical
+screenshots - the first working pthread compute in this project after
+the earlier join hang. Median-of-3 A/B vs the #19-stack medians,
+however, is neutral: unthrottled drain 4164 vs 4239 ms, long tasks
+69/11708 vs 66/12305, max block 913 vs 746 ms; CPU-4x drain
+5677 vs 5685 ms, long tasks 161/67394 vs 165/65771, frame p95
+unchanged. **Reverted** per the keep-if-faster rule: after #19 the
+sunlight raycast is already rare in the movement window, so there is
+little main-thread work left to move, and the snapshot copies offset
+the rest. The worker infrastructure risks (thread lifecycle in a
+dual-backend deploy) are not justified by a neutral result. Design 2
+phase 2 (full visibility offload) remains the only untried structural
+lever, gated on accepting one-rebuild-stale visibility.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 

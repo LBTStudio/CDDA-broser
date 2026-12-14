@@ -65,7 +65,6 @@ clairvoyance-field-gate
 input-burst-defer
 held-repeat-defer
 lm-pos-latch
-sunlight-worker
 save-chunk
 "
 
