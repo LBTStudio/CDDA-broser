@@ -1539,7 +1539,10 @@ near spread; the 80 ms spacing never fills the old 64-cap anyway), but
 the burst probe - the closest local analogue of a physical hold at
 device repeat rates - shows the drain 8% faster, the window long-task
 total -27%, and per-keystroke latency p50 6.9 -> 4.9 ms, with
-identical final positions. **Kept on mechanism**: the change bounds the
+identical final positions. A CPU-4x throttled burst run replicates the
+unthrottled result: window long tasks 63/4976 -> 49/3626 (-27%), frame
+p95 100 -> 83.3 ms, drain elapsed 7966 -> 7394 ms (-7%), post-release
+settle delta 0 both sides. **Kept on mechanism**: the change bounds the
 exact symptom the user reported (post-release drain growing with hold
 duration); its acceptance test is the user's real-device hold retest
 on the deployed site, not the local fixture, which cannot build a
