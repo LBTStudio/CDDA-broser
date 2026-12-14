@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 21-change measured loop, 2026-12-09..14)
+## Before/after summary (the 22-change measured loop, 2026-12-09..14)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -69,8 +69,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Twenty-one iterations
-  total: 8 kept, 13 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Twenty-two iterations
+  total: 8 kept, 14 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -100,8 +100,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism - the hold case cannot be
   driven by Playwright, real-device verification pending).
 
-**Bottlenecks deliberately left untouched (21 iterations: 8 kept,
-13 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (22 iterations: 8 kept,
+14 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1421,6 +1421,25 @@ already low, so the saving ceiling was ~1% of whole-run long-task time
 - below the median protocol's detection floor - and the snapshot
 copies (all levels on miss, this level on hit) ate what remained. The
 sunlight/seen-cast cluster stays as upstream computes it.
+
+### Change #22 - flood_fill_zone slicing (reverted, measured)
+
+Twenty-second iteration (CI build 49296666772): budgeted
+CATA_WEB_YIELD() every 1024 visited tiles inside
+creature_tracker::flood_fill_zone's visit lambda, so a single zone fill
+cannot freeze the frame. Pre-registered keep criteria: frame p95/max
+and max long task improve beyond spread without drain regression.
+
+Median-of-3 A/B vs the #19-stack medians: unthrottled drain elapsed
+4618 vs 4239 ms (+9%), long tasks 76/14326 vs 66/12305, max block
+891 vs 746 ms; CPU-4x drain 5488 vs 5685 ms (-3%), long tasks
+166/66873 vs 165/65771, max block 4873 vs 4708 ms, frame p95 unchanged
+(66.7 ms). turnDelta 21 everywhere, screenshots identical. **Reverted**:
+neutral at CPU-4x, slightly worse unthrottled - in this fixture
+(population 0, sparse wildlife) the fills are short, so the yields
+only add checks; the slicing would only pay in dense-monster play,
+which this protocol does not exercise. The flood_fill cluster
+(~4% of busy self-time here) stays upstream.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
