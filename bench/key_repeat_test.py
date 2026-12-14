@@ -162,6 +162,15 @@ static void key(int sym, bool repeat = false, int type = SDL_KEYDOWN, int mod = 
 static void focus(int event) {
     SDL_Event ev; ev.type = SDL_WINDOWEVENT; ev.window.event = event; events.push_back(ev);
 }
+// change #25 bounds the pending-input FIFO at 12 events; overflow drops
+// the OLDEST queued event, so n > k consecutive presses are observed as
+// the last k in order. Mirror that here instead of assuming unbounded
+// FIFO retention.
+static int expected_press(int i, int n) {
+    const int k = 12;
+    return n <= k ? 100 + i : 100 + (n - k) + i;
+}
+
 int main() {
     unsigned cases = 0;
     // Slow consumer: any repeat burst followed by release leaves one initial tap.
@@ -183,7 +192,9 @@ int main() {
     for(int delay : {-1, 0, 10}) for(int n = 1; n <= 60; ++n) {
         reset_state(); inputdelay = delay;
         for(int i = 0; i < n; ++i) { key(100 + i); key(100 + i, false, SDL_KEYUP); }
-        for(int i = 0; i < n; ++i) { if(i % 2 == 0) pump(); assert(consume(0) == 100 + i); }
+        const int kept = n <= 12 ? n : 12;
+        for(int i = 0; i < kept; ++i) { if(i % 2 == 0) pump(); assert(consume(0) == expected_press(i, n)); }
+        assert(consume(0) == 0);
         inputdelay = 0; assert(consume(0) == 0); ++cases;
     }
     // The newest SDL keydown must not overtake older queued taps.
