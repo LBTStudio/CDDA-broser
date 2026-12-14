@@ -102,7 +102,10 @@ jobs:
   plan:
     name: 計画
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 20 minutes was enough when the source-prepare step ran ~2.4 min, but
+    # the step (patch apply + bench verification harnesses) hit the ceiling
+    # twice in a row on slower runners and cancelled the whole run.
+    timeout-minutes: 60
 
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
