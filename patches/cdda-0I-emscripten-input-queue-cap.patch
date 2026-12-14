@@ -1,0 +1,38 @@
+CDDA 0.I browser: bound the pending-input backlog at 12 events
+(change #25).
+
+Real-device hold test (2026-12-15): holding a movement key accumulates
+lag roughly equal to the hold duration, and movement keeps executing
+for a while after release. The pending-input FIFO (input-queue patch)
+holds up to 64 stashed key events; at live turn rates that is seconds
+of queued movement draining after release. Bound it at 12: far beyond
+what a human can deliberately tap inside one turn-processing window
+(so deliberate presses are unaffected), while capping the post-release
+drain to ~12 turns. Overflow still drops the oldest queued event, as
+before. OS auto-repeat already coalesces into the single
+pending_key_repeat slot and is unaffected.
+
+EMSCRIPTEN-only (the queue exists only there). Apply after
+lm-pos-latch, before save-chunk. A/B pending: the standard move
+protocol (80 ms key spacing) cannot build a backlog, so judgement is
+by a fast-send burst probe plus the user's real-device retest.
+
+--- 
+diff --git a/src/sdltiles.cpp b/src/sdltiles.cpp
+index b7817b6..becb902 100644
+--- a/src/sdltiles.cpp
++++ b/src/sdltiles.cpp
+@@ -206,7 +206,12 @@ input_event last_input;
+ // Deliberate presses keep their FIFO order. OS auto-repeat is a revocable,
+ // single pending intent, NOT a backlog of future game turns.
+ static std::deque<input_event> pending_input_queue;
+-static constexpr size_t pending_input_queue_max = 64;
++// [CDDA-BROWSER] (change #25) Backlog cap: 64 queued inputs can mean
++// seconds of movement draining after the key is released (real-device
++// report: lag roughly equal to hold duration). 12 queued inputs is far
++// beyond what a human can deliberately tap inside one turn-processing
++// window, and bounds the post-release drain to ~12 turns.
++static constexpr size_t pending_input_queue_max = 12;
+ static std::optional<SDL_Keysym> pending_key_repeat;
+ static bool web_repeat_focused = true;
+ static input_event sdl_keysym_to_keycode_evt( const SDL_Keysym &keysym );

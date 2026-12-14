@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 19-change measured loop, 2026-12-09..14)
+## Before/after summary (the 25-change measured loop, 2026-12-09..15)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -37,6 +37,12 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
    Playwright, so its acceptance test is a real-device hold on the
    deployed site (pending). #17 incremental visibility was implemented
    and reverted after A/B showed no gain (see its section below).
+9. `input-queue-cap` (#25, burst-probe A/B) - bound the pending-input
+   FIFO at 12 stashed events so post-release drain is capped at ~12
+   turns (real-device hold FAIL: lag ~ hold duration). Burst probe:
+   drain -8%, window long tasks -27%, keystroke latency p50
+   6.9 -> 4.9 ms, identical final positions. Acceptance: user's
+   real-device hold retest.
 8. `lm-pos-latch` (#19, median-of-3 A/B) - key the lightmap regen latch
    on transparency dirty instead of bare player movement: drain elapsed
    -9%/-7%, whole-run long tasks -35%/-29% count and -38%/-26% total,
@@ -69,8 +75,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Nineteen iterations
-  total: 8 kept, 11 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Twenty-five iterations
+  total: 9 kept, 16 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -85,20 +91,24 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   stored-component reuse rarely fired; the per-tile input diff cost more
   than the saved helper work), #18 dark-level BLANK fill (unthrottled
   mixed, every CPU-4x window metric worse; same-bundle baseline spread
-  within the day exceeded the candidate delta). #15 held-repeat
-  defer kept on mechanism - the hold case cannot be driven by Playwright,
-  real-device verification pending.
+  within the day exceeded the candidate delta), #20 zero-coverage probe
+  (median-of-3: drain +28%, long-task total +141% - the bitset scan plus
+  per-tile probe costs more than the calls it saves, closing out the
+  per-tile-skip family with #7/#17/#18). #15 held-repeat
+  defer kept on mechanism - the hold case cannot be driven by Playwright;
+  real-device verification (2026-12-15) came back FAIL on comfort: hold
+  backlog lag ~ hold duration, movement drains after release.
   chunking reverted: yield budget checks cost more than they saved;
   #12 draw-defer reverted: -7-10% on aggregates but p95 +10% and a
   frozen-canvas tradeoff; #13 deferral-bound 20 deployed
   (drain -8.5%, keypress-response p95 x2 - documented tunable);
   #14 sunlight-input latch reverted: the generation counter moves every
   turn during movement, so the latch never fires and only adds overhead;
-  #15 held-repeat-defer kept on mechanism - the hold case cannot be
-  driven by Playwright, real-device verification pending).
+  #15 held-repeat-defer kept on mechanism; real-device hold verification
+  (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (19 iterations: 8 kept,
-11 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (25 iterations: 9 kept,
+16 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1249,6 +1259,21 @@ synthesize OS auto-repeat for dispatched keys. Kept on the mechanism
 path); the hold-case verification requires a real device test on the
 deployed site (https://lbtstudio.github.io/CDDA-broser/).
 
+**Real-device verification (2026-12-15, user report): FAIL on comfort.**
+Holding a movement key accumulates lag roughly equal to the hold
+duration; after releasing, queued movement keeps executing for a while
+before stopping. Small per-turn delays stack into a large backlog
+drain lag - "not comfortable". This is the queue-drain throughput gap
+(the unmet 50%) felt directly: per-turn simulation completes slower
+than the OS key-repeat rate on the user's device, so the input backlog
+grows during the hold and drains after release. The deferral gates do
+not cause the backlog (they skip redraw work, not turns), but the
+bounded-20 visibility deferral makes the display stale during the
+hold and then catch up in a burst. Acceptance for the hold case is
+therefore **not met**; the fix direction is backlog-related (cap or
+coalesce queued movement turns so release stops movement promptly, or
+raise per-turn throughput), tracked as the next change after #24.
+
 ### Change #16 - zone-tag exchange on cross-zone swaps (reverted, measured)
 
 Sixteenth iteration (`63e4631`, CI build 49123127739): flood_fill_zone
@@ -1360,6 +1385,165 @@ and the frame-monitor p95 improves - the latency distribution compresses
 into the 40-55 ms frame quantum instead of tailing to 90 ms. **Kept**:
 drain, whole-run and window long tasks, and max block improve beyond
 the measured spreads in both conditions.
+
+### Post-#19 movement-window profile (cluster ranking for what remains)
+
+Symbolized CDP profile over the movement window on the kept #19 stack
+(named-section build 49256356492; self-time, busy = 2328 ms of 4353 ms
+sampled, remainder is the protocol's fixed waits): apparent_light_at
+223 ms + apparent_light_helper 210 ms + update_visibility_cache self
+33 ms (visibility pass ~20% of busy), build_sunlight_cache 133 ms and
+generate_lightmap 92 ms, cast_horizontal_zlight* (seen casts) ~133 ms
+combined, flood_fill_zone ~97 ms, malloc/free ~67 ms, (program) 210 ms
+runtime overhead, rest diffuse draw/UI/sim. The visibility pass remains
+the largest named cluster.
+
+### Change #20 - cheap zero-coverage probe (reverted, measured)
+
+Twentieth iteration (CI build 49269976311): in the per-level scan,
+precompute the level's fd_clairvoyant tiles into a bitset (scanning only
+field_cache-flagged submaps, replacing #7's per-tile has_field_at
+projection), then per tile: clairvoyant bit or in-range u_clairvoyance
+-> BRIGHT, seen==0 && camera==0 -> BLANK (provably apparent_light_at's
+result there), otherwise the upstream call.
+
+Median protocol vs the #19-stack medians above: the first two
+candidate runs (unthrottled) measured drain elapsed 5389/5469 ms
+(median ~5429 vs 4239, **+28%**), long tasks 120-123 / 29.5-29.8 s
+(vs 66 / 12.3 s), max block 2035 ms both runs (vs 746), window long
+tasks 11 / ~673 ms (vs 3 / 183), key-to-frame p95 26.9 ms (vs 16.7).
+Spreads within the candidate pair were 1-3%, so the regression is
+systematic, not noise; the remaining runs were stopped. turnDelta 21
+and screenshots identical - functionally correct, just slower.
+**Reverted**: the per-level bitset scan over flagged submaps plus the
+per-tile bitset/probe work costs more than the apparent_light_at calls
+it saves - the same conclusion as #7, now confirmed under the median
+protocol. The visibility pass is memory-access bound on the caches the
+probe must read anyway; together #7/#17/#18/#20 close out the
+per-tile-skip family of ideas for this cluster.
+
+### Change #21 - sunlight-base cache (reverted, measured)
+
+Twenty-first iteration (CI build 49284021080), targeting the #2 cluster
+from the post-#19 profile: snapshot build_sunlight_cache's output per
+level in level_cache keyed on a transparency generation counter
+(bumped by the transparency dirty setters and map::load), the quantized
+natural light int, and the weather sight penalty; generate_lightmap
+restores the snapshot instead of re-running the all-levels sunlight
+raycast when the key matches.
+
+Median-of-3 A/B vs the #19-stack medians: unthrottled drain elapsed
+4361 vs 4239 ms (+3%, within spread), long tasks 74/12110 vs 66/12305,
+max block 735 vs 746 ms; CPU-4x drain 5938 vs 5685 ms (+4%), long tasks
+174/69391 vs 165/65771, max block 5953 vs 4708 ms (+26%), window long
+tasks 29/2308 vs 28/2023 ms. No metric improves beyond spread; several
+worsen. turnDelta 21 in all runs and screenshots identical.
+**Reverted**: after #19 the regen count in the movement window is
+already low, so the saving ceiling was ~1% of whole-run long-task time
+- below the median protocol's detection floor - and the snapshot
+copies (all levels on miss, this level on hit) ate what remained. The
+sunlight/seen-cast cluster stays as upstream computes it.
+
+### Change #22 - flood_fill_zone slicing (reverted, measured)
+
+Twenty-second iteration (CI build 49296666772): budgeted
+CATA_WEB_YIELD() every 1024 visited tiles inside
+creature_tracker::flood_fill_zone's visit lambda, so a single zone fill
+cannot freeze the frame. Pre-registered keep criteria: frame p95/max
+and max long task improve beyond spread without drain regression.
+
+Median-of-3 A/B vs the #19-stack medians: unthrottled drain elapsed
+4618 vs 4239 ms (+9%), long tasks 76/14326 vs 66/12305, max block
+891 vs 746 ms; CPU-4x drain 5488 vs 5685 ms (-3%), long tasks
+166/66873 vs 165/65771, max block 4873 vs 4708 ms, frame p95 unchanged
+(66.7 ms). turnDelta 21 everywhere, screenshots identical. **Reverted**:
+neutral at CPU-4x, slightly worse unthrottled - in this fixture
+(population 0, sparse wildlife) the fills are short, so the yields
+only add checks; the slicing would only pay in dense-monster play,
+which this protocol does not exercise. The flood_fill cluster
+(~4% of busy self-time here) stays upstream.
+
+### Change #23 - seen-cast burst deferral (reverted, measured)
+
+Twenty-third iteration (CI build 49310365969): defer build_seen_cache
+and the moncam camera casts in build_map_cache while movement input is
+pending (bounded 20, the same family as the visibility/lightmap
+deferrals), leaving player_prev_pos/player_prev_range stale so the
+first idle call recasts.
+
+Median-of-3 A/B vs the #19-stack medians: unthrottled drain elapsed
+4291 vs 4239 ms, long tasks 76/12992 vs 66/12305, max block
+1209 vs 746 ms; CPU-4x drain 5917 vs 5685 ms, long tasks
+171/69731 vs 165/65771, window long tasks 33/2570 vs 28/2023 ms,
+frame p95 83.3 vs 66.7 ms. No metric improves beyond spread; most are
+slightly worse. turnDelta 21 everywhere, screenshots identical.
+**Reverted**: at this protocol's 80 ms key spacing most turns complete
+before the next keydown arrives, so movement_input_pending is usually
+false at cast time and the deferral rarely fires - the casts it skips
+in profile were mostly not on the mash path it targets. (The earlier
+deferral keeps measured their gains in the profiled windows where the
+backlog actually forms; a deferral whose gate never opens cannot.)
+
+### Change #24 - sunlight worker (Design 2 phase 1; reverted, measured neutral)
+
+Twenty-fourth iteration (CI build 49345813327): compute
+build_sunlight_cache on a lazily spawned pthread worker from snapshot
+copies of the transparency/floor/outside caches into a scratch buffer;
+generate_lightmap adopts finished results by input key (transparency
+generation + quantized natural light + sight penalty) and otherwise
+reuses the previous snapshot, posting a fresh snapshot task whenever
+the worker is idle - never blocking. JSPI/pthread builds only; the
+Asyncify pair and native take the unchanged synchronous path.
+
+Feasibility (the phase-0 gate): the worker boots and runs in this
+stack with no hang, turnDelta 21 in all runs, and byte-identical
+screenshots - the first working pthread compute in this project after
+the earlier join hang. Median-of-3 A/B vs the #19-stack medians,
+however, is neutral: unthrottled drain 4164 vs 4239 ms, long tasks
+69/11708 vs 66/12305, max block 913 vs 746 ms; CPU-4x drain
+5677 vs 5685 ms, long tasks 161/67394 vs 165/65771, frame p95
+unchanged. **Reverted** per the keep-if-faster rule: after #19 the
+sunlight raycast is already rare in the movement window, so there is
+little main-thread work left to move, and the snapshot copies offset
+the rest. The worker infrastructure risks (thread lifecycle in a
+dual-backend deploy) are not justified by a neutral result. Design 2
+phase 2 (full visibility offload) remains the only untried structural
+lever, gated on accepting one-rebuild-stale visibility.
+
+### Change #25 - pending-input FIFO bound 64 -> 12 (kept on mechanism; real-device acceptance pending retest)
+
+Twenty-fifth iteration (CI build 49397429773), responding to the
+2026-12-15 real-device hold FAIL: bound pending_input_queue_max at 12
+stashed key events. Overflow still drops the oldest queued event; OS
+auto-repeat already coalesces into the single pending_key_repeat slot
+and is unaffected, so a physical hold produces at most one extra turn.
+The cap bounds the post-release drain at ~12 turns instead of ~64.
+
+Judgement uses the burst probe added for this change
+(bench/playwright_burst_probe.mjs: 40 taps at 5 ms spacing - a backlog
+the standard 80 ms protocol cannot build - plus the median-of-3 move
+protocol):
+
+| metric | base #19 burst | #25 burst | base median | #25 median |
+|---|---|---|---|---|
+| burst drain elapsed ms | 6342 | **5840 (-8%)** | 4239 | 4646 (+10%) |
+| burst window long tasks | 12/827 | **10/602** | 3/181 | 3/208 |
+| burst input-to-frame p50 ms | 6.94 | **4.88** | - | - |
+| burst turnDelta / settle delta | 29/0 | 29/0 | - | - |
+| move-protocol drain (unthr./cpu4) | - | - | 4239/5685 | 4646/5786 |
+| move-protocol window LT | - | - | 3/181, 36/2729 | 3/208, 28/2036 |
+| turnDelta | - | - | 21 (all runs) | 21 (all runs) |
+
+The standard-protocol medians are neutral-to-slightly-worse (within or
+near spread; the 80 ms spacing never fills the old 64-cap anyway), but
+the burst probe - the closest local analogue of a physical hold at
+device repeat rates - shows the drain 8% faster, the window long-task
+total -27%, and per-keystroke latency p50 6.9 -> 4.9 ms, with
+identical final positions. **Kept on mechanism**: the change bounds the
+exact symptom the user reported (post-release drain growing with hold
+duration); its acceptance test is the user's real-device hold retest
+on the deployed site, not the local fixture, which cannot build a
+64-deep backlog at 80 ms spacing.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 

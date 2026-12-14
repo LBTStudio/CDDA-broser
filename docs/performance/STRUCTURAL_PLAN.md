@@ -296,3 +296,36 @@ Both are multi-day efforts. Design 1 reduces the cost itself (helps
 every device proportionally); Design 2 hides it (helps the main-thread
 feel only). Design 1 is the recommended phase if the 50% throughput
 request stands.
+
+**Design 2 scoped prototype plan (recorded 2026-12-15, not attempted as
+a single change).** Three gates, each its own measured iteration:
+
+0. *Feasibility probe*: spawn one pthread worker lazily on first
+   build_map_cache, hand it a checksum task over a snapshot copy of the
+   visibility inputs, poll completion at existing CATA_WEB_YIELD sites
+   (never join), discard the result. Pass criteria: no hang across the
+   full protocol (boot, worldgen, move, save) on the JSPI build, and
+   measured snapshot-copy cost. Known hazards this must clear first:
+   the earlier 4-thread probe hung after join (section 1.4), and the
+   Asyncify pair cannot link -pthread + ENVIRONMENT (ci/tune-makefile.sh
+   applies -pthread to the JSPI pair only), so all worker code must be
+   __EMSCRIPTEN_PTHREADS__-guarded with a synchronous fallback or the
+   dual deploy breaks.
+1. *Sunlight offload*: build_sunlight_cache has the cleanest snapshot
+   (transparency/floor/outside caches + natural-light/sight-penalty
+   scalars; terrain mutations bump the generation counter). Worker
+   writes a sun_lm double buffer; main polls at yield points and falls
+   back to the synchronous path whenever the generation changed since
+   the snapshot was taken.
+2. *Visibility offload*: needs the clairvoyant-tile bitset snapshot
+   (change #20's construction), an aiming fallback to the sync path
+   (helper's cant_see reads live state), and transparency snapshots for
+   the opaque-neighbour checks.
+
+Decision needed from the user before phase 1+: worker results land one
+rebuild late by design (monsters then act on the previous turn's
+visibility), the same staleness family the kept deferrals already
+accept during bursts (bounded 20 turns) but now applied on every turn.
+Expected protocol-visible gain is in long-task/frame metrics, not drain
+elapsed (the protocol's 80 ms key spacing leaves the main thread idle
+~46% of the window; see change #23's lesson).
