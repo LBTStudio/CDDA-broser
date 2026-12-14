@@ -49,7 +49,7 @@ index 080c1e6..e49a5c1 100644
          // This is only valid for the duration of generate_lightmap
          cata::mdarray<float, point_bub_ms> light_source_buffer;
 diff --git a/src/lightmap.cpp b/src/lightmap.cpp
-index e048477..941ffb7 100644
+index e048477..8b1463d 100644
 --- a/src/lightmap.cpp
 +++ b/src/lightmap.cpp
 @@ -2,6 +2,13 @@
@@ -197,7 +197,7 @@ index e048477..941ffb7 100644
 +    }
 +}
 +
-+void sun_worker_main()
++[[noreturn]] void sun_worker_main()
 +{
 +    for( ;; ) {
 +        sun_task_t task;
