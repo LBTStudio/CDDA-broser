@@ -89,16 +89,17 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   (median-of-3: drain +28%, long-task total +141% - the bitset scan plus
   per-tile probe costs more than the calls it saves, closing out the
   per-tile-skip family with #7/#17/#18). #15 held-repeat
-  defer kept on mechanism - the hold case cannot be driven by Playwright,
-  real-device verification pending.
+  defer kept on mechanism - the hold case cannot be driven by Playwright;
+  real-device verification (2026-12-15) came back FAIL on comfort: hold
+  backlog lag ~ hold duration, movement drains after release.
   chunking reverted: yield budget checks cost more than they saved;
   #12 draw-defer reverted: -7-10% on aggregates but p95 +10% and a
   frozen-canvas tradeoff; #13 deferral-bound 20 deployed
   (drain -8.5%, keypress-response p95 x2 - documented tunable);
   #14 sunlight-input latch reverted: the generation counter moves every
   turn during movement, so the latch never fires and only adds overhead;
-  #15 held-repeat-defer kept on mechanism - the hold case cannot be
-  driven by Playwright, real-device verification pending).
+  #15 held-repeat-defer kept on mechanism; real-device hold verification
+  (2026-12-15) FAIL on comfort - backlog drains after release).
 
 **Bottlenecks deliberately left untouched (23 iterations: 8 kept,
 15 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
@@ -1251,6 +1252,21 @@ synthesize OS auto-repeat for dispatched keys. Kept on the mechanism
 (code-reviewed, zero measured regression, directly targets the held-key
 path); the hold-case verification requires a real device test on the
 deployed site (https://lbtstudio.github.io/CDDA-broser/).
+
+**Real-device verification (2026-12-15, user report): FAIL on comfort.**
+Holding a movement key accumulates lag roughly equal to the hold
+duration; after releasing, queued movement keeps executing for a while
+before stopping. Small per-turn delays stack into a large backlog
+drain lag - "not comfortable". This is the queue-drain throughput gap
+(the unmet 50%) felt directly: per-turn simulation completes slower
+than the OS key-repeat rate on the user's device, so the input backlog
+grows during the hold and drains after release. The deferral gates do
+not cause the backlog (they skip redraw work, not turns), but the
+bounded-20 visibility deferral makes the display stale during the
+hold and then catch up in a burst. Acceptance for the hold case is
+therefore **not met**; the fix direction is backlog-related (cap or
+coalesce queued movement turns so release stops movement promptly, or
+raise per-turn throughput), tracked as the next change after #24.
 
 ### Change #16 - zone-tag exchange on cross-zone swaps (reverted, measured)
 
