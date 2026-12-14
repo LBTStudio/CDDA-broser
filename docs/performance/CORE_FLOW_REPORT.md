@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 19-change measured loop, 2026-12-09..14)
+## Before/after summary (the 20-change measured loop, 2026-12-09..14)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -69,8 +69,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Nineteen iterations
-  total: 8 kept, 11 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Twenty iterations
+  total: 8 kept, 12 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -85,7 +85,10 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   stored-component reuse rarely fired; the per-tile input diff cost more
   than the saved helper work), #18 dark-level BLANK fill (unthrottled
   mixed, every CPU-4x window metric worse; same-bundle baseline spread
-  within the day exceeded the candidate delta). #15 held-repeat
+  within the day exceeded the candidate delta), #20 zero-coverage probe
+  (median-of-3: drain +28%, long-task total +141% - the bitset scan plus
+  per-tile probe costs more than the calls it saves, closing out the
+  per-tile-skip family with #7/#17/#18). #15 held-repeat
   defer kept on mechanism - the hold case cannot be driven by Playwright,
   real-device verification pending.
   chunking reverted: yield budget checks cost more than they saved;
@@ -97,8 +100,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism - the hold case cannot be
   driven by Playwright, real-device verification pending).
 
-**Bottlenecks deliberately left untouched (19 iterations: 8 kept,
-11 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (20 iterations: 8 kept,
+12 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1360,6 +1363,42 @@ and the frame-monitor p95 improves - the latency distribution compresses
 into the 40-55 ms frame quantum instead of tailing to 90 ms. **Kept**:
 drain, whole-run and window long tasks, and max block improve beyond
 the measured spreads in both conditions.
+
+### Post-#19 movement-window profile (cluster ranking for what remains)
+
+Symbolized CDP profile over the movement window on the kept #19 stack
+(named-section build 49256356492; self-time, busy = 2328 ms of 4353 ms
+sampled, remainder is the protocol's fixed waits): apparent_light_at
+223 ms + apparent_light_helper 210 ms + update_visibility_cache self
+33 ms (visibility pass ~20% of busy), build_sunlight_cache 133 ms and
+generate_lightmap 92 ms, cast_horizontal_zlight* (seen casts) ~133 ms
+combined, flood_fill_zone ~97 ms, malloc/free ~67 ms, (program) 210 ms
+runtime overhead, rest diffuse draw/UI/sim. The visibility pass remains
+the largest named cluster.
+
+### Change #20 - cheap zero-coverage probe (reverted, measured)
+
+Twentieth iteration (CI build 49269976311): in the per-level scan,
+precompute the level's fd_clairvoyant tiles into a bitset (scanning only
+field_cache-flagged submaps, replacing #7's per-tile has_field_at
+projection), then per tile: clairvoyant bit or in-range u_clairvoyance
+-> BRIGHT, seen==0 && camera==0 -> BLANK (provably apparent_light_at's
+result there), otherwise the upstream call.
+
+Median protocol vs the #19-stack medians above: the first two
+candidate runs (unthrottled) measured drain elapsed 5389/5469 ms
+(median ~5429 vs 4239, **+28%**), long tasks 120-123 / 29.5-29.8 s
+(vs 66 / 12.3 s), max block 2035 ms both runs (vs 746), window long
+tasks 11 / ~673 ms (vs 3 / 183), key-to-frame p95 26.9 ms (vs 16.7).
+Spreads within the candidate pair were 1-3%, so the regression is
+systematic, not noise; the remaining runs were stopped. turnDelta 21
+and screenshots identical - functionally correct, just slower.
+**Reverted**: the per-level bitset scan over flagged submaps plus the
+per-tile bitset/probe work costs more than the apparent_light_at calls
+it saves - the same conclusion as #7, now confirmed under the median
+protocol. The visibility pass is memory-access bound on the caches the
+probe must read anyway; together #7/#17/#18/#20 close out the
+per-tile-skip family of ideas for this cluster.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
