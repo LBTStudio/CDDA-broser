@@ -49,7 +49,7 @@ index 080c1e6..e49a5c1 100644
          // This is only valid for the duration of generate_lightmap
          cata::mdarray<float, point_bub_ms> light_source_buffer;
 diff --git a/src/lightmap.cpp b/src/lightmap.cpp
-index e048477..5b601b4 100644
+index e048477..941ffb7 100644
 --- a/src/lightmap.cpp
 +++ b/src/lightmap.cpp
 @@ -2,6 +2,13 @@
@@ -66,7 +66,7 @@ index e048477..5b601b4 100644
  #include <cmath>
  #include <cstdlib>
  #include <cstring>
-@@ -304,6 +311,168 @@ void map::apply_character_light( Character &p )
+@@ -304,6 +311,167 @@ void map::apply_character_light( Character &p )
      }
  }
  
@@ -120,9 +120,8 @@ index e048477..5b601b4 100644
 +    const float outside_light_level = task.outside_light;
 +    bool fully_outside = true;
 +    bool fully_inside = false;
-+    constexpr std::array<point, 5> cardinals = {{
-+            { point::zero, point::north, point::west, point::east, point::south }
-+        }
++    constexpr std::array<point, 5> cardinals = {
++        { point::zero, point::north, point::west, point::east, point::south }
 +    };
 +    constexpr std::array<std::array<quadrant, 2>, 5> dir_quadrants = {{
 +            {{quadrant::NE, quadrant::NW}},
@@ -235,7 +234,7 @@ index e048477..5b601b4 100644
  // This function raytraces starting at the upper limit of the simulated area descending
  // toward the lower limit. Since it's sunlight, the rays are parallel.
  // Each layer consults the next layer up to determine the intensity of the light that reaches it.
-@@ -480,7 +649,95 @@ void map::generate_lightmap( const int zlev )
+@@ -480,7 +648,95 @@ void map::generate_lightmap( const int zlev )
  
      const float natural_light = g->natural_light_level( zlev );
  
