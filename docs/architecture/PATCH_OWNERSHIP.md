@@ -37,7 +37,8 @@ missing patch, or when the documented order invariants below are violated.
 | 25 | `input-burst-defer` | 3.0 KB | 1 | no | While keystrokes are queued (bounded 5), skip the per-turn visibility pass and lightmap rebuild - they are superseded before the player can act on them and rebuilt on the first idle call (visibility 26.3% + lightmap 17.9% of the movement window) |
 | 26 | `held-repeat-defer` | 2.8 KB | 2 | no | Extend the burst deferral gate to held-key repeats: movement_input_pending() = FIFO OR the coalesced repeat slot - during a hold the per-turn visibility/lightmap rebuilds are deferred too (they ran every held turn; 17.9%+5.1%+5.3% of the window) |
 | 27 | `lm-pos-latch` | 6.6 KB | 1 | no | Decouple bare player movement from lightmap regen: the latch keys on the transparency-derived dirty snapshot taken before player-position/range/moncam components fold into seen_cache_dirty, and player movement only dirties the lm when a light source is actually carried (onfire/haslight/active_light), with carried-light state changes always dirtying (change #19) |
-| 28 | `save-chunk` | 2.6 KB | 2 | no | Yield inside the save serialization: game::serialize_json between member sections, overmap::serialize_view per z-layer, map::save per submap write-back - the 5 s-class throttled save block becomes 16 ms slices (named save-window attribution: overmap serialize ~8.5%, player save unbroken) |
+| 28 | `zero-probe` | 4.8 KB | 1 | no | Cheap zero-coverage probe in update_visibility_cache's per-level scan: precompute the level's fd_clairvoyant tiles into a bitset (field_cache-flagged submaps only), then BRIGHT for clairvoyant/in-range tiles, BLANK for seen==0&&camera==0 tiles, upstream apparent_light_at otherwise (change #20; apparent_light pass ~20% of busy self-time in the movement profile) |
+| 29 | `save-chunk` | 2.6 KB | 2 | no | Yield inside the save serialization: game::serialize_json between member sections, overmap::serialize_view per z-layer, map::save per submap write-back - the 5 s-class throttled save block becomes 16 ms slices (named save-window attribution: overmap serialize ~8.5%, player save unbroken) |
 
 ## Order invariants (load-bearing, asserted by CI)
 
@@ -70,7 +71,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/input_context.cpp` | `world-yield` → `activity-and-ime` |
 | `src/input_popup.cpp` | `activity-and-ime` → `runtime-efficiency` |
 | `src/main.cpp` | `idbfs-debounce` → `runtime-efficiency` → `browser-runtime` |
-| `src/map.cpp` | `browser-runtime` → `large-entity-churn` → `visibility-zlevel-slice` → `lightmap-input-latch` → `input-burst-defer` → `held-repeat-defer` →`lm-pos-latch` →`save-chunk` |
+| `src/map.cpp` | `browser-runtime` → `large-entity-churn` → `visibility-zlevel-slice` → `lightmap-input-latch` → `input-burst-defer` → `held-repeat-defer` →`lm-pos-latch` →`zero-probe` →`save-chunk` |
 | `src/mapbuffer.cpp` | `browser-runtime` → `mapbuffer-fixed-arrays` |
 | `src/lightmap.cpp` | `turn-slice-yield` → `clairvoyance-field-gate`|
 | `src/mapgen.cpp` | `world-yield` → `activity-and-ime` → `mapgen-phase-counting-sort` |

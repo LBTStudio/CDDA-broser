@@ -1,0 +1,93 @@
+CDDA 0.I browser: cheap zero-coverage probe in update_visibility_cache
+(change #20).
+
+The movement-window profile on the kept stack still ranks the
+apparent-light pass first (apparent_light_at + helper ~20% of busy
+self-time over 132x132 tiles x ~11 z-levels per rebuild). Most of those
+tiles have both seen and camera cache at zero, where apparent_light_at
+provably returns BLANK (abs_vis=0 -> obstructed, apparent_light 0 in
+every branch), yet each still pays the full call: rl_dist, unimpaired
+range, the clairvoyance has_field_at projection, and the helper.
+
+In the per-level scan only (EMSCRIPTEN), precompute the level's
+fd_clairvoyant tiles once into a bitset by scanning field_cache-flagged
+submaps, then per tile: clairvoyant bit or in-range u_clairvoyance ->
+BRIGHT; seen==0 && camera==0 -> BLANK; otherwise the upstream
+apparent_light_at. Unlike change #7 there is no per-tile has_field_at
+projection. A/B pending (median-of-3 protocol).
+
+EMSCRIPTEN-only; native #else byte-identical. Apply after lm-pos-latch,
+before save-chunk.
+
+--- 
+diff --git a/src/map.cpp b/src/map.cpp
+index 261f992..37a4777 100644
+--- a/src/map.cpp
++++ b/src/map.cpp
+@@ -7033,6 +7033,58 @@ void map::update_visibility_cache( const int zlev )
+         int &x = p.x();
+         int &y = p.y();
+         if( any_visibility ) {
++#if defined(EMSCRIPTEN)
++            // [CDDA-BROWSER] (change #20) Per-tile cheap probe instead of a
++            // full apparent_light_at call for provably-BLANK tiles. The
++            // clairvoyant-field tiles (the only tiles that can be BRIGHT
++            // with both caches zero) are precomputed once per level into a
++            // bitset by scanning only field_cache-flagged submaps, replacing
++            // change #7's per-tile has_field_at projection. A tile whose
++            // seen and camera caches are both zero (and which is not
++            // clairvoyant) is BLANK in apparent_light_at: abs_vis=0 makes
++            // the helper obstructed with apparent_light 0 in every branch.
++            std::bitset<MAPSIZE_X * MAPSIZE_Y> clairvoyant_tiles;
++            if( vars.clairvoyance_field ) {
++                for( int smy = 0; smy < MAPSIZE; smy++ ) {
++                    for( int smx = 0; smx < MAPSIZE; smx++ ) {
++                        if( !lv.field_cache[smx + smy * MAPSIZE] ) {
++                            continue;
++                        }
++                        for( int ty = 0; ty < SEEY; ty++ ) {
++                            for( int tx = 0; tx < SEEX; tx++ ) {
++                                tripoint_bub_ms fp;
++                                fp.z() = z;
++                                fp.x() = smx * SEEX + tx;
++                                fp.y() = smy * SEEY + ty;
++                                if( has_field_at( fp, false ) &&
++                                    field_at( fp ).find_field( *vars.clairvoyance_field ) ) {
++                                    clairvoyant_tiles.set( static_cast<size_t>( fp.x() ) * MAPSIZE_Y +
++                                                           static_cast<size_t>( fp.y() ) );
++                                }
++                            }
++                        }
++                    }
++                }
++            }
++            const tripoint_bub_ms player_pos = get_player_character().pos_bub();
++            for( x = 0; x < MAPSIZE_X; x++ ) {
++                for( y = 0; y < MAPSIZE_Y; y++ ) {
++                    lit_level ll;
++                    if( clairvoyant_tiles.test( static_cast<size_t>( x ) * MAPSIZE_Y +
++                                                static_cast<size_t>( y ) ) ||
++                        ( vars.u_clairvoyance > 0 &&
++                          rl_dist( player_pos, p ) <= vars.u_clairvoyance ) ) {
++                        ll = lit_level::BRIGHT;
++                    } else if( lv.seen_cache[x][y] == 0.0f && lv.camera_cache[x][y] == 0.0f ) {
++                        ll = lit_level::BLANK;
++                    } else {
++                        ll = apparent_light_at( p, vars );
++                    }
++                    visibility_cache[x][y] = ll;
++                    sm_squares_seen[ x / SEEX ][ y / SEEY ] += ( ll == lit_level::BRIGHT || ll == lit_level::LIT );
++                }
++            }
++#else
+             for( x = 0; x < MAPSIZE_X; x++ ) {
+                 for( y = 0; y < MAPSIZE_Y; y++ ) {
+                     lit_level ll = apparent_light_at( p, vars );
+@@ -7040,6 +7092,7 @@ void map::update_visibility_cache( const int zlev )
+                     sm_squares_seen[ x / SEEX ][ y / SEEY ] += ( ll == lit_level::BRIGHT || ll == lit_level::LIT );
+                 }
+             }
++#endif
+         } else {
+             for( x = 0; x < MAPSIZE_X; x++ ) {
+                 for( y = 0; y < MAPSIZE_Y; y++ ) {

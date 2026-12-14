@@ -65,6 +65,7 @@ clairvoyance-field-gate
 input-burst-defer
 held-repeat-defer
 lm-pos-latch
+zero-probe
 save-chunk
 "
 
