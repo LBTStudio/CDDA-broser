@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 20-change measured loop, 2026-12-09..14)
+## Before/after summary (the 21-change measured loop, 2026-12-09..14)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -69,8 +69,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Twenty iterations
-  total: 8 kept, 12 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Twenty-one iterations
+  total: 8 kept, 13 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -100,8 +100,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism - the hold case cannot be
   driven by Playwright, real-device verification pending).
 
-**Bottlenecks deliberately left untouched (20 iterations: 8 kept,
-12 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (21 iterations: 8 kept,
+13 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1399,6 +1399,28 @@ it saves - the same conclusion as #7, now confirmed under the median
 protocol. The visibility pass is memory-access bound on the caches the
 probe must read anyway; together #7/#17/#18/#20 close out the
 per-tile-skip family of ideas for this cluster.
+
+### Change #21 - sunlight-base cache (reverted, measured)
+
+Twenty-first iteration (CI build 49284021080), targeting the #2 cluster
+from the post-#19 profile: snapshot build_sunlight_cache's output per
+level in level_cache keyed on a transparency generation counter
+(bumped by the transparency dirty setters and map::load), the quantized
+natural light int, and the weather sight penalty; generate_lightmap
+restores the snapshot instead of re-running the all-levels sunlight
+raycast when the key matches.
+
+Median-of-3 A/B vs the #19-stack medians: unthrottled drain elapsed
+4361 vs 4239 ms (+3%, within spread), long tasks 74/12110 vs 66/12305,
+max block 735 vs 746 ms; CPU-4x drain 5938 vs 5685 ms (+4%), long tasks
+174/69391 vs 165/65771, max block 5953 vs 4708 ms (+26%), window long
+tasks 29/2308 vs 28/2023 ms. No metric improves beyond spread; several
+worsen. turnDelta 21 in all runs and screenshots identical.
+**Reverted**: after #19 the regen count in the movement window is
+already low, so the saving ceiling was ~1% of whole-run long-task time
+- below the median protocol's detection floor - and the snapshot
+copies (all levels on miss, this level on hit) ate what remained. The
+sunlight/seen-cast cluster stays as upstream computes it.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
