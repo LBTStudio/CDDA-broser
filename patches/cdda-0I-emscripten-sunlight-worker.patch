@@ -1,0 +1,390 @@
+CDDA 0.I browser: compute the sunlight base on a background worker
+(change #24, Design 2 phase 1).
+
+build_sunlight_cache recomputes the sunlight fill for every z-level on
+every generate_lightmap call (~133 ms self-time in the post-#19
+movement-window profile). Move that computation off the main thread:
+
+- A lazily spawned pthread worker computes an exact replica of
+  build_sunlight_cache over snapshot copies of the transparency/floor/
+  outside caches into a scratch buffer. Snapshots are copied on the
+  main thread under a mutex handshake; the worker writes only its
+  scratch buffer, so there is no data race with live map state.
+- generate_lightmap never blocks on the worker: it adopts a finished
+  result when the result's input key (transparency generation counter,
+  quantized natural light, weather sight penalty) is newer than its
+  cached copy, otherwise it reuses the previous sunlight snapshot
+  (stale by at most the regens since the key changed) and posts a fresh
+  snapshot task when the worker is idle. On the very first computation
+  (no snapshot yet) it runs the synchronous path and seeds the cache.
+- The transparency dirty setters and map::load bump sunlight_gen, so
+  terrain/furniture/vehicle transparency changes always invalidate.
+
+Guarded by __EMSCRIPTEN_PTHREADS__ (the JSPI pair only, per
+ci/tune-makefile.sh); the Asyncify pair and native builds take the
+unchanged synchronous path. A/B pending (median-of-3 protocol).
+
+--- 
+diff --git a/src/level_cache.h b/src/level_cache.h
+index 080c1e6..e49a5c1 100644
+--- a/src/level_cache.h
++++ b/src/level_cache.h
+@@ -39,6 +39,18 @@ struct level_cache {
+ 
+         cata::mdarray<four_quadrants, point_bub_ms> lm;
+         cata::mdarray<float, point_bub_ms> sm;
++#if defined(EMSCRIPTEN)
++        // [CDDA-BROWSER] Sunlight base cache (change #24): snapshot of the
++        // lm values build_sunlight_cache produced for this level, written
++        // either by the synchronous path or by the sunlight worker thread,
++        // keyed on the transparency generation counter (below), the
++        // quantized natural light int, and the weather sight penalty.
++        cata::mdarray<four_quadrants, point_bub_ms> sun_lm;
++        bool sun_valid = false;
++        uint32_t sun_gen = 0;
++        int sun_natural_int = 0;
++        float sun_sight_penalty = 0.0f;
++#endif
+         // To prevent redundant ray casting into neighbors: precalculate bulk light source positions.
+         // This is only valid for the duration of generate_lightmap
+         cata::mdarray<float, point_bub_ms> light_source_buffer;
+diff --git a/src/lightmap.cpp b/src/lightmap.cpp
+index e048477..5b601b4 100644
+--- a/src/lightmap.cpp
++++ b/src/lightmap.cpp
+@@ -2,6 +2,13 @@
+ #include "shadowcasting.h" // IWYU pragma: associated
+ 
+ #include <bitset>
++#if defined(__EMSCRIPTEN_PTHREADS__)
++#include <array>
++#include <atomic>
++#include <condition_variable>
++#include <mutex>
++#include <thread>
++#endif
+ #include <cmath>
+ #include <cstdlib>
+ #include <cstring>
+@@ -304,6 +311,168 @@ void map::apply_character_light( Character &p )
+     }
+ }
+ 
++#if defined(__EMSCRIPTEN_PTHREADS__)
++// [CDDA-BROWSER] Sunlight worker (change #24): compute the sunlight base
++// on a background thread from snapshot copies of the transparency/floor/
++// outside caches, writing a scratch buffer the main thread adopts when
++// the result is newer than its cached copy (never blocking: adoption is
++// polled at generate_lightmap time, and the previous sunlight is used
++// while a recompute is in flight). The compute body mirrors
++// build_sunlight_cache exactly, operating only on plain snapshot arrays.
++namespace
++{
++constexpr int sun_levels = OVERMAP_HEIGHT + OVERMAP_DEPTH + 1;
++constexpr size_t sun_tiles = static_cast<size_t>( MAPSIZE_X ) * MAPSIZE_Y;
++
++struct sun_task_t {
++    uint32_t gen = 0;
++    int natural_int = 0;
++    float sight_penalty = 0.0f;
++    float outside_light = 0.0f;
++    int zlev_max = 0;
++    bool pending = false;
++};
++
++std::mutex sun_mutex;
++std::condition_variable sun_cv;
++sun_task_t sun_task;
++std::vector<float> sun_snap_transparency;
++std::vector<unsigned char> sun_snap_floor;
++std::vector<unsigned char> sun_snap_outside;
++std::vector<four_quadrants> sun_scratch;
++// 0 = idle, 1 = running, 2 = done (result key in the sun_done_* atomics).
++// Transitions: main 0->1 on post, worker 1->2 on completion (release
++// store), main 2->0 when adopting or discarding.
++std::atomic<int> sun_state{0};
++std::atomic<uint32_t> sun_done_gen{0};
++std::atomic<int> sun_done_natural{0};
++std::atomic<float> sun_done_penalty{0.0f};
++std::atomic<int> sun_done_zmax{0};
++bool sun_started = false;
++
++inline size_t sun_base( int z )
++{
++    return static_cast<size_t>( z + OVERMAP_DEPTH ) * sun_tiles;
++}
++
++void sun_compute( const sun_task_t &task )
++{
++    const int zlev_min = -OVERMAP_DEPTH;
++    const float outside_light_level = task.outside_light;
++    bool fully_outside = true;
++    bool fully_inside = false;
++    constexpr std::array<point, 5> cardinals = {{
++            { point::zero, point::north, point::west, point::east, point::south }
++        }
++    };
++    constexpr std::array<std::array<quadrant, 2>, 5> dir_quadrants = {{
++            {{quadrant::NE, quadrant::NW}},
++            {{quadrant::NE, quadrant::NW}},
++            {{quadrant::SW, quadrant::NW}},
++            {{quadrant::SE, quadrant::NE}},
++            {{quadrant::SE, quadrant::SW}},
++        }
++    };
++    for( int zlev = task.zlev_max; zlev >= zlev_min; zlev-- ) {
++        four_quadrants *lm = &sun_scratch[sun_base( zlev )];
++        const float *transp = &sun_snap_transparency[sun_base( zlev )];
++        const unsigned char *floors = &sun_snap_floor[sun_base( zlev )];
++        const float inside_light_level = ( zlev >= 0 && outside_light_level > LIGHT_SOURCE_BRIGHT ) ?
++                                         LIGHT_AMBIENT_DIM * 0.8f : LIGHT_AMBIENT_LOW;
++        if( fully_inside ) {
++            std::fill_n( lm, sun_tiles, four_quadrants( inside_light_level ) );
++            continue;
++        }
++        if( fully_outside ) {
++            std::fill_n( lm, sun_tiles, four_quadrants( outside_light_level ) );
++            fully_inside = true;
++            for( int x = 0; x < MAPSIZE_X; ++x ) {
++                for( int y = 0; y < MAPSIZE_Y; ++y ) {
++                    const size_t t = static_cast<size_t>( x ) * MAPSIZE_Y + y;
++                    fully_outside = fully_outside && transp[t] >= LIGHT_TRANSPARENCY_OPEN_AIR
++                                    && !floors[t];
++                    fully_inside = fully_inside && ( transp[t] <= LIGHT_TRANSPARENCY_SOLID ||
++                                                     floors[t] );
++                }
++            }
++            continue;
++        }
++        const float *prev_transp = &sun_snap_transparency[sun_base( zlev + 1 )];
++        const unsigned char *prev_floors = &sun_snap_floor[sun_base( zlev + 1 )];
++        const unsigned char *outside = &sun_snap_outside[sun_base( zlev )];
++        const four_quadrants *prev_lm = &sun_scratch[sun_base( zlev + 1 )];
++        fully_inside = true;
++        std::fill_n( lm, sun_tiles, four_quadrants( inside_light_level ) );
++        for( int x = 0; x < MAPSIZE_X; ++x ) {
++            for( int y = 0; y < MAPSIZE_Y; ++y ) {
++                for( int i = 0; i < 5; ++i ) {
++                    point prev( cardinals[i] + point( x, y ) );
++                    bool inbounds = prev.x >= 0 && prev.x < MAPSIZE_X &&
++                                    prev.y >= 0 && prev.y < MAPSIZE_Y;
++                    if( !inbounds ) {
++                        continue;
++                    }
++                    float prev_light_max;
++                    const size_t pt = static_cast<size_t>( prev.x ) * MAPSIZE_Y + prev.y;
++                    float prev_transparency = prev_transp[pt];
++                    if( outside[static_cast<size_t>( x ) * MAPSIZE_Y + y] ) {
++                        prev_transparency /= task.sight_penalty;
++                    }
++                    if( prev_transparency > LIGHT_TRANSPARENCY_SOLID &&
++                        !prev_floors[pt] &&
++                        ( prev_light_max = prev_lm[pt].max() ) > 0.0f ) {
++                        const float light_level = clamp( prev_light_max * LIGHT_TRANSPARENCY_OPEN_AIR / prev_transparency,
++                                                         inside_light_level, prev_light_max );
++                        if( i == 0 ) {
++                            lm[static_cast<size_t>( x ) * MAPSIZE_Y + y].fill( light_level );
++                            fully_inside &= light_level <= inside_light_level;
++                            break;
++                        } else {
++                            lm[static_cast<size_t>( x ) * MAPSIZE_Y + y][dir_quadrants[i][0]] = light_level;
++                            lm[static_cast<size_t>( x ) * MAPSIZE_Y + y][dir_quadrants[i][1]] = light_level;
++                            fully_inside &= light_level <= inside_light_level;
++                        }
++                    }
++                }
++            }
++        }
++    }
++}
++
++void sun_worker_main()
++{
++    for( ;; ) {
++        sun_task_t task;
++        {
++            std::unique_lock<std::mutex> lk( sun_mutex );
++            sun_cv.wait( lk, [] { return sun_task.pending; } );
++            task = sun_task;
++            sun_task.pending = false;
++        }
++        sun_compute( task );
++        sun_done_gen.store( task.gen, std::memory_order_relaxed );
++        sun_done_natural.store( task.natural_int, std::memory_order_relaxed );
++        sun_done_penalty.store( task.sight_penalty, std::memory_order_relaxed );
++        sun_done_zmax.store( task.zlev_max, std::memory_order_relaxed );
++        sun_state.store( 2, std::memory_order_release );
++    }
++}
++
++void sun_ensure_worker()
++{
++    if( sun_started ) {
++        return;
++    }
++    sun_started = true;
++    sun_snap_transparency.assign( static_cast<size_t>( sun_levels ) * sun_tiles, 0.0f );
++    sun_snap_floor.assign( static_cast<size_t>( sun_levels ) * sun_tiles, 0 );
++    sun_snap_outside.assign( static_cast<size_t>( sun_levels ) * sun_tiles, 0 );
++    sun_scratch.assign( static_cast<size_t>( sun_levels ) * sun_tiles, four_quadrants{} );
++    std::thread( sun_worker_main ).detach();
++}
++} // namespace
++#endif // defined(__EMSCRIPTEN_PTHREADS__)
++
+ // This function raytraces starting at the upper limit of the simulated area descending
+ // toward the lower limit. Since it's sunlight, the rays are parallel.
+ // Each layer consults the next layer up to determine the intensity of the light that reaches it.
+@@ -480,7 +649,95 @@ void map::generate_lightmap( const int zlev )
+ 
+     const float natural_light = g->natural_light_level( zlev );
+ 
++#if defined(__EMSCRIPTEN_PTHREADS__)
++    // [CDDA-BROWSER] (change #24) Sunlight via the background worker with
++    // synchronous fallback. Adoption of a finished worker result happens
++    // only here (never blocking); while a recompute for a newer input key
++    // is in flight the previous sunlight snapshot is reused (stale by at
++    // most the regens since the key changed - sunlight inputs are
++    // terrain/weather, not per-turn actors).
++    {
++        const int sun_nat_int = static_cast<int>( g->natural_light_level( 0 ) );
++        const float sight_penalty = get_weather().weather_id->sight_penalty;
++        const uint32_t gen = sunlight_gen;
++        const int zlev_max = clamp( calc_max_populated_zlev() + 1,
++                                    std::min( zlev + 1, OVERMAP_HEIGHT ), OVERMAP_HEIGHT );
++        // Adopt a finished worker result that is newer than the cache.
++        if( sun_state.load( std::memory_order_acquire ) == 2 &&
++            sun_done_gen.load( std::memory_order_relaxed ) > map_cache.sun_gen ) {
++            const int done_zmax = sun_done_zmax.load( std::memory_order_relaxed );
++            const int done_nat = sun_done_natural.load( std::memory_order_relaxed );
++            const float done_pen = sun_done_penalty.load( std::memory_order_relaxed );
++            for( int z = -OVERMAP_DEPTH; z <= done_zmax; z++ ) {
++                level_cache &zc = get_cache( z );
++                std::copy_n( &sun_scratch[sun_base( z )], sun_tiles, &zc.sun_lm[0][0] );
++                zc.sun_valid = true;
++                zc.sun_gen = sun_done_gen.load( std::memory_order_relaxed );
++                zc.sun_natural_int = done_nat;
++                zc.sun_sight_penalty = done_pen;
++            }
++            sun_state.store( 0, std::memory_order_release );
++        }
++        if( map_cache.sun_valid ) {
++            std::copy_n( &map_cache.sun_lm[0][0], sun_tiles, &lm[0][0] );
++            for( int z = -OVERMAP_DEPTH; z <= OVERMAP_HEIGHT; z++ ) {
++                get_cache( z ).natural_light_level_cache = g->natural_light_level( z );
++            }
++        } else {
++            build_sunlight_cache( zlev );
++            if( sun_state.load( std::memory_order_acquire ) != 1 ) {
++                for( int z = -OVERMAP_DEPTH; z <= zlev_max; z++ ) {
++                    level_cache &zc = get_cache( z );
++                    std::copy_n( &zc.lm[0][0], sun_tiles, &zc.sun_lm[0][0] );
++                    zc.sun_valid = true;
++                    zc.sun_gen = gen;
++                    zc.sun_natural_int = sun_nat_int;
++                    zc.sun_sight_penalty = sight_penalty;
++                }
++            }
++        }
++        // Post a background recompute whenever the cached key is stale and
++        // the worker is idle. Snapshot copies happen here on the main
++        // thread, before the state store that publishes the task.
++        if( !map_cache.sun_valid || map_cache.sun_gen != gen ||
++            map_cache.sun_natural_int != sun_nat_int ||
++            map_cache.sun_sight_penalty != sight_penalty ) {
++            if( sun_state.load( std::memory_order_acquire ) == 2 ) {
++                sun_state.store( 0, std::memory_order_release );
++            }
++            if( sun_state.load( std::memory_order_acquire ) == 0 ) {
++                sun_ensure_worker();
++                for( int z = -OVERMAP_DEPTH; z <= OVERMAP_HEIGHT; z++ ) {
++                    level_cache &zc = get_cache( z );
++                    std::copy_n( &zc.transparency_cache[0][0], sun_tiles,
++                                 &sun_snap_transparency[sun_base( z )] );
++                    unsigned char *fl = &sun_snap_floor[sun_base( z )];
++                    unsigned char *ou = &sun_snap_outside[sun_base( z )];
++                    for( int x = 0; x < MAPSIZE_X; x++ ) {
++                        for( int y = 0; y < MAPSIZE_Y; y++ ) {
++                            const size_t t = static_cast<size_t>( x ) * MAPSIZE_Y + y;
++                            fl[t] = zc.floor_cache[x][y] ? 1 : 0;
++                            ou[t] = zc.outside_cache[x][y] ? 1 : 0;
++                        }
++                    }
++                }
++                {
++                    std::lock_guard<std::mutex> lk( sun_mutex );
++                    sun_task.gen = gen;
++                    sun_task.natural_int = sun_nat_int;
++                    sun_task.sight_penalty = sight_penalty;
++                    sun_task.outside_light = g->natural_light_level( 0 );
++                    sun_task.zlev_max = zlev_max;
++                    sun_task.pending = true;
++                }
++                sun_state.store( 1, std::memory_order_release );
++                sun_cv.notify_one();
++            }
++        }
++    }
++#else
+     build_sunlight_cache( zlev );
++#endif
+ 
+     apply_character_light( get_player_character() );
+     for( npc &guy : g->all_npcs() ) {
+diff --git a/src/map.cpp b/src/map.cpp
+index 261f992..eaf33c3 100644
+--- a/src/map.cpp
++++ b/src/map.cpp
+@@ -308,6 +308,9 @@ static submap null_submap;
+ void map::set_transparency_cache_dirty( const int zlev )
+ {
+     if( inbounds_z( zlev ) ) {
++#if defined(EMSCRIPTEN)
++        ++sunlight_gen;
++#endif
+         get_cache( zlev ).transparency_cache_dirty.set();
+     }
+ }
+@@ -316,6 +319,9 @@ void map::set_transparency_cache_dirty( const tripoint_bub_ms &p, bool field )
+ {
+     if( inbounds( p ) ) {
+         const tripoint_bub_sm smp = coords::project_to<coords::sm>( p );
++#if defined(EMSCRIPTEN)
++        ++sunlight_gen;
++#endif
+         get_cache( smp.z() ).transparency_cache_dirty.set( smp.x() * MAPSIZE + smp.y() );
+         if( !field ) {
+             get_creature_tracker().invalidate_reachability_cache();
+@@ -8120,6 +8126,11 @@ void map::save()
+ void map::load( const tripoint_abs_sm &w, const bool update_vehicle,
+                 const bool pump_events )
+ {
++#if defined(EMSCRIPTEN)
++    // [CDDA-BROWSER] New submaps invalidate the cached sunlight base even
++    // when the generation counter did not move (fresh caches, fresh world).
++    ++sunlight_gen;
++#endif
+     map &main_map = get_map();
+     // It used to be unsafe to load a map that overlaps with the primary map;
+     // Show an info line in tests to help track new errors
+diff --git a/src/map.h b/src/map.h
+index e2dd276..4ecb4a6 100644
+--- a/src/map.h
++++ b/src/map.h
+@@ -95,6 +95,16 @@ struct wrapped_vehicle {
+ using VehicleList = std::vector<wrapped_vehicle>;
+ class map;
+ 
++#if defined(EMSCRIPTEN)
++// [CDDA-BROWSER] Sunlight-input generation counter (change #24):
++// incremented by the transparency dirty setters in map.cpp (terrain /
++// furniture / vehicle transparency mutations) and by map::load. The cached
++// sunlight base in level_cache is valid only while this counter, the
++// quantized natural light, and the weather sight penalty all match the
++// values at compute time. Over-counting is safe (forces a recompute).
++inline uint32_t sunlight_gen = 0;
++#endif
++
+ enum class ter_furn_flag : int;
+ struct pathfinding_cache;
+ struct pathfinding_settings;
