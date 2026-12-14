@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 22-change measured loop, 2026-12-09..14)
+## Before/after summary (the 23-change measured loop, 2026-12-09..15)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -69,8 +69,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Twenty-two iterations
-  total: 8 kept, 14 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Twenty-three iterations
+  total: 8 kept, 15 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -100,8 +100,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism - the hold case cannot be
   driven by Playwright, real-device verification pending).
 
-**Bottlenecks deliberately left untouched (22 iterations: 8 kept,
-14 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (23 iterations: 8 kept,
+15 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1440,6 +1440,27 @@ neutral at CPU-4x, slightly worse unthrottled - in this fixture
 only add checks; the slicing would only pay in dense-monster play,
 which this protocol does not exercise. The flood_fill cluster
 (~4% of busy self-time here) stays upstream.
+
+### Change #23 - seen-cast burst deferral (reverted, measured)
+
+Twenty-third iteration (CI build 49310365969): defer build_seen_cache
+and the moncam camera casts in build_map_cache while movement input is
+pending (bounded 20, the same family as the visibility/lightmap
+deferrals), leaving player_prev_pos/player_prev_range stale so the
+first idle call recasts.
+
+Median-of-3 A/B vs the #19-stack medians: unthrottled drain elapsed
+4291 vs 4239 ms, long tasks 76/12992 vs 66/12305, max block
+1209 vs 746 ms; CPU-4x drain 5917 vs 5685 ms, long tasks
+171/69731 vs 165/65771, window long tasks 33/2570 vs 28/2023 ms,
+frame p95 83.3 vs 66.7 ms. No metric improves beyond spread; most are
+slightly worse. turnDelta 21 everywhere, screenshots identical.
+**Reverted**: at this protocol's 80 ms key spacing most turns complete
+before the next keydown arrives, so movement_input_pending is usually
+false at cast time and the deferral rarely fires - the casts it skips
+in profile were mostly not on the mash path it targets. (The earlier
+deferral keeps measured their gains in the profiled windows where the
+backlog actually forms; a deferral whose gate never opens cannot.)
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
