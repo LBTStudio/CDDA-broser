@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 24-change measured loop, 2026-12-09..15)
+## Before/after summary (the 25-change measured loop, 2026-12-09..15)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -37,6 +37,12 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
    Playwright, so its acceptance test is a real-device hold on the
    deployed site (pending). #17 incremental visibility was implemented
    and reverted after A/B showed no gain (see its section below).
+9. `input-queue-cap` (#25, burst-probe A/B) - bound the pending-input
+   FIFO at 12 stashed events so post-release drain is capped at ~12
+   turns (real-device hold FAIL: lag ~ hold duration). Burst probe:
+   drain -8%, window long tasks -27%, keystroke latency p50
+   6.9 -> 4.9 ms, identical final positions. Acceptance: user's
+   real-device hold retest.
 8. `lm-pos-latch` (#19, median-of-3 A/B) - key the lightmap regen latch
    on transparency dirty instead of bare player movement: drain elapsed
    -9%/-7%, whole-run long tasks -35%/-29% count and -38%/-26% total,
@@ -69,8 +75,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Twenty-four iterations
-  total: 8 kept, 16 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Twenty-five iterations
+  total: 9 kept, 16 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -101,7 +107,7 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (24 iterations: 8 kept,
+**Bottlenecks deliberately left untouched (25 iterations: 9 kept,
 16 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
@@ -1503,6 +1509,41 @@ the rest. The worker infrastructure risks (thread lifecycle in a
 dual-backend deploy) are not justified by a neutral result. Design 2
 phase 2 (full visibility offload) remains the only untried structural
 lever, gated on accepting one-rebuild-stale visibility.
+
+### Change #25 - pending-input FIFO bound 64 -> 12 (kept on mechanism; real-device acceptance pending retest)
+
+Twenty-fifth iteration (CI build 49397429773), responding to the
+2026-12-15 real-device hold FAIL: bound pending_input_queue_max at 12
+stashed key events. Overflow still drops the oldest queued event; OS
+auto-repeat already coalesces into the single pending_key_repeat slot
+and is unaffected, so a physical hold produces at most one extra turn.
+The cap bounds the post-release drain at ~12 turns instead of ~64.
+
+Judgement uses the burst probe added for this change
+(bench/playwright_burst_probe.mjs: 40 taps at 5 ms spacing - a backlog
+the standard 80 ms protocol cannot build - plus the median-of-3 move
+protocol):
+
+| metric | base #19 burst | #25 burst | base median | #25 median |
+|---|---|---|---|---|
+| burst drain elapsed ms | 6342 | **5840 (-8%)** | 4239 | 4646 (+10%) |
+| burst window long tasks | 12/827 | **10/602** | 3/181 | 3/208 |
+| burst input-to-frame p50 ms | 6.94 | **4.88** | - | - |
+| burst turnDelta / settle delta | 29/0 | 29/0 | - | - |
+| move-protocol drain (unthr./cpu4) | - | - | 4239/5685 | 4646/5786 |
+| move-protocol window LT | - | - | 3/181, 36/2729 | 3/208, 28/2036 |
+| turnDelta | - | - | 21 (all runs) | 21 (all runs) |
+
+The standard-protocol medians are neutral-to-slightly-worse (within or
+near spread; the 80 ms spacing never fills the old 64-cap anyway), but
+the burst probe - the closest local analogue of a physical hold at
+device repeat rates - shows the drain 8% faster, the window long-task
+total -27%, and per-keystroke latency p50 6.9 -> 4.9 ms, with
+identical final positions. **Kept on mechanism**: the change bounds the
+exact symptom the user reported (post-release drain growing with hold
+duration); its acceptance test is the user's real-device hold retest
+on the deployed site, not the local fixture, which cannot build a
+64-deep backlog at 80 ms spacing.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
