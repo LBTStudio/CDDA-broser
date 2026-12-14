@@ -1,0 +1,57 @@
+CDDA 0.I browser: defer seen/camera casts while input is queued
+(change #23).
+
+build_seen_cache (the player sight cast, plus moncam camera casts) ran
+on every turn the player moved - seen_cache_dirty includes the
+player-position component - even while keystrokes were queued, where
+each turn's cast is superseded by the next turn's before the player can
+act on it. The post-#19 movement profile ranks the cast templates at
+~133 ms self-time per window. Apply the same bounded burst deferral
+already used for the visibility pass and the lightmap latch: while
+movement input is pending (bounded 20 for held keys), skip the casts
+and leave player_prev_pos/player_prev_range stale so the dirty reason
+persists; the first idle call recasts from the current position.
+
+EMSCRIPTEN-only; native behavior byte-identical. Apply after
+lm-pos-latch, before save-chunk. A/B pending (median-of-3 protocol).
+
+--- 
+diff --git a/src/map.cpp b/src/map.cpp
+index 261f992..23a86fb 100644
+--- a/src/map.cpp
++++ b/src/map.cpp
+@@ -9892,7 +9892,24 @@ void map::build_map_cache( const int zlev, bool skip_lightmap )
+     const bool lm_transparency_dirty = seen_cache_dirty;
+ #endif
+     seen_cache_dirty |= player_prev_pos != p || sr != player_prev_range || camera_cache_dirty;
+-    if( seen_cache_dirty ) {
++#if defined(EMSCRIPTEN)
++    // [CDDA-BROWSER] (change #23) Burst deferral for the seen/camera casts,
++    // as in update_visibility_cache and the lightmap latch below: while
++    // input is queued, each turn's cast from the player position is
++    // superseded by the next turn's before it can be acted on. Skipping
++    // leaves player_prev_pos/player_prev_range stale, so the dirty reason
++    // persists and the first idle call recasts; bounded for held keys.
++    static int seen_burst_deferred = 0;
++    const bool seen_deferred = cata_web::movement_input_pending() && seen_burst_deferred < 20;
++    if( seen_deferred ) {
++        ++seen_burst_deferred;
++    } else {
++        seen_burst_deferred = 0;
++    }
++#else
++    const bool seen_deferred = false;
++#endif
++    if( seen_cache_dirty && !seen_deferred ) {
+         if( inbounds( p ) ) {
+             build_seen_cache( get_bub( p ), zlev, sr );
+         }
+@@ -9906,7 +9923,7 @@ void map::build_map_cache( const int zlev, bool skip_lightmap )
+         }
+ #endif
+     }
+-    if( camera_cache_dirty ) {
++    if( camera_cache_dirty && !seen_deferred ) {
+         u.moncam_cache = mcache;
+         bool cumulative = seen_cache_dirty;
+         for( Character::cached_moncam const &mon : u.moncam_cache ) {
