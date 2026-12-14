@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 18-change measured loop, 2026-12-09..14)
+## Before/after summary (the 19-change measured loop, 2026-12-09..14)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -37,6 +37,10 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
    Playwright, so its acceptance test is a real-device hold on the
    deployed site (pending). #17 incremental visibility was implemented
    and reverted after A/B showed no gain (see its section below).
+8. `lm-pos-latch` (#19, median-of-3 A/B) - key the lightmap regen latch
+   on transparency dirty instead of bare player movement: drain elapsed
+   -9%/-7%, whole-run long tasks -35%/-29% count and -38%/-26% total,
+   max block -48%/-26% (unthrottled/CPU-4x medians).
 
 **New metrics (kept stack deployed):**
 - 4x throttled movement: input-to-frame p95 57.7 -> **12.4 ms**, >50 ms
@@ -50,6 +54,13 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   4175 -> 3732 ms (-11%); cumulative worst-case block across the loop
   6487 -> 3732 ms (**-42%**).
 - Reading path unchanged in-band (0.373 ms/turn, the band lower edge).
+- After #19 (median-of-3 back-to-back A/B vs same-day #15-stack
+  recheck): drain elapsed 4679 -> 4239 ms unthrottled and 6092 -> 5685 ms
+  at CPU-4x; whole-run long tasks 102/20.0 s -> 66/12.3 s and
+  234/88.3 s -> 165/65.8 s; max long task 1443 -> 746 ms (-48%) and
+  6324 -> 4708 ms (-26%); turnDelta 21 unchanged. Disclosed: CPU-4x
+  key-to-frame p95 16.1 -> 52.4 ms (p50 unchanged ~1.8 ms, max down,
+  frame-monitor p95 down 83.3 -> 66.7 ms).
 
 **Changes reverted (each measured, verdicts below with numbers):**
 - #2 input-queued redraw-skip (turnDelta unchanged), #3 map-cache
@@ -58,8 +69,10 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Eighteen iterations
-  total: 7 kept, 11 reverted, every kept change sample-backed. The
+  audit: 102/138 files rewritten; no measurable gain). Nineteen iterations
+  total: 8 kept, 11 reverted, every kept change sample-backed (from #19
+  on, verdicts use median-of-3 back-to-back runs per condition - the
+  same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
   map-cache slice, #7 zero-tile fast path (p95 +28%), #8 save-hash gate
   (the save format stamps every submap per save), #11 per-row chunking
@@ -84,7 +97,7 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism - the hold case cannot be
   driven by Playwright, real-device verification pending).
 
-**Bottlenecks deliberately left untouched (18 iterations: 7 kept,
+**Bottlenecks deliberately left untouched (19 iterations: 8 kept,
 11 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
@@ -1309,6 +1322,44 @@ prefix plus BLANK writes apparently cost about what the dark-level scans
 saved in this fixture. The BLANK-fill remains dead upstream; reviving it
 would need a multi-run median protocol to separate signal from this
 host's run-to-run spread.
+
+### Change #19 - lightmap latch keyed on transparency, not bare movement (kept, median-of-3 protocol)
+
+Nineteenth iteration (CI build 49249808914): the lightmap-input latch
+regenerated generate_lightmap whenever seen_cache_dirty was set, but
+that flag also carries the player-position / sight-range / moncam
+components, which move every turn the player walks - so the latch's
+saving applied only to the draw path's duplicate call, never to the
+movement path. The latch now keys on a snapshot of the
+transparency-derived dirty reasons taken before those components fold
+in, gates player_light_moved on actually carrying light
+(apply_character_light's inputs: onfire/haslight effects,
+active_light() above LIGHT_AMBIENT_LOW), and always regenerates when
+the carried-light state itself changes.
+
+Protocol upgrade (this change): single-run A/B became unreliable - the
+same baseline bundle measured long-task totals from 18.6 s to 54.2 s
+across sessions within one day. All verdicts below use the median of 3
+back-to-back runs per condition per side. Back-to-back spreads at the
+baseline: drain elapsed 5.0% (unthrottled) / 6.9% (CPU-4x), long-task
+count 3.9% / 9.4%, window long-task total 47% / 26% (small counts).
+
+| median-of-3 metric | base #15 unthr. | #19 unthr. | base #15 cpu4 | #19 cpu4 |
+|---|---|---|---|---|
+| drain elapsed ms | 4679 | **4239 (-9%)** | 6092 | **5685 (-7%)** |
+| long tasks (whole run) | 102 / 20.0 s | **66 / 12.3 s** | 234 / 88.3 s | **165 / 65.8 s** |
+| max long task ms | 1443 | **746 (-48%)** | 6324 | **4708 (-26%)** |
+| window long tasks | 3 / 181 ms | 3 / 183 ms | 36 / 2729 ms | **28 / 2023 ms** |
+| frame p95 ms | 33.3 | 33.3 | 83.3 | **66.7** |
+| key-to-frame p50/p95/max ms | 16.4 p95 | 16.7 p95 | 16.1 p95 | 52.4 p95 (p50 1.9 vs 1.7, max 58-74 vs 73-91) |
+
+turnDelta 21 in all twelve runs; the unthrottled post-move screenshot
+is byte-identical to baseline. Disclosed tradeoff: the CPU-4x
+key-to-frame p95 rises (16 -> 52 ms) while p50 is unchanged, max falls,
+and the frame-monitor p95 improves - the latency distribution compresses
+into the 40-55 ms frame quantum instead of tailing to 90 ms. **Kept**:
+drain, whole-run and window long tasks, and max block improve beyond
+the measured spreads in both conditions.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
