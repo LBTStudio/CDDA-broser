@@ -229,10 +229,70 @@ Reviewed options:
 | B. deferral-bound tunable | #13 measured: bound 20 = drain -8.5% but keypress-response p95 x2; bound 5 = p95 14.3 ms | up to -8.5% drain | zero (one constant) | documented tunable, pick per priority |
 | C. pipelined visibility/lightmap worker (C1) | move the deferred rebuilds off the sim thread | removes most of the per-5-turn rebuild cost (~10-20% of a burst) | multi-day; pthread hang precedent | structural phase, needs design decision |
 | D. WebGL renderer batching/instancing | the draw bucket (3-21% depending on cache state): PrepQueueCmdDraw, per-tile uploads | 5-15% of per-turn cost | multi-day, no gameplay risk | structural phase |
-| E. monster-AI / zone incrementalization | flood_fill_zone 3.4% (already lazy upstream), AI 8% total | 3-8% each | deep upstream surgery | not recommended |
+| E. monster-AI / zone incrementalization | flood_fill_zone 3.4% self / 7.6% subtree (already lazy upstream: fills only on invalidation or first-creature-per-zone), AI 8% total | 3-8% each | the BFS span loop cannot be usefully sliced: MessageChannel yields interleave input but the frame still blocks (the 142 ms block stays), and PAINT-resume adds a 16 ms wait per z-level (21 levels = +340 ms wall time, slower than the block - the #11 lesson) | **analyzed, dead end** |
 | F. turn coalescing for held repeats | already implemented (repeat slot) | none - no backlog exists | - | done |
 
 Recommendation: A gives the requested 50% for held-key travel today at
 zero code cost (with a stamina/noise tradeoff the player controls);
 the code-level options that remain are the structural phase (C/D) and
 should be scheduled as such.
+
+
+## 8. The remaining 50%: why the safe levers are exhausted, and the two structural designs (2026-12-13)
+
+After 16 measured iterations (7 kept, 9 reverted), the queue-drain
+throughput (turnDelta 21, drain elapsed -16%) is the unmet half of the
+user's 50% request. The per-turn cost decomposition at the kept stack
+(CORE_FLOW_REPORT.md final composition table) leaves no safe lever:
+
+- The visibility/lightmap rebuild cluster (~31% of the window) is
+  already deferred (every 20 turns during holds, #15+#13 deployed).
+  Raising the bound further was measured (#13: drain -8.5%) but the
+  rebuild then lands as one larger block - the tradeoff is documented,
+  not a free win.
+- The rebuild yields cannot be paint-resumed: a paint wait per yield
+  (54 yields x 16 ms) spreads the rebuild to ~1.3 s and DELAYS the
+  sprite update - the measured tradeoff direction is wrong for the
+  complaint (the drawing lag), so the #17 implementation was discarded
+  before a build.
+- flood_fill BFS slicing: dead end (section 7 option E - MessageChannel
+  does not cap the frame; PAINT adds wall time).
+- emmalloc: incompatible with the pthread build.
+- The remaining items (monster AI 8%, (program) 5.7% diffuse, malloc 7%,
+  UI panels 5.1%) are each 5-8% with deep-surgery risk.
+
+The two structural designs that can reach the requested 50%:
+
+**Design 1 - incremental lightmap/visibility (B-track deep surgery).**
+Today every rebuild recomputes O(bubble) = 132x132x21 tiles of light and
+visibility per trigger (~400 ms unthrottled, once per 20 held turns at
+bound 20). An incremental rebuild recomputes only tiles whose inputs
+changed: a 1-tile player move changes the light inputs for O(light
+radius) tiles, not the bubble. Design: keep the previous lm/seen arrays
+plus a per-tile input stamp (terrain/furniture/field/light-source
+generation); on rebuild, diff the input stamps and recompute only the
+changed region, copying the rest. Risk: lighting correctness (the
+shadowcast is order-dependent per z-level), the 3D vertical propagation,
+and the seen-cache accumulation. Payoff: the rebuild drops from ~400 ms
+to ~20-40 ms - the held-key frame spikes disappear AND the rebuild
+stops dominating the drain. This is the only design that reduces the
+per-turn cost itself. (Measured attempt, change #17, reverted: a per-tile
+snapshot diff of seen/camera/lm plus neighbour and range relations found
+almost nothing unchanged after a player move - the rebuilds that reach
+this code run exactly because the player moved - so the diff overhead
+remained while the saving did not. A region-based variant centred on the
+player's movement would need fresh evidence before retrying.)
+
+**Design 2 - pipelined visibility/lightmap worker (C1).** Move the
+rebuild to a dedicated worker thread with double-buffered caches: the
+worker computes turn N+1's caches while the main thread renders turn N.
+The main thread never waits (no join on the critical path - the failed
+4-thread probe blocked in join). Risk: SharedArrayBuffer/atomics across
+the wasm heap, the JSPI + pthread interaction (the probe hung), and the
+cache lifetime management. Payoff: the rebuild leaves the critical path
+entirely (the frames stay at the sim+draw cost).
+
+Both are multi-day efforts. Design 1 reduces the cost itself (helps
+every device proportionally); Design 2 hides it (helps the main-thread
+feel only). Design 1 is the recommended phase if the 50% throughput
+request stands.

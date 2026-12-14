@@ -784,8 +784,6 @@ for name, signatures in [
             )
             candidate = candidate.replace(fixed_setup, upstream_setup, 1)
             candidate = candidate.replace(fixed_loop, upstream_loop, 1)
-        # held-repeat-defer (change #15) edits update_visibility_cache and
-        # build_map_cache, which are not in this guard's compared signatures.
         assert tokens(candidate.replace('CATA_WEB_YIELD();', '')) == tokens(function(upstream(name), signature))
 print('PASS map load/shift/save: all original statements and order retained; cooperative yields only')
 

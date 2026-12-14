@@ -177,9 +177,7 @@ new_header = (source / "src/map.h").read_text(encoding="utf-8")
 old_decl = "std::vector<zone_data *> get_vehicle_zones( int zlev );"
 new_decl = "std::vector<zone_data *> get_vehicle_zones( int zlev, bool refresh_cache = true );"
 assert old_decl in old_header and new_decl in new_header
-# held-repeat-defer (change #15) does not touch map.h; the sunlight-latch
-# (change #14) generation counter was reverted with #14, so map.h must now
-# match upstream byte-for-byte beyond the vehicle-zone refresh parameter.
+# held-repeat-defer (change #15) does not touch map.h.
 assert new_header.replace(new_decl, old_decl, 1) == old_header, (
     "map.h changed beyond the vehicle-zone refresh parameter")
 

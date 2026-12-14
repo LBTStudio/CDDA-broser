@@ -1,0 +1,119 @@
+CDDA 0.I browser: stop forcing lightmap regen on bare player movement
+(change #19).
+
+The lightmap-input latch regenerated generate_lightmap whenever
+seen_cache_dirty was set, but that flag also carries the player-position
+/ sight-range / moncam components, which move every turn the player
+walks - so the latch's "unchanged inputs" saving never applied to the
+movement path, only to the draw path's duplicate call. generate_lightmap
+itself depends on light sources + transparency (+ sunlight), not on the
+player's position, except through apply_character_light (onfire /
+haslight effects, active_light() above LIGHT_AMBIENT_LOW, all placed at
+the player's position).
+
+Snapshot the transparency-derived dirty reasons before the
+player-position components are folded into seen_cache_dirty and key the
+latch on the snapshot; gate player_light_moved on actually carrying
+light, and dirty on the carried-light state itself changing. A bare
+position change with no carried source can no longer stale the lm and
+no longer forces the regen - the regen now fires on terrain /
+transparency / floor changes, field/item mutations, natural light, any
+mobile light source, vehicles, or a carried-light change/move.
+
+EMSCRIPTEN-only; native #else byte-identical. Apply after
+held-repeat-defer, before save-chunk. A/B pending.
+
+--- 
+diff --git a/src/map.cpp b/src/map.cpp
+index 0b55b64..261f992 100644
+--- a/src/map.cpp
++++ b/src/map.cpp
+@@ -9841,6 +9841,7 @@ void map::do_vehicle_caching( int z )
+ 
+ #if defined(EMSCRIPTEN)
+ static const efftype_id effect_onfire( "onfire" );
++static const efftype_id effect_haslight( "haslight" );
+ #endif
+ 
+ void map::build_map_cache( const int zlev, bool skip_lightmap )
+@@ -9880,6 +9881,16 @@ void map::build_map_cache( const int zlev, bool skip_lightmap )
+     int const sr = u.unimpaired_range();
+     static tripoint_abs_ms player_prev_pos;
+     static int player_prev_range( 0 );
++#if defined(EMSCRIPTEN)
++    // [CDDA-BROWSER] (change #19) Snapshot the transparency-derived dirty
++    // reasons before the player-position/range/moncam components are folded
++    // into seen_cache_dirty below. Those components move every turn the
++    // player walks, but generate_lightmap's inputs (light sources +
++    // transparency) do not depend on the player's position unless the
++    // player carries light, so the lightmap latch below must key on this
++    // snapshot, not on seen_cache_dirty as a whole.
++    const bool lm_transparency_dirty = seen_cache_dirty;
++#endif
+     seen_cache_dirty |= player_prev_pos != p || sr != player_prev_range || camera_cache_dirty;
+     if( seen_cache_dirty ) {
+         if( inbounds( p ) ) {
+@@ -9918,7 +9929,9 @@ void map::build_map_cache( const int zlev, bool skip_lightmap )
+         // 4x-throttled profile measured the lightmap cluster at ~51% of
+         // long-task samples, all called from game::draw. Every input is
+         // tracked:
+-        //   terrain/transparency/floor  -> seen_cache_dirty (this function)
++        //   terrain/transparency/floor  -> lm_transparency_dirty, the
++        //     seen_cache_dirty snapshot from before the player-position /
++        //     range / moncam components are folded in (change #19)
+         //   fields, incl. transparent burning ones -> lm_inputs_dirty in
+         //     on_field_modified (a transparent field never dirties the seen
+         //     cache, which is exactly why this latch exists)
+@@ -9930,14 +9943,29 @@ void map::build_map_cache( const int zlev, bool skip_lightmap )
+         //   natural light (quantized sun angle + weather) -> int compare
+         //   the player's own local light -> position compare: it follows
+         //     the player, and the movement path already regenerated with
+-        //     the new position, so an unchanged pos means unchanged light
++        //     the new position, so an unchanged pos means unchanged light.
++        //     (change #19) That tracking is now gated on the player actually
++        //     carrying light (apply_character_light's inputs) and keyed on
++        //     the transparency snapshot taken in this function, so a bare
++        //     position change with no carried source cannot stale the lm
++        //     and no longer forces the regen either.
+         level_cache &lm_cache = get_cache( zlev );
+         const int natural_now = g->natural_light_level( zlev );
+         static tripoint_bub_ms last_lm_pos( tripoint_bub_ms::invalid );
+         static int last_lm_z = INT_MIN;
++        static float last_lm_effect_light = -1.0f;
++        static float last_lm_held_light = -1.0f;
+         const tripoint_bub_ms player_pos = get_player_character().pos_bub();
+-        const bool player_light_moved = last_lm_z != zlev ||
+-                                        player_pos != last_lm_pos;
++        const Character &pc = get_player_character();
++        const float effect_light = pc.has_effect( effect_onfire ) ? 8.0f :
++                                   pc.has_effect( effect_haslight ) ? 4.0f : 0.0f;
++        const float held_light = pc.active_light() > LIGHT_AMBIENT_LOW ?
++                                 pc.active_light() : 0.0f;
++        const bool player_light_moved =
++            ( effect_light > 0.0f || held_light > 0.0f ) &&
++            ( last_lm_z != zlev || player_pos != last_lm_pos );
++        const bool player_light_changed =
++            effect_light != last_lm_effect_light || held_light != last_lm_held_light;
+         // Conservative mobile-light check: any creature whose light follows
+         // it around (burning, or luminance from its type or enchantments),
+         // and any vehicle at all, forces the lightmap to regenerate. Their
+@@ -9961,8 +9989,8 @@ void map::build_map_cache( const int zlev, bool skip_lightmap )
+             }
+             return !get_vehicles().empty();
+         }();
+-        if( lm_cache.lm_inputs_dirty || seen_cache_dirty ||
+-            player_light_moved ||
++        if( lm_cache.lm_inputs_dirty || lm_transparency_dirty ||
++            player_light_moved || player_light_changed ||
+             natural_now != lm_cache.last_natural_light ||
+             mobile_light_present ) {
+ #if defined(EMSCRIPTEN)
+@@ -9980,6 +10008,8 @@ void map::build_map_cache( const int zlev, bool skip_lightmap )
+                 lm_cache.lm_inputs_dirty = false;
+                 last_lm_pos = player_pos;
+                 last_lm_z = zlev;
++                last_lm_effect_light = effect_light;
++                last_lm_held_light = held_light;
+             }
+ #else
+             generate_lightmap( zlev );
