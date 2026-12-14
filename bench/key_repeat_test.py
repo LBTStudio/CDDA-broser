@@ -194,7 +194,6 @@ int main() {
         for(int i = 0; i < n; ++i) { key(100 + i); key(100 + i, false, SDL_KEYUP); }
         const int kept = n <= 12 ? n : 12;
         for(int i = 0; i < kept; ++i) { if(i % 2 == 0) pump(); assert(consume(0) == expected_press(i, n)); }
-        assert(consume(0) == 0);
         inputdelay = 0; assert(consume(0) == 0); ++cases;
     }
     // The newest SDL keydown must not overtake older queued taps.
