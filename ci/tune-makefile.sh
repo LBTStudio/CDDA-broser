@@ -271,6 +271,7 @@ sed -i \
   '/else ifeq ($(NATIVE), emscripten)/,/else/ s/OPTLEVEL = -Os/OPTLEVEL = -O3/' \
   Makefile
 
+
 # ------------------------------------------------------------------
 # メモリ設定（4GB 機向け）
 # ------------------------------------------------------------------
@@ -376,6 +377,16 @@ if [ "$CDDA_RUNTIME_BACKEND" = "jspi" ]; then
         sed -i '/LDFLAGS += -sMAX_WEBGL_VERSION=2/a\  LDFLAGS += -sPTHREAD_POOL_SIZE=4' Makefile
     fi
     grep -q -- '-sPTHREAD_POOL_SIZE=4' Makefile
+    # mimalloc (change #30): faster allocator than dlmalloc (larger, but
+    # scales better; Emscripten docs recommend it under thread contention).
+    # JSPI pair only for now; the Asyncify pair (emsdk 3.1.51) stays on
+    # dlmalloc until separately verified. -sMALLOC is a link-only setting:
+    # putting it in EMCC_COMMON_FLAGS makes every compile TU fail with
+    # -Wunused-command-line-argument under -Werror, so it goes to LDFLAGS.
+    if ! grep -q -- '-sMALLOC=mimalloc' Makefile; then
+        sed -i '/LDFLAGS += -sPTHREAD_POOL_SIZE=4/a\  LDFLAGS += -sMALLOC=mimalloc' Makefile
+    fi
+    grep -q -- '-sMALLOC=mimalloc' Makefile
 fi
 
 # ------------------------------------------------------------------

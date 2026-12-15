@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 27-change measured loop, 2026-12-09..15)
+## Before/after summary (the 30-change measured loop, 2026-12-09..15)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Twenty-seven iterations
-  total: 11 kept, 16 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Thirty iterations
+  total: 12 kept, 18 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,8 +113,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (27 iterations: 11 kept,
-16 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (30 iterations: 12 kept,
+18 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1602,6 +1602,73 @@ Wasm grows 33.94 MB -> 40.80 MB (+20%, gz 10.3 -> 11.6 MB) against a
 **Kept**: production default link_opt O2 -> O1. (O3/-Os/-Oz remain
 rejected - binaryen 132 crashes them at runtime, per
 ci/tune-makefile.sh.)
+
+### Change #28 - submap-block skip in the visibility scan (reverted, measured)
+
+Twenty-eighth iteration (CI build 49575644626, O1 link): region-gated
+version of the skip family - per 12x12 submap block, fill BLANK
+directly when seen/camera are all zero, no fd_clairvoyant tile is in
+the block (precomputed from field_cache-flagged submaps), and the
+block lies outside u_clairvoyance range. Median-of-3 vs the #27
+(O1 + bound-5) medians: unthrottled drain 4187 vs 4240 ms, long tasks
+68/10913 vs 70/11561, max block 687 vs 732 ms; CPU-4x drain
+5845 vs 5638 ms, long tasks 176/68182 vs 165/64673, window long tasks
+39/2812 vs 31/2299, frame p95 83.3 vs 66.7 ms. Screenshots
+byte-identical (correct), turnDelta 21 everywhere. **Reverted**: the
+block scan plus clairvoyant construction costs about what the skipped
+calls saved - the fifth confirmation (with #7/#17/#18/#20) that this
+cluster is memory-access bound on the very arrays every probe must
+read anyway.
+
+### Remaining-candidate assessment (2026-12-15)
+
+After #26-#28 the game性-safe candidate list is exhausted:
+- Frame-budget pacing of turn processing: turns are already sliced by
+  budgeted yields inside do_turn; pacing them further across frames
+  would slow drain (the reported complaint direction) - not attempted.
+- Draw-side dirty regions: cata_tiles::draw redraws the visible area
+  every frame by upstream design; a dirty-tile scheme risks stale
+  pixels across visibility/entity/animation changes for a diffuse
+  ~2-4% - not attempted.
+- Boot asset splitting: benefit only on slow networks (the local
+  loopback protocol cannot measure it) and requires loader plumbing -
+  deferred.
+- Design 2 phases 2+ (full visibility worker): scoped plan recorded in
+  STRUCTURAL_PLAN.md section 8; needs the user's staleness decision.
+
+### Change #29 - SIMD128 autovectorizer (reverted, measured neutral)
+
+Twenty-ninth iteration (CI build 49612952345): add -msimd128 to the
+emscripten CXXFLAGS in ci/tune-makefile.sh, enabling LLVM's wasm SIMD
+autovectorizer (candidate #1 of the 30-approach review). The resulting
+binary carries ~10x more SIMD-prefix opcodes (121k vs 12k raw 0xFD
+bytes) and is slightly smaller, screenshots byte-identical.
+
+Median-of-3 vs the #27 (O1, no SIMD) medians: unthrottled drain
+4242 vs 4240 ms, long tasks 65/11411 vs 70/11561, max block
+774 vs 732 ms, boot-to-new-game 10668 vs 10252 ms; CPU-4x drain
+5798 vs 5638 ms, long tasks 174/67143 vs 165/64673, window long tasks
+34/2562 vs 31/2299, frame p95 83.3 vs 66.7 ms. No metric improves
+beyond spread. **Reverted**: the hot loops here are branch/memory
+bound rather than vectorizable arithmetic, and the binaryen
+bulk-memory paths already cover the fill/copy work. (SIMD would also
+have dropped pre-16.4 Safari, for zero measured gain.)
+
+### Change #30 - mimalloc for the JSPI pair (kept, measured)
+
+Thirtieth iteration (CI build 49631097920): -sMALLOC=mimalloc via
+LDFLAGS in the JSPI branch of ci/tune-makefile.sh (link-only setting;
+in EMCC_COMMON_FLAGS it fails every compile TU under -Werror). The
+Asyncify pair (emsdk 3.1.51) stays on dlmalloc. Median-of-3 vs the
+#27 medians: unthrottled drain 4248 vs 4240 ms, long tasks
+71/11462 vs 70/11561 (neutral); CPU-4x drain 5769 vs 5638 ms,
+long tasks 156/48996 vs 165/64673 (**-24% total**), max block
+3567 vs 4646 ms (**-23%**), window long tasks 30/2204 vs 31/2299.
+Boot-to-new-game median 11102 vs 10252 ms (within spread).
+Screenshots byte-identical, turnDelta 21 everywhere. **Kept** for the
+JSPI pair: the allocator win concentrates in the allocation-heavy
+boot/worldgen phases that dominate whole-run long-task time under
+throttle. Wasm grows 40.80 -> 40.85 MB.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
