@@ -380,9 +380,11 @@ if [ "$CDDA_RUNTIME_BACKEND" = "jspi" ]; then
     # mimalloc (change #30): faster allocator than dlmalloc (larger, but
     # scales better; Emscripten docs recommend it under thread contention).
     # JSPI pair only for now; the Asyncify pair (emsdk 3.1.51) stays on
-    # dlmalloc until separately verified.
+    # dlmalloc until separately verified. -sMALLOC is a link-only setting:
+    # putting it in EMCC_COMMON_FLAGS makes every compile TU fail with
+    # -Wunused-command-line-argument under -Werror, so it goes to LDFLAGS.
     if ! grep -q -- '-sMALLOC=mimalloc' Makefile; then
-        sed -i 's/^\(  EMCC_COMMON_FLAGS = .*\)$/\1 -sMALLOC=mimalloc/' Makefile
+        sed -i '/LDFLAGS += -sPTHREAD_POOL_SIZE=4/a\  LDFLAGS += -sMALLOC=mimalloc' Makefile
     fi
     grep -q -- '-sMALLOC=mimalloc' Makefile
 fi
