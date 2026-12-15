@@ -492,6 +492,17 @@ if [ "$link_rc" -ne 0 ]; then
     exit "$link_rc"
 fi
 
+# Post-link directize pass (change #31): turns indirect calls into direct
+# ones where the call graph allows (this codebase is vtable-heavy).
+# JSPI pair only for the A/B; the Asyncify pair keeps the plain O1 output.
+case "$CDDA_TARGET_WASM" in
+    *jspi*)
+        echo "[LINK] directize pass"
+        wasm-opt --directize -O1 "$CDDA_TARGET_WASM" -o "$CDDA_TARGET_WASM.directize-tmp"
+        mv "$CDDA_TARGET_WASM.directize-tmp" "$CDDA_TARGET_WASM"
+        ;;
+esac
+
 link_elapsed=$(( $( date +%s ) - link_make_started_at ))
 
 # ------------------------------------------------------------------
