@@ -271,16 +271,6 @@ sed -i \
   '/else ifeq ($(NATIVE), emscripten)/,/else/ s/OPTLEVEL = -Os/OPTLEVEL = -O3/' \
   Makefile
 
-# SIMD128 autovectorizer (change #29): -msimd128 enables LLVM's wasm SIMD
-# autovectorizer at compile time (fills/copies/casts). Supported by
-# Chrome >= 91, Firefox >= 89, Safari >= 16.4 - inside the deploy matrix.
-# Idempotent guard mirrors the -pthread append below.
-if ! grep -q -- '-msimd128' Makefile; then
-  sed -i \
-    '/else ifeq ($(NATIVE), emscripten)/,/else/ s/OPTLEVEL = -O3/OPTLEVEL = -O3\n  CXXFLAGS += -msimd128/' \
-    Makefile
-fi
-grep -q -- '-msimd128' Makefile
 
 # ------------------------------------------------------------------
 # メモリ設定（4GB 機向け）

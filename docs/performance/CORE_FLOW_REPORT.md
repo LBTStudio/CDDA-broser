@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 28-change measured loop, 2026-12-09..15)
+## Before/after summary (the 29-change measured loop, 2026-12-09..15)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Twenty-eight iterations
-  total: 11 kept, 17 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Twenty-nine iterations
+  total: 11 kept, 18 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,8 +113,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (28 iterations: 11 kept,
-17 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (29 iterations: 11 kept,
+18 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1635,6 +1635,24 @@ After #26-#28 the game性-safe candidate list is exhausted:
   deferred.
 - Design 2 phases 2+ (full visibility worker): scoped plan recorded in
   STRUCTURAL_PLAN.md section 8; needs the user's staleness decision.
+
+### Change #29 - SIMD128 autovectorizer (reverted, measured neutral)
+
+Twenty-ninth iteration (CI build 49612952345): add -msimd128 to the
+emscripten CXXFLAGS in ci/tune-makefile.sh, enabling LLVM's wasm SIMD
+autovectorizer (candidate #1 of the 30-approach review). The resulting
+binary carries ~10x more SIMD-prefix opcodes (121k vs 12k raw 0xFD
+bytes) and is slightly smaller, screenshots byte-identical.
+
+Median-of-3 vs the #27 (O1, no SIMD) medians: unthrottled drain
+4242 vs 4240 ms, long tasks 65/11411 vs 70/11561, max block
+774 vs 732 ms, boot-to-new-game 10668 vs 10252 ms; CPU-4x drain
+5798 vs 5638 ms, long tasks 174/67143 vs 165/64673, window long tasks
+34/2562 vs 31/2299, frame p95 83.3 vs 66.7 ms. No metric improves
+beyond spread. **Reverted**: the hot loops here are branch/memory
+bound rather than vectorizable arithmetic, and the binaryen
+bulk-memory paths already cover the fill/copy work. (SIMD would also
+have dropped pre-16.4 Safari, for zero measured gain.)
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
