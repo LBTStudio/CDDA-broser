@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 25-change measured loop, 2026-12-09..15)
+## Before/after summary (the 26-change measured loop, 2026-12-09..15)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -43,6 +43,11 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
    drain -8%, window long tasks -27%, keystroke latency p50
    6.9 -> 4.9 ms, identical final positions. Acceptance: user's
    real-device hold retest.
+10. `defer-bound-5` (#26, user-directed revert) - restore the
+   burst-deferral bound 20 -> 5 turns at both sites: the held-key
+   display is never more than ~5 turns stale. Measured cost: standard
+   protocol drain +18% unthrottled (mid-burst rebuilds), burst probe
+   neutral-to-better.
 8. `lm-pos-latch` (#19, median-of-3 A/B) - key the lightmap regen latch
    on transparency dirty instead of bare player movement: drain elapsed
    -9%/-7%, whole-run long tasks -35%/-29% count and -38%/-26% total,
@@ -75,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Twenty-five iterations
-  total: 9 kept, 16 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Twenty-six iterations
+  total: 10 kept, 16 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -100,14 +105,15 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   backlog lag ~ hold duration, movement drains after release.
   chunking reverted: yield budget checks cost more than they saved;
   #12 draw-defer reverted: -7-10% on aggregates but p95 +10% and a
-  frozen-canvas tradeoff; #13 deferral-bound 20 deployed
-  (drain -8.5%, keypress-response p95 x2 - documented tunable);
+  frozen-canvas tradeoff; #13 deferral-bound 20 (superseded by #26:
+  bound restored to 5 after the 2026-12-15 real-device hold FAIL -
+  drain -8.5% for 20 accepted as lost, freshness restored);
   #14 sunlight-input latch reverted: the generation counter moves every
   turn during movement, so the latch never fires and only adds overhead;
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (25 iterations: 9 kept,
+**Bottlenecks deliberately left untouched (26 iterations: 10 kept,
 16 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
@@ -1207,7 +1213,9 @@ lightmap + seen, ~44 ms unthrottled) lands inside a single drawn frame
 when the backlog briefly empties. The docs-only "revert" in this
 iteration was later corrected: the bound-20 code stayed in the stack
 and change #15 (held-repeat-defer) built its gate extension on top, so
-**bound 20 is the deployed state** (live wasm verified). The p95
+**bound 20 was the deployed state** (live wasm verified; superseded by
+change #26 on 2026-12-15, which restored bound 5 after the real-device
+hold FAIL - see its section). The p95
 tradeoff is documented: 5 = p95 14.3 ms / drain 2364 ms (4 rebuilds per
 20-turn burst); 20 = p95 29.4 ms / drain 2163 ms (1 rebuild) - the
 deployed choice prioritizes queue-drain throughput, which is the held-
@@ -1539,11 +1547,35 @@ near spread; the 80 ms spacing never fills the old 64-cap anyway), but
 the burst probe - the closest local analogue of a physical hold at
 device repeat rates - shows the drain 8% faster, the window long-task
 total -27%, and per-keystroke latency p50 6.9 -> 4.9 ms, with
-identical final positions. **Kept on mechanism**: the change bounds the
+identical final positions. A CPU-4x throttled burst run replicates the
+unthrottled result: window long tasks 63/4976 -> 49/3626 (-27%), frame
+p95 100 -> 83.3 ms, drain elapsed 7966 -> 7394 ms (-7%), post-release
+settle delta 0 both sides. **Kept on mechanism**: the change bounds the
 exact symptom the user reported (post-release drain growing with hold
 duration); its acceptance test is the user's real-device hold retest
 on the deployed site, not the local fixture, which cannot build a
 64-deep backlog at 80 ms spacing.
+
+### Change #26 - burst-deferral bound 20 -> 5 (kept per user direction, cost measured)
+
+Twenty-sixth iteration (CI build 49535475962): revert change #13's
+bound raise. Both deferral sites (update_visibility_cache, lightmap
+latch) go back to 5 turns. The user judged the 20-turn stale display
+unacceptable after the real-device hold test.
+
+Median-of-3 vs the #25-stack medians: unthrottled drain elapsed
+5499 vs 4646 ms (+18%, rebuilds now land mid-burst), whole-run long
+tasks 121/24426 vs 97/19077, max block 1602 vs 1414 ms; CPU-4x (n=2
+valid of 3) drain 5635 vs 5786 ms, long tasks 177/70609 vs 162/66131,
+window long tasks 31/2291 vs 28/2036 ms. Burst probe (single runs):
+drain 5552 vs 5840 ms, window long tasks 9/600 vs 10/602, frame p95
+83.3 vs 116.7 ms, key p50 3.45 vs 4.88 ms - the burst path itself is
+not slower; the standard-protocol cost is the mid-burst rebuilds the
+20-bound used to skip entirely within a 21-turn run. turnDelta 21 in
+all valid runs. **Kept per explicit user direction** (freshness over
+the measured drain cost); the tradeoff is the inverse of #13's: drain
++18% unthrottled in exchange for a display never more than ~5 turns
+stale during bursts.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 

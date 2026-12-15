@@ -1,0 +1,43 @@
+CDDA 0.I browser: restore the burst-deferral bound from 20 to 5 turns
+(change #26).
+
+Change #13 raised the visibility/lightmap burst-deferral bound from 5
+to 20 turns (drain -8.5% measured, keypress-response p95 x2 - recorded
+as a documented tunable). Real-device hold testing (2026-12-15) judged
+the result unacceptable: during a held key the display can sit up to
+20 turns stale, contributing to the felt lag proportional to hold
+duration. Restore the bound to 5 at both deferral sites
+(update_visibility_cache and the lightmap latch in build_map_cache).
+The drain cost measured in #13 is accepted in exchange for a display
+that is never more than ~5 turns stale during bursts.
+
+EMSCRIPTEN-only. Apply after input-queue-cap, before save-chunk.
+A/B pending (median-of-3 protocol + burst probe).
+
+--- 
+diff --git a/src/map.cpp b/src/map.cpp
+index 261f992..ba4c924 100644
+--- a/src/map.cpp
++++ b/src/map.cpp
+@@ -6962,8 +6962,11 @@ void map::update_visibility_cache( const int zlev )
+     // before it can be acted on. Skip while the backlog is pending and
+     // rebuild on the first idle call (visibility_cache_dirty stays set).
+     // Bounded so a held key cannot leave the display stale indefinitely.
++    // Bound is 5, not 20 (change #26): the 20-turn bound deployed by
++    // change #13 left the held-key display up to 20 turns stale, which
++    // real-device testing (2026-12-15) judged unacceptable.
+     static int burst_deferred = 0;
+-    if( cata_web::movement_input_pending() && burst_deferred < 20 ) {
++    if( cata_web::movement_input_pending() && burst_deferred < 5 ) {
+         ++burst_deferred;
+         return;
+     }
+@@ -9999,7 +10002,7 @@ void map::build_map_cache( const int zlev, bool skip_lightmap )
+             // Skipping leaves every dirty flag set, so the first idle call
+             // regenerates; bounded for held keys.
+             static int lm_burst_deferred = 0;
+-            if( cata_web::movement_input_pending() && lm_burst_deferred < 20 ) {
++            if( cata_web::movement_input_pending() && lm_burst_deferred < 5 ) {
+                 ++lm_burst_deferred;
+             } else {
+                 lm_burst_deferred = 0;

@@ -66,6 +66,7 @@ input-burst-defer
 held-repeat-defer
 lm-pos-latch
 input-queue-cap
+defer-bound-5
 save-chunk
 "
 
