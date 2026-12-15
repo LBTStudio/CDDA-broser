@@ -492,6 +492,19 @@ if [ "$link_rc" -ne 0 ]; then
     exit "$link_rc"
 fi
 
+# Post-link inlining pass (change #33): run the plain inlining pass on top
+# of the O1 output for the JSPI pair - cross-TU hot helpers (e.g.
+# apparent_light_at called from the visibility scan) inline without the
+# O2 pipeline's aggressive inlining-optimizing iteration that measured
+# slower in change #27. Asyncify pair keeps the plain O1 output.
+case "$CDDA_TARGET_WASM" in
+    *jspi*)
+        echo "[LINK] inlining pass"
+        wasm-opt --inlining -O1 "$CDDA_TARGET_WASM" -o "$CDDA_TARGET_WASM.inline-tmp"
+        mv "$CDDA_TARGET_WASM.inline-tmp" "$CDDA_TARGET_WASM"
+        ;;
+esac
+
 
 link_elapsed=$(( $( date +%s ) - link_make_started_at ))
 
