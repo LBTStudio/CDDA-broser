@@ -43,8 +43,10 @@ with tempfile.TemporaryDirectory(prefix='backend-config-', dir=out) as directory
         assert result.returncode == 0, result.stdout + result.stderr
         text = makefile.read_text(encoding="utf-8")
         configured[str(backend)] = text
+        # Production link level is O1 since change #27 (measured faster than
+        # O2 on the full game; see CORE_FLOW_REPORT.md).
         for flag in ['-sINITIAL_MEMORY=256MB', '-sMAXIMUM_MEMORY=2GB', '-sSTACK_SIZE=4194304',
-                     'LDFLAGS += -O2', 'OPTLEVEL = -O3']:
+                     'LDFLAGS += -O1', 'OPTLEVEL = -O3']:
             assert flag in text, flag
         if backend == 'jspi':
             assert '-fwasm-exceptions' in text and '-fexceptions' not in text

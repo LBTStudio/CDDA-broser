@@ -54,7 +54,9 @@ with tempfile.TemporaryDirectory(prefix="cdda-link-fingerprint-") as temp:
     changed_flags = fingerprint(cwd, manifest)
     assert changed_flags != changed_object, (changed_object, changed_flags)
 
-    changed_link_opt = fingerprint(cwd, manifest, link_opt="O1")
+    # The production default is O1 since change #27; requesting the
+    # non-default O2 must invalidate the cache just like O1 used to.
+    changed_link_opt = fingerprint(cwd, manifest, link_opt="O2")
     assert changed_link_opt != changed_flags, (changed_flags, changed_link_opt)
 
 print("PASS link fingerprint: missing inputs are non-reusable; identical inputs stable; object/Makefile/link-opt changes invalidate cache")
