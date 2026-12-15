@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 27-change measured loop, 2026-12-09..15)
+## Before/after summary (the 28-change measured loop, 2026-12-09..15)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Twenty-seven iterations
-  total: 11 kept, 16 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Twenty-eight iterations
+  total: 11 kept, 17 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,8 +113,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (27 iterations: 11 kept,
-16 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (28 iterations: 11 kept,
+17 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1602,6 +1602,23 @@ Wasm grows 33.94 MB -> 40.80 MB (+20%, gz 10.3 -> 11.6 MB) against a
 **Kept**: production default link_opt O2 -> O1. (O3/-Os/-Oz remain
 rejected - binaryen 132 crashes them at runtime, per
 ci/tune-makefile.sh.)
+
+### Change #28 - submap-block skip in the visibility scan (reverted, measured)
+
+Twenty-eighth iteration (CI build 49575644626, O1 link): region-gated
+version of the skip family - per 12x12 submap block, fill BLANK
+directly when seen/camera are all zero, no fd_clairvoyant tile is in
+the block (precomputed from field_cache-flagged submaps), and the
+block lies outside u_clairvoyance range. Median-of-3 vs the #27
+(O1 + bound-5) medians: unthrottled drain 4187 vs 4240 ms, long tasks
+68/10913 vs 70/11561, max block 687 vs 732 ms; CPU-4x drain
+5845 vs 5638 ms, long tasks 176/68182 vs 165/64673, window long tasks
+39/2812 vs 31/2299, frame p95 83.3 vs 66.7 ms. Screenshots
+byte-identical (correct), turnDelta 21 everywhere. **Reverted**: the
+block scan plus clairvoyant construction costs about what the skipped
+calls saved - the fifth confirmation (with #7/#17/#18/#20) that this
+cluster is memory-access bound on the very arrays every probe must
+read anyway.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
