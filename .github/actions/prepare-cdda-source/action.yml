@@ -10,7 +10,7 @@ inputs:
   link-opt:
     description: CDDA_LINK_OPT for tune-makefile.sh
     required: false
-    default: O2
+    default: O1
   tune:
     description: Whether to run tune-makefile.sh
     required: false

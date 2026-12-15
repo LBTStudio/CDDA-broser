@@ -125,7 +125,7 @@ source "${SCRIPT_DIR}/make-args.sh"
 args_hash="$(
     {
         printf '%s\n' "${CDDA_MAKE_ARGS[@]}"
-        echo "CDDA_LINK_OPT=${CDDA_LINK_OPT:-O2}"
+        echo "CDDA_LINK_OPT=${CDDA_LINK_OPT:-O1}"
     } | sha256sum | cut -d' ' -f1
 )"
 

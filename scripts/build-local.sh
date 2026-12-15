@@ -24,7 +24,7 @@ cd Cataclysm-DDA
 
 # Apply repo patches and tune Makefile (same scripts as CI).
 bash "$REPO_ROOT/ci/apply-patches.sh" "$REPO_ROOT/patches"
-CDDA_LINK_OPT="${CDDA_LINK_OPT:-O2}" bash "$REPO_ROOT/ci/tune-makefile.sh"
+CDDA_LINK_OPT="${CDDA_LINK_OPT:-O1}" bash "$REPO_ROOT/ci/tune-makefile.sh"
 
 # shellcheck source=/dev/null
 . "$REPO_ROOT/ci/make-args.sh"

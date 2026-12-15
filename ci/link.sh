@@ -456,13 +456,13 @@ echo "[LINK] メモリを 7GB 超使う工程があるため、メモリ表示�
 # CDDA_LINK_OPT は ci/tune-makefile.sh と同じ変数である。
 # 明示的に CDDA_LINK_EXPECT_SEC が渡されていればそれを尊重する。
 if [ -z "${CDDA_LINK_EXPECT_SEC:-}" ]; then
-    case "${CDDA_LINK_OPT:-O2}" in
+    case "${CDDA_LINK_OPT:-O1}" in
         O1) CDDA_LINK_EXPECT_SEC=3180 ;;
         O2) CDDA_LINK_EXPECT_SEC=8880 ;;
         *)  CDDA_LINK_EXPECT_SEC=14520 ;;
     esac
 fi
-echo "[LINK] 想定所要: $(( CDDA_LINK_EXPECT_SEC / 60 )) 分（最適化 -${CDDA_LINK_OPT:-O2} の実測に基づく推定）"
+echo "[LINK] 想定所要: $(( CDDA_LINK_EXPECT_SEC / 60 )) 分（最適化 -${CDDA_LINK_OPT:-O1} の実測に基づく推定）"
 
 link_make_started_at="$( date +%s )"
 
