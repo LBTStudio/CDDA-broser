@@ -492,6 +492,7 @@ if [ "$link_rc" -ne 0 ]; then
     exit "$link_rc"
 fi
 
+
 link_elapsed=$(( $( date +%s ) - link_make_started_at ))
 
 # ------------------------------------------------------------------

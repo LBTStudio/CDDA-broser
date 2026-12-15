@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 30-change measured loop, 2026-12-09..15)
+## Before/after summary (the 31-change measured loop, 2026-12-09..15)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Thirty iterations
-  total: 12 kept, 18 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Thirty-one iterations
+  total: 12 kept, 19 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,8 +113,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (30 iterations: 12 kept,
-18 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (31 iterations: 12 kept,
+19 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1669,6 +1669,20 @@ Screenshots byte-identical, turnDelta 21 everywhere. **Kept** for the
 JSPI pair: the allocator win concentrates in the allocation-heavy
 boot/worldgen phases that dominate whole-run long-task time under
 throttle. Wasm grows 40.80 -> 40.85 MB.
+
+### Change #31 - post-link wasm-opt --directize (reverted, measured)
+
+Thirty-first iteration: post-link `wasm-opt --directize -O1` on the
+JSPI pair in ci/link.sh (indirect-to-direct call conversion for the
+vtable-heavy code). The pass ran and changed bytes (same size) with
+identical screenshots. Median-of-3 vs the #30 (mimalloc, no directize)
+medians: unthrottled drain 4926 vs 4248 ms (**+16%**), long tasks
+91/13590 vs 71/11462, max block 1343 vs 953 ms; CPU-4x drain
+5607 vs 5769 ms, long tasks 154/51443 vs 156/48996, max block
+3285 vs 3567 ms - mixed at throttle, clearly worse unthrottled.
+**Reverted**: the extra pass costs more than the indirect-call savings
+return at this binary's shape (the O1 pipeline already directizes
+what it profitably can during its own pass sequence).
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
