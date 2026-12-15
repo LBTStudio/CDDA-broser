@@ -1620,6 +1620,22 @@ calls saved - the fifth confirmation (with #7/#17/#18/#20) that this
 cluster is memory-access bound on the very arrays every probe must
 read anyway.
 
+### Remaining-candidate assessment (2026-12-15)
+
+After #26-#28 the game性-safe candidate list is exhausted:
+- Frame-budget pacing of turn processing: turns are already sliced by
+  budgeted yields inside do_turn; pacing them further across frames
+  would slow drain (the reported complaint direction) - not attempted.
+- Draw-side dirty regions: cata_tiles::draw redraws the visible area
+  every frame by upstream design; a dirty-tile scheme risks stale
+  pixels across visibility/entity/animation changes for a diffuse
+  ~2-4% - not attempted.
+- Boot asset splitting: benefit only on slow networks (the local
+  loopback protocol cannot measure it) and requires loader plumbing -
+  deferred.
+- Design 2 phases 2+ (full visibility worker): scoped plan recorded in
+  STRUCTURAL_PLAN.md section 8; needs the user's staleness decision.
+
 ### The 5-input-burst lag (user signal), measured mechanism
 
 With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays
