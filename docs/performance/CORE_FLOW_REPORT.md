@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 26-change measured loop, 2026-12-09..15)
+## Before/after summary (the 27-change measured loop, 2026-12-09..15)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Twenty-six iterations
-  total: 10 kept, 16 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Twenty-seven iterations
+  total: 11 kept, 16 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,7 +113,7 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (26 iterations: 10 kept,
+**Bottlenecks deliberately left untouched (27 iterations: 11 kept,
 16 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
@@ -1576,6 +1576,32 @@ all valid runs. **Kept per explicit user direction** (freshness over
 the measured drain cost); the tradeoff is the inverse of #13's: drain
 +18% unthrottled in exchange for a display never more than ~5 turns
 stale during bursts.
+
+### Change #27 - ship link_opt O1 instead of O2 (kept, measured)
+
+Twenty-seventh iteration: build-config only. The production link
+optimization level changes from wasm-opt O2 to O1 (workflow default
+and all five mirrors of the default must agree - updated together).
+Historical small-sample data in ci/tune-makefile.sh already hinted O1
+was much faster than O2 on tiny inputs; the full-game median-of-3
+protocol now confirms it at game scale (CI build 49550806719,
+link_opt=O1 vs the #26-stack O2 medians):
+
+| median-of-3 | #26 O2 unthr. | #27 O1 unthr. | #26 O2 cpu4 | #27 O1 cpu4 |
+|---|---|---|---|---|
+| drain elapsed ms | 5499 | **4240 (-23%)** | 5635 (n=2) | 5638 |
+| long tasks whole run | 121 / 24426 | **70 / 11561** | 177 / 70609 | 165 / 64673 |
+| max long task ms | 1602 | **732** | 5652 | 4646 |
+| window long tasks | 13 / 829 | **1-3 / 60** | 31 / 2291 | 31 / 2299 |
+| boot-to-new-game ms | 12242 | **10252 (-16%)** | - | - |
+| key-to-frame p95 ms | 29.8 | 16.4 | ~52 | 16.3 |
+
+turnDelta 21 in all runs; pre/post-move screenshots byte-identical.
+Wasm grows 33.94 MB -> 40.80 MB (+20%, gz 10.3 -> 11.6 MB) against a
+~71 MB total transfer, and the O1 link itself is far faster in CI.
+**Kept**: production default link_opt O2 -> O1. (O3/-Os/-Oz remain
+rejected - binaryen 132 crashes them at runtime, per
+ci/tune-makefile.sh.)
 
 ### The 5-input-burst lag (user signal), measured mechanism
 

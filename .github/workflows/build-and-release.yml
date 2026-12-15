@@ -56,9 +56,9 @@ on:
           - "8"
           - "12"
       link_opt:
-        description: "リンク段の最適化レベル（O2=配信用・高品質、O1=検証用・高速）"
+        description: "リンク段の最適化レベル（O1=配信用・実測最速（change #27）、O2=代替）"
         required: false
-        default: "O2"
+        default: "O1"
         type: choice
         options:
           - "O2"
