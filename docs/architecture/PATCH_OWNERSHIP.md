@@ -39,7 +39,8 @@ missing patch, or when the documented order invariants below are violated.
 | 27 | `lm-pos-latch` | 6.6 KB | 1 | no | Decouple bare player movement from lightmap regen: the latch keys on the transparency-derived dirty snapshot taken before player-position/range/moncam components fold into seen_cache_dirty, and player movement only dirties the lm when a light source is actually carried (onfire/haslight/active_light), with carried-light state changes always dirtying (change #19) |
 | 28 | `input-queue-cap` | 2.0 KB | 1 | no | Bound pending_input_queue_max 64 -> 12 in sdltiles.cpp so post-release backlog drain is capped at ~12 turns (real-device hold report: lag ~ hold duration; overflow still drops oldest) (change #25) |
 | 29 | `defer-bound-5` | 2.2 KB | 1 | no | Restore the burst-deferral bound 20 -> 5 turns at both sites (update_visibility_cache, lightmap latch): the 20-turn bound deployed by change #13 left the held-key display up to 20 turns stale (real-device FAIL 2026-12-15); drain cost from #13 accepted (change #26) |
-| 30 | `save-chunk` | 2.6 KB | 2 | no | Yield inside the save serialization: game::serialize_json between member sections, overmap::serialize_view per z-layer, map::save per submap write-back - the 5 s-class throttled save block becomes 16 ms slices (named save-window attribution: overmap serialize ~8.5%, player save unbroken) |
+| 30 | `yield-budget-32` | 1.6 KB | 1 | no | Raise cata_web::default_budget_ms 16 -> 32 for budgeted yields: half the JSPI suspension round-trips during turn processing (faster drain) at the cost of ~32ms slices (change #32) |
+| 31 | `save-chunk` | 2.6 KB | 2 | no | Yield inside the save serialization: game::serialize_json between member sections, overmap::serialize_view per z-layer, map::save per submap write-back - the 5 s-class throttled save block becomes 16 ms slices (named save-window attribution: overmap serialize ~8.5%, player save unbroken) |
 
 ## Order invariants (load-bearing, asserted by CI)
 
@@ -63,7 +64,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `data/raw/keybindings.json` | `gear-guide` → `target-view-controls` |
 | `src/activity_actor.cpp` | `activity-perf` → `runtime-efficiency` |
 | `src/cata_web_yield.cpp` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime` |
-| `src/cata_web_yield.h` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime` |
+| `src/cata_web_yield.h` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime`  →`yield-budget-32` |
 | `src/character.cpp` | `runtime-efficiency` → `visible-creature-position-cache` |
 | `src/creature_tracker.cpp` | `snapshot-sharing` → `large-entity-churn`  |
 | `src/do_turn.cpp` | `activity-and-ime` → `activity-perf` → `runtime-efficiency` → `browser-runtime` → `autosave-input-defer` |
