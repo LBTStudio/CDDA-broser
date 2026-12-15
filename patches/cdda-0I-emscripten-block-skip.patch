@@ -1,0 +1,115 @@
+CDDA 0.I browser: skip dark submap blocks in the visibility scan
+(change #28).
+
+The per-level apparent-light scan pays a full apparent_light_at call
+(the ~20%-of-busy visibility cluster in the post-#19 profile) for every
+tile, including the large fraction of the bubble where seen and camera
+caches are both zero and the result is provably BLANK. Skip at
+submap-block granularity instead: precompute which blocks hold an
+fd_clairvoyant field tile (scanning only field_cache-flagged submaps),
+then for each 12x12 block that has no clairvoyant tile, lies outside
+u_clairvoyance range, and has all-zero seen/camera caches, fill BLANK
+directly. Lit blocks take the upstream per-tile path unchanged.
+(Region-gated version of the change #18/#20 family, which failed at
+level and tile granularity; correctness gate is byte-identical
+screenshots plus turnDelta in the A/B.)
+
+EMSCRIPTEN-only; native #else byte-identical. Apply after
+defer-bound-5, before save-chunk. A/B pending (median-of-3 protocol).
+
+--- 
+diff --git a/src/map.cpp b/src/map.cpp
+index ba4c924..ab6c2c5 100644
+--- a/src/map.cpp
++++ b/src/map.cpp
+@@ -7036,6 +7036,82 @@ void map::update_visibility_cache( const int zlev )
+         int &x = p.x();
+         int &y = p.y();
+         if( any_visibility ) {
++#if defined(EMSCRIPTEN)
++            // [CDDA-BROWSER] (change #28) Submap-block skip: a whole 12x12
++            // block whose seen/camera caches are all zero (and which holds
++            // no fd_clairvoyant field tile, and lies outside
++            // u_clairvoyance range) is BLANK by the same case analysis as
++            // the level-wide fill above, so fill it directly instead of
++            // paying a full apparent_light_at call per tile. Unlike the
++            // level-gated version (change #18), the gate fires per block
++            // on lit levels too, where most of the bubble is dark.
++            std::array<bool, MAPSIZE * MAPSIZE> block_has_clairfield{};
++            if( vars.clairvoyance_field ) {
++                for( int smy = 0; smy < MAPSIZE; smy++ ) {
++                    for( int smx = 0; smx < MAPSIZE; smx++ ) {
++                        if( !lv.field_cache[smx + smy * MAPSIZE] ) {
++                            continue;
++                        }
++                        const submap *sm = get_submap_at_grid( tripoint_rel_sm{ smx, smy, z } );
++                        if( sm == nullptr ) {
++                            continue;
++                        }
++                        bool found = false;
++                        for( int sy = 0; sy < SEEY && !found; sy++ ) {
++                            for( int sx = 0; sx < SEEX && !found; sx++ ) {
++                                if( sm->get_field( { sx, sy } ).find_field(
++                                        *vars.clairvoyance_field ) ) {
++                                    block_has_clairfield[smx + smy * MAPSIZE] = true;
++                                    found = true;
++                                }
++                            }
++                        }
++                    }
++                }
++            }
++            const tripoint_bub_ms player_pos = vars.u_clairvoyance > 0 ?
++                                               get_player_character().pos_bub() : tripoint_bub_ms{};
++            for( int smy = 0; smy < MAPSIZE; smy++ ) {
++                for( int smx = 0; smx < MAPSIZE; smx++ ) {
++                    const int bx0 = smx * SEEX;
++                    const int by0 = smy * SEEY;
++                    const int bx1 = std::min( bx0 + SEEX, MAPSIZE_X );
++                    const int by1 = std::min( by0 + SEEY, MAPSIZE_Y );
++                    bool block_dark = !block_has_clairfield[smx + smy * MAPSIZE];
++                    if( block_dark && vars.u_clairvoyance > 0 ) {
++                        const int cx = std::clamp( player_pos.x(), bx0, bx1 - 1 );
++                        const int cy = std::clamp( player_pos.y(), by0, by1 - 1 );
++                        block_dark = rl_dist( player_pos, tripoint_bub_ms( cx, cy, z ) ) >
++                                     vars.u_clairvoyance;
++                    }
++                    if( block_dark ) {
++                        for( x = bx0; x < bx1 && block_dark; x++ ) {
++                            for( y = by0; y < by1; y++ ) {
++                                if( lv.seen_cache[x][y] != 0.0f || lv.camera_cache[x][y] != 0.0f ) {
++                                    block_dark = false;
++                                    break;
++                                }
++                            }
++                        }
++                    }
++                    if( block_dark ) {
++                        for( x = bx0; x < bx1; x++ ) {
++                            for( y = by0; y < by1; y++ ) {
++                                visibility_cache[x][y] = lit_level::BLANK;
++                            }
++                        }
++                    } else {
++                        for( x = bx0; x < bx1; x++ ) {
++                            for( y = by0; y < by1; y++ ) {
++                                lit_level ll = apparent_light_at( p, vars );
++                                visibility_cache[x][y] = ll;
++                                sm_squares_seen[ x / SEEX ][ y / SEEY ] += ( ll == lit_level::BRIGHT || ll == lit_level::LIT );
++                            }
++                        }
++                    }
++                }
++            }
++#else
+             for( x = 0; x < MAPSIZE_X; x++ ) {
+                 for( y = 0; y < MAPSIZE_Y; y++ ) {
+                     lit_level ll = apparent_light_at( p, vars );
+@@ -7043,6 +7119,7 @@ void map::update_visibility_cache( const int zlev )
+                     sm_squares_seen[ x / SEEX ][ y / SEEY ] += ( ll == lit_level::BRIGHT || ll == lit_level::LIT );
+                 }
+             }
++#endif
+         } else {
+             for( x = 0; x < MAPSIZE_X; x++ ) {
+                 for( y = 0; y < MAPSIZE_Y; y++ ) {
