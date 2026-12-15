@@ -377,6 +377,14 @@ if [ "$CDDA_RUNTIME_BACKEND" = "jspi" ]; then
         sed -i '/LDFLAGS += -sMAX_WEBGL_VERSION=2/a\  LDFLAGS += -sPTHREAD_POOL_SIZE=4' Makefile
     fi
     grep -q -- '-sPTHREAD_POOL_SIZE=4' Makefile
+    # mimalloc (change #30): faster allocator than dlmalloc (larger, but
+    # scales better; Emscripten docs recommend it under thread contention).
+    # JSPI pair only for now; the Asyncify pair (emsdk 3.1.51) stays on
+    # dlmalloc until separately verified.
+    if ! grep -q -- '-sMALLOC=mimalloc' Makefile; then
+        sed -i 's/^\(  EMCC_COMMON_FLAGS = .*\)$/\1 -sMALLOC=mimalloc/' Makefile
+    fi
+    grep -q -- '-sMALLOC=mimalloc' Makefile
 fi
 
 # ------------------------------------------------------------------
