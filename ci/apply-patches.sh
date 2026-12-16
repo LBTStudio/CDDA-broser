@@ -67,7 +67,6 @@ held-repeat-defer
 lm-pos-latch
 input-queue-cap
 defer-bound-5
-row-major-visibility
 save-chunk
 "
 
