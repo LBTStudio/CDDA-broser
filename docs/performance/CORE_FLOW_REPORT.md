@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 35-change measured loop, 2026-12-09..16)
+## Before/after summary (the 36-change measured loop, 2026-12-09..16)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Thirty-five iterations
-  total: 12 kept, 23 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Thirty-six iterations
+  total: 13 kept, 23 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,7 +113,7 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (35 iterations: 12 kept,
+**Bottlenecks deliberately left untouched (36 iterations: 13 kept,
 23 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
@@ -1738,6 +1738,23 @@ Screenshots byte-identical. **Reverted**: the hot helpers that would
 benefit are in the same TU as their callers (map.cpp, lightmap.cpp),
 so LTO adds no new inlining where the profile spends its time, and
 link-time cost is real.
+
+### Change #36 - memory.grow doubling (kept, measured)
+
+Thirty-sixth iteration (CI build 49856978003): MEMORY_GROWTH_GEOMETRIC_STEP
+1.0 (double the heap at each grow; default 0.2 = +20%). From
+INITIAL_MEMORY=256MB toward the worldgen peak, the default needs ~12
+memory.grow events (each invalidating JS typed-array views and
+stuttering ~20ms per Emscripten docs); doubling reaches the same peak
+in ~3. Median-of-3 vs the #30 medians: boot-to-new-game 10496 vs
+11102 ms (**-5.5%**), whole-run long tasks 65/10551 vs 71/11462
+(**-8% total**) unthrottled and 144/46459 vs 156/48996 (**-8% count,
+-5% total**) at CPU-4x; max block 811 vs 953 ms (**-15%**) and
+3050 vs 3567 ms (**-17%**). Drain elapsed 4405 vs 4248 ms and
+5913 vs 5769 ms - within spread, neutral. Screenshots byte-identical,
+turnDelta 21 everywhere. **Kept**: growth-stall removal shows up
+exactly where predicted (boot and whole-run allocation phases), with
+the 2GB MAXIMUM_MEMORY cap unchanged (reservation overshoot bounded).
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
