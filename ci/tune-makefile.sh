@@ -298,16 +298,9 @@ if ! grep -q -- '-sMEMORY_GROWTH_GEOMETRIC_STEP=1.0' Makefile; then
 fi
 grep -q -- '-sMEMORY_GROWTH_GEOMETRIC_STEP=1.0' Makefile
 
-# GROWABLE_ARRAYBUFFERS (change #39): on Chrome 111+ / Firefox 128+ the
-# backing ArrayBuffer can grow in place, so memory.grow no longer detaches
-# the buffer or forces JS typed-array view recreation - the main per-grow
-# cost on top of the ~20ms resize. Emscripten checks support at runtime
-# and falls back to the detach path on older browsers.
-# Link-only setting.
-if ! grep -q -- '-sGROWABLE_ARRAYBUFFERS' Makefile; then
-    sed -i '/LDFLAGS += -sMEMORY_GROWTH_GEOMETRIC_STEP=1.0/a\  LDFLAGS += -sGROWABLE_ARRAYBUFFERS' Makefile
-fi
-grep -q -- '-sGROWABLE_ARRAYBUFFERS' Makefile
+# GROWABLE_ARRAYBUFFERS was tested in change #39 and rejected: emscripten
+# 4.0.15's glue requires wasmMemory.toResizableBuffer() which current
+# Chrome lacks at that path - the game fails to boot.
 
 # yield パッチは overmap / mapgen の深い呼び出し連鎖の中で
 # ブラウザに制御を返す。Asyncify は生きている全フレームを
