@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 37-change measured loop, 2026-12-09..16)
+## Before/after summary (the 39-change measured loop, 2026-12-09..16)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Thirty-seven iterations
-  total: 13 kept, 24 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Thirty-nine iterations
+  total: 13 kept, 26 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,8 +113,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (37 iterations: 13 kept,
-24 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (39 iterations: 13 kept,
+26 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1774,6 +1774,23 @@ regen) land inside every burst, and mimalloc's fast paths make the
 recompute comparatively cheaper than the copying. The sunlight
 recompute stays as-is; this closes the sunlight-cache direction for
 good (two conditions, two verdicts, both not-keep).
+
+### Changes #38/#39 - EVAL_CTORS and GROWABLE_ARRAYBUFFERS (both rejected at build/boot)
+
+Thirty-eighth iteration: `-sEVAL_CTORS=2` (evaluate global ctors at
+link time) - **rejected at link**: emcc errors "EVAL_CTORS is not
+compatible with ASYNCIFY", and the JSPI transform counts as the same
+family. Not usable in either backend of this project.
+
+Thirty-ninth iteration: `-sGROWABLE_ARRAYBUFFERS` (in-place ArrayBuffer
+growth on Chrome 111+, removing view recreation per memory.grow) -
+**rejected at boot**: the game fails to start with
+`wasmMemory.toResizableBuffer is not a function` (emscripten 4.0.15's
+glue requires a runtime API the current Chrome does not expose at that
+path). Would be retestable after an emsdk upgrade.
+
+Both reverts recorded; the memory-growth win that did land is #36
+(geometric step 1.0).
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
