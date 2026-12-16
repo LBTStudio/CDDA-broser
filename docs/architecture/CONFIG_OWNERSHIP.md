@@ -22,7 +22,6 @@ owner — the map cannot silently rot.
 | `CDDA_LINK_OPT` | `.github/workflows/build-and-release.yml` | workflow input | `ci/tune-makefile.sh`, `ci/link.sh`, `ci/link-fingerprint.sh`, `scripts/build-local.sh` |
 | `CDDA_MAKE_ARGS` | `ci/make-args.sh` | make argument array | `ci/build-shard.sh`, `ci/link.sh`, `ci/shard-plan.sh`, `ci/link-fingerprint.sh`, `ci/prepare-bundle.sh`, `scripts/build-local.sh` |
 | `CDDA_MAKE_JOBS` | `ci/make-args.sh` | make parallelism | `ci/build-shard.sh`, `ci/link.sh` |
-| `CDDA_THIN_LTO` | `ci/make-args.sh` | opt-in ThinLTO flag (change #35) | `ci/tune-makefile.sh` |
 | `CDDA_TARGET_JS` | `ci/make-args.sh` | artifact name | `ci/link.sh`, `ci/prepare-bundle.sh`, `ci/stage-site.sh`, `scripts/build-local.sh` |
 | `CDDA_TARGET_WASM` | `ci/make-args.sh` | artifact name | `ci/link.sh`, `ci/prepare-bundle.sh`, `ci/stage-site.sh` |
 | `CDDA_TARGET_DATA` | `ci/make-args.sh` | artifact name | `ci/prepare-data.sh`, `ci/prepare-bundle.sh`, `ci/stage-site.sh` |
