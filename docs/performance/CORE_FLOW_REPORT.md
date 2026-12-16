@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 36-change measured loop, 2026-12-09..16)
+## Before/after summary (the 37-change measured loop, 2026-12-09..16)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Thirty-six iterations
-  total: 13 kept, 23 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Thirty-seven iterations
+  total: 13 kept, 24 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,8 +113,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (36 iterations: 13 kept,
-23 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (37 iterations: 13 kept,
+24 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1755,6 +1755,25 @@ in ~3. Median-of-3 vs the #30 medians: boot-to-new-game 10496 vs
 turnDelta 21 everywhere. **Kept**: growth-stall removal shows up
 exactly where predicted (boot and whole-run allocation phases), with
 the 2GB MAXIMUM_MEMORY cap unchanged (reservation overshoot bounded).
+
+### Change #37 - sunlight-base cache re-test (reverted, measured worse)
+
+Thirty-seventh iteration (CI build 49886016946, O1 + mimalloc + bound-5
+stack): re-test of change #21's sunlight-base cache. The economics
+changed since #21 - the bound-5 deferral doubled regen frequency within
+a burst, and mimalloc halved allocation costs - so the retest was
+warranted. Result: the re-test is clearly WORSE than #21's neutral.
+Median-of-3 unthrottled: drain 5018 vs 4248 ms (**+23%**), long tasks
+112/24624 vs 71/11462 (**+58% count, +115% total**), max block
+1807 vs 953 ms, frame p95 50 vs 33.3 ms, key p95 25.5 vs 17.3 ms
+(CPU-4x runs all failed with fixture errors - the unthrottled signal
+is consistent at spread <= 9% and sufficient). Screenshots
+byte-identical. **Reverted**: with the regen interval now at 5 turns,
+the per-level snapshot copies (11 levels x 132x132 quadrants per
+regen) land inside every burst, and mimalloc's fast paths make the
+recompute comparatively cheaper than the copying. The sunlight
+recompute stays as-is; this closes the sunlight-cache direction for
+good (two conditions, two verdicts, both not-keep).
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
