@@ -791,8 +791,7 @@ for name, signatures in [
         if name == "map.cpp" and signature == "void map::load(":
             load_bump = """#if defined(EMSCRIPTEN)
     // [CDDA-BROWSER] New submaps invalidate the cached sunlight base even
-    // when the generation counter did not move (fresh caches, fresh
-    // world).
+    // when the generation counter did not move (fresh caches, fresh world).
     ++sunlight_gen;
 #endif
     map &main_map = get_map();"""
