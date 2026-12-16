@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 39-change measured loop, 2026-12-09..16)
+## Before/after summary (the 41-change measured loop, 2026-12-09..16)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Thirty-nine iterations
-  total: 13 kept, 26 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Forty-one iterations
+  total: 14 kept, 27 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,8 +113,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (39 iterations: 13 kept,
-26 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (41 iterations: 14 kept,
+27 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1813,6 +1813,23 @@ world data already resident, not per-turn allocations. This
 instrumentation now underpins the memory-efficiency candidates
 (MEMFS residency, interning, bit-packing): their targets can be
 measured rather than guessed.
+
+### Change #41 - free boot data at menuready (reverted, broke new-game creation)
+
+Forty-first iteration (memory-efficiency list item 1/8): measured MEMFS
+residency with a new FS probe - **142.5 MB across 5,956 files resident
+in the JS heap** (the 61 MB data package + gfx/fonts/json trees), and
+the FS-read wrapper counted **0 bytes of /data/ re-reads during the
+movement window**. Freeing /data/json + /data/raw at the menuready
+event, however, broke new-game creation: the fixture stuck at
+"Starting..." because worldgen re-reads raw data files - the 0-re-read
+measurement only covered the movement window, not the newgame step
+between menuready and the movement start. **Reverted**: freeing the
+resident copy is only safe if every post-boot reader is proven absent,
+and newgame creation is such a reader. A C++-hooked variant (free after
+the first turn) would need the same proof for every later reader
+(debug menus, player switching) and remains a design decision for the
+user. The FS probe itself is kept in the harness.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
