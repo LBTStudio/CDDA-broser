@@ -200,6 +200,11 @@ window.CDDA_BOOT = (() => {
   }
 
   window.addEventListener("menuready", () => { CDDA_SHELL.loadingMessage.style.display = "none"; });
+  // change #41 was reverted: freeing /data json+raw at menuready broke
+  // new-game creation (worldgen re-reads raw data; measured by the
+  // fixture failing with "Starting..." stuck). The FS-read probe showed
+  // 0 data re-reads during the MOVE window only - newgame creation was
+  // outside that window.
   document.getElementById("settings-gear").onclick = () => {
     CDDA_SHELL.settingsMenu.style.display = CDDA_SHELL.settingsMenu.style.display === "none" ? "inherit" : "none";
   };

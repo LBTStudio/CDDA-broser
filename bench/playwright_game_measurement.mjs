@@ -419,6 +419,47 @@ async function main() {
   const newGameMessage = await newGameSeen;
   const bootMs = Number((now() - bootStarted).toFixed(2));
   clearTimeout(newGameTimer);
+  // change #41 probe: measure MEMFS residency (total bytes under the game
+  // data tree) and wrap FS.readFile so the CORE FLOW's re-reads of game
+  // data after boot are counted - the go/no-go evidence for freeing the
+  // 61MB resident copy. Measurement-only, wrapped in try/catch.
+  const memfsProbe = await page.evaluate(() => {
+    try {
+      const FS = window.FS || window.Module?.FS;
+      if (!FS) return { installed: false };
+      const totals = {};
+      let totalBytes = 0, totalFiles = 0;
+      const walk = (dirpath) => {
+        for (const entry of FS.readdir(dirpath)) {
+          if (entry === '.' || entry === '..') continue;
+          const full = (dirpath === '/' ? '' : dirpath) + '/' + entry;
+          let stat;
+          try { stat = FS.stat(full); } catch (error) { continue; }
+          if (FS.isDir(stat.mode)) walk(full);
+          else if (FS.isFile(stat.mode)) { totalBytes += stat.size; totalFiles++; }
+        }
+      };
+      walk('/');
+      for (const base of ['/usr/share/data', '/data']) {
+        try { totals[base] = FS.stat(base).size; } catch (error) { /* absent */ }
+      }
+      const readCounts = { dataBytes: 0, saveBytes: 0, otherBytes: 0, calls: 0 };
+      const OrigReadFile = FS.readFile.bind(FS);
+      FS.readFile = (path, opts) => {
+        try {
+          const stat = FS.stat(path);
+          const bytes = stat?.size || 0;
+          readCounts.calls++;
+          if (path.includes('/data/') || path.includes('cataclysm-tiles.data')) readCounts.dataBytes += bytes;
+          else if (path.includes('/save/')) readCounts.saveBytes += bytes;
+          else readCounts.otherBytes += bytes;
+        } catch (error) { /* probe must not break reads */ }
+        return OrigReadFile(path, opts);
+      };
+      window.__cddaMemProbe = { totalBytes, totalFiles, totals, readCounts };
+      return { installed: true, totalBytes, totalFiles };
+    } catch (error) { return { installed: false, error: String(error) }; }
+  });
   await installPersistenceInstrumentation();
   const display = await page.evaluate(() => {
     const canvas = document.querySelector('canvas'), rect = canvas?.getBoundingClientRect(), style = canvas ? getComputedStyle(canvas) : null;
@@ -487,6 +528,28 @@ async function main() {
     const state = window.__cddaMeasure;
     const frameStartAt = state.startFrameMonitor();
     state.startMemorySampler();
+    // change #41 probe: count game-data re-reads during the measured window
+    // (the profile flow reloads the page after boot, so the wrapper must be
+    // installed here, not at boot).
+    try {
+      const FS = window.FS || window.Module?.FS;
+      if (FS && !window.__cddaReadCounts) {
+        const readCounts = { dataBytes: 0, saveBytes: 0, otherBytes: 0, calls: 0 };
+        const OrigReadFile = FS.readFile.bind(FS);
+        FS.readFile = (path, opts) => {
+          try {
+            const stat = FS.stat(path);
+            const bytes = stat?.size || 0;
+            readCounts.calls++;
+            if (path.includes('/data/') || path.includes('cataclysm-tiles.data')) readCounts.dataBytes += bytes;
+            else if (path.includes('/save/')) readCounts.saveBytes += bytes;
+            else readCounts.otherBytes += bytes;
+          } catch (error) { /* probe must not break reads */ }
+          return OrigReadFile(path, opts);
+        };
+        window.__cddaReadCounts = readCounts;
+      }
+    } catch (error) { /* probe must not break the window */ }
     return { at: performance.now(), frameStartAt, task: state.tasks.length, key: state.keys.length };
   });
   // Optional CDP CPU profile over exactly the movement window (argv[8]='profile')
@@ -570,7 +633,8 @@ async function main() {
     // is counted even if the next RAF callback never ran.
     return { at, task: state.tasks.length, key: state.keys.length,
       frameMonitorTickCount: state.frameMonitorTickCount, frameTimes: [...state.frameTimes, at],
-      memSamples: state.memSamples || [] };
+      memSamples: state.memSamples || [],
+      fsReadsAfterBoot: window.__cddaMemProbe ? { ...window.__cddaMemProbe.readCounts } : null };
   });
   // Optional CDP CPU profile over the quicksave window itself (the autosave
   // path is the same game::quicksave code): attributes the measured 435-1042ms
@@ -669,7 +733,8 @@ async function main() {
         wasmMinBytes: wasmSizes.length ? Math.min(...wasmSizes) : null,
         wasmMaxBytes: wasmSizes.length ? Math.max(...wasmSizes) : null,
         wasmGrowEvents,
-        jsHeapMaxBytes: jsUsedSizes.length ? Math.max(...jsUsedSizes) : null } };
+        jsHeapMaxBytes: jsUsedSizes.length ? Math.max(...jsUsedSizes) : null },
+      fsReadsAfterBoot: marks.end.fsReadsAfterBoot || null };
     function percentileInPage(values, q) { const sorted = [...values].sort((a, b) => a - b); return sorted.length ? Number(sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)].toFixed(2)) : null; }
     function frameStatsInPage(values) { return { count: values.length, p50: percentileInPage(values, .50), p95: percentileInPage(values, .95), p99: percentileInPage(values, .99),
       max: values.length ? Number(Math.max(...values).toFixed(2)) : null, over50: values.filter(v => v > 50).length, over100: values.filter(v => v > 100).length, over250: values.filter(v => v > 250).length }; }
@@ -733,6 +798,7 @@ async function main() {
     return fs.existsSync(file) ? { name, bytes: fs.statSync(file).size } : { name, missing: true };
   });
   const result = { schemaVersion: 1, measuredAt: new Date().toISOString(), targetUrl: baseUrl, browserVersion: browser.version(),
+    memfsProbe,
     nodeVersion: process.version, scenario, renderer, population, bundleFiles, bootToNewGameMs: bootMs, newGameMessage, display,
     persistenceInstrumentation,
     movement: { elapsedMs: keyHoldElapsedMs, keyUpAtMs: Number(keyUpAt.toFixed(2)), beforeSave: before, afterSave: after,
