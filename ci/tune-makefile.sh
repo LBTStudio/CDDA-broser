@@ -298,6 +298,16 @@ if ! grep -q -- '-sMEMORY_GROWTH_GEOMETRIC_STEP=1.0' Makefile; then
 fi
 grep -q -- '-sMEMORY_GROWTH_GEOMETRIC_STEP=1.0' Makefile
 
+# EVAL_CTORS=2 (change #38): evaluate global ctors and as much of main()
+# as possible at link time, snapshotting the resulting state into the
+# wasm - removes that work from every boot. Mode 2 ignores external
+# input calls (env/fd) so more of the ctor chain can be evalled.
+# Link-only setting. Size may grow or shrink; measured in the A/B.
+if ! grep -q -- '-sEVAL_CTORS=2' Makefile; then
+    sed -i '/LDFLAGS += -sMEMORY_GROWTH_GEOMETRIC_STEP=1.0/a\  LDFLAGS += -sEVAL_CTORS=2' Makefile
+fi
+grep -q -- '-sEVAL_CTORS=2' Makefile
+
 # yield パッチは overmap / mapgen の深い呼び出し連鎖の中で
 # ブラウザに制御を返す。Asyncify は生きている全フレームを
 # 固定バッファに巻き戻すので、上流の 16KiB では溢れて
