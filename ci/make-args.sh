@@ -122,12 +122,6 @@ CDDA_MAKE_ARGS=(
     LINTJSON=0
 )
 
-# change #35: opt-in ThinLTO experiment (cross-TU inlining of hot helpers).
-# Enable with CDDA_THIN_LTO=1 in the environment; defaults off so the
-# current non-LTO pipeline stays unchanged until the A/B verdict.
-if [ "${CDDA_THIN_LTO:-}" = "1" ]; then
-    CDDA_MAKE_ARGS+=( LTO=1 CLANG=1 )
-fi
 
 # 並列度。ubuntu-latest は 4 vCPU なので 4。
 # これより大きくしてもコア数を超えた分はコンテキストスイッチの

@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 34-change measured loop, 2026-12-09..16)
+## Before/after summary (the 35-change measured loop, 2026-12-09..16)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Thirty-four iterations
-  total: 12 kept, 22 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Thirty-five iterations
+  total: 12 kept, 23 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,8 +113,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (34 iterations: 12 kept,
-22 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (35 iterations: 12 kept,
+23 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1725,6 +1725,19 @@ stride improvement does not overcome this stack's allocation-heavy
 work; the whole-run long-task time is dominated by boot/worldgen
 allocation, not the per-tile scan's access pattern (the mimalloc
 change (#30) already moved the allocation part).
+
+### Change #35 - ThinLTO (reverted, measured neutral)
+
+Thirty-fifth iteration (CI build 49825777572): opt-in LTO=1 CLANG=1
+with LTOFLAGS=-flto=thin on the emscripten branch, enabling cross-TU
+inlining of hot helpers. Median-of-3 vs the #30 medians: unthrottled
+drain 4267 vs 4248 ms, long tasks 72/11757 vs 71/11462, max block
+1128 vs 953 ms; CPU-4x drain 5872 vs 5769 ms, long tasks
+174/62659 vs 156/48996, window long tasks 34/2703 vs 30/2204.
+Screenshots byte-identical. **Reverted**: the hot helpers that would
+benefit are in the same TU as their callers (map.cpp, lightmap.cpp),
+so LTO adds no new inlining where the profile spends its time, and
+link-time cost is real.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 

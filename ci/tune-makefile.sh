@@ -271,13 +271,6 @@ sed -i \
   '/else ifeq ($(NATIVE), emscripten)/,/else/ s/OPTLEVEL = -Os/OPTLEVEL = -O3/' \
   Makefile
 
-# ThinLTO experiment (change #35): with LTO=1 CLANG=1 (ci/make-args.sh
-# opt-in) the upstream branch assigns LTOFLAGS += -flto. Force the thin
-# variant so cross-TU inlining works without full LTO's link-time cost.
-if [ "${CDDA_THIN_LTO:-}" = "1" ]; then
-    sed -i 's/LTOFLAGS += -flto$/LTOFLAGS += -flto=thin/' Makefile
-    grep -q -- '-flto=thin' Makefile
-fi
 
 
 # ------------------------------------------------------------------
