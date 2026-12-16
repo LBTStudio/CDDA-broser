@@ -1790,7 +1790,14 @@ glue requires a runtime API the current Chrome does not expose at that
 path). Would be retestable after an emsdk upgrade.
 
 Both reverts recorded; the memory-growth win that did land is #36
-(geometric step 1.0).
+(geometric step 1.0). A follow-up audit for `-fno-rtti` found 221
+`dynamic_cast` sites across the codebase - RTTI cannot be disabled
+without rewriting them, so that candidate is excluded on evidence.
+With this, every build-config lever from the 30-approach review is
+either shipped (O1, mimalloc, growth step), measured-neutral
+(SIMD, directize, inlining, ThinLTO, row-major), or excluded by
+evidence (EVAL_CTORS, GROWABLE_ARRAYBUFFERS, RTTI, arena/pool -
+allocation is 0.6% of busy after mimalloc).
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
