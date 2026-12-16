@@ -272,6 +272,7 @@ sed -i \
   Makefile
 
 
+
 # ------------------------------------------------------------------
 # メモリ設定（4GB 機向け）
 # ------------------------------------------------------------------
@@ -285,6 +286,17 @@ sed -i 's/-sINITIAL_MEMORY=512MB/-sINITIAL_MEMORY=256MB/' Makefile
 # ワールド生成中にちょうど成長に失敗して abort した。
 # 2GiB なら平常時の使用量は同じまま生成のピークを吸収できる。
 sed -i 's/-sMAXIMUM_MEMORY=4GB/-sMAXIMUM_MEMORY=2GB/' Makefile
+
+# Memory growth step (change #36): the default 0.2 (+20% per grow) means
+# ~12 memory.grow events from 256MB toward the worldgen peak, each
+# invalidating the JS typed-array views and stuttering (~20ms each per
+# Emscripten docs). Double the heap at each grow (+100%) so the same
+# peak is reached in ~3 grows. Link-only setting; MAXIMUM_MEMORY=2GB
+# still caps the reservation.
+if ! grep -q -- '-sMEMORY_GROWTH_GEOMETRIC_STEP=1.0' Makefile; then
+    sed -i '/LDFLAGS += -sMAXIMUM_MEMORY=2GB/a\  LDFLAGS += -sMEMORY_GROWTH_GEOMETRIC_STEP=1.0' Makefile
+fi
+grep -q -- '-sMEMORY_GROWTH_GEOMETRIC_STEP=1.0' Makefile
 
 # yield パッチは overmap / mapgen の深い呼び出し連鎖の中で
 # ブラウザに制御を返す。Asyncify は生きている全フレームを

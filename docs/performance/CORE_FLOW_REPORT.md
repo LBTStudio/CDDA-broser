@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 31-change measured loop, 2026-12-09..15)
+## Before/after summary (the 36-change measured loop, 2026-12-09..16)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Thirty-one iterations
-  total: 12 kept, 19 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Thirty-six iterations
+  total: 13 kept, 23 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,8 +113,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (31 iterations: 12 kept,
-19 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (36 iterations: 13 kept,
+23 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1683,6 +1683,78 @@ medians: unthrottled drain 4926 vs 4248 ms (**+16%**), long tasks
 **Reverted**: the extra pass costs more than the indirect-call savings
 return at this binary's shape (the O1 pipeline already directizes
 what it profitably can during its own pass sequence).
+
+### Change #32 - yield budget 16ms -> 32ms (reverted, measured)
+
+Thirty-second iteration (CI build 49659426527): default_budget_ms
+16.0 -> 32.0, halving JSPI suspension frequency during turn
+processing. Median-of-3 vs the #30 medians: unthrottled drain
+4300 vs 4248 ms, long tasks 81/12207 vs 71/11462, frame p95
+50 vs 33.3 ms; CPU-4x drain 6483 vs 5769 ms (+12%), long tasks
+313/73712 vs 156/48996 (+100% count, +50% total), max block
+4333 vs 3567 ms, window long tasks 43/3092 vs 30/2204.
+**Reverted**: at 32ms the slices themselves become long tasks under
+throttle (the budget is wall-clock, so a throttled slice still spans
+the full 32ms of wall time plus step overshoot), doubling long-task
+counts. The existing 16ms finding (8ms also worse, FACTS.md F-15)
+now brackets 16ms from both sides.
+
+### Change #33 - post-link wasm-opt --inlining (reverted, measured neutral)
+
+Thirty-third iteration: post-link `wasm-opt --inlining -O1` on the
+JSPI pair in ci/link.sh, hoping cross-TU hot helpers inline without
+the O2 pipeline's aggressive inlining-optimizing. The pass changed
+bytes (identical size) with identical screenshots. Median-of-3 vs the
+#30 medians: unthrottled drain 4196 vs 4248 ms, long tasks
+64/10242 vs 71/11462; CPU-4x drain 5608 vs 5769 ms, long tasks
+165/57646 vs 156/48996, window long tasks 33/2314 vs 30/2204 - all
+within spread. **Reverted**: no measurable gain; the O1 pipeline's
+own inlining already captures what this pass would add.
+
+### Change #34 - row-major visibility scan (reverted, measured neutral)
+
+Thirty-fourth iteration (CI build 49793037421): swap the per-level
+visibility scan's loops to y-outside, so the x-major mdarray caches
+(seen/camera/lm/visibility_cache) are read contiguously per row
+instead of striding a whole 132-float column per tile. Median-of-3 vs
+the #30 medians: unthrottled drain 4192 vs 4248 ms, long tasks
+68/10956 vs 71/11462, max block 743 vs 953 ms; CPU-4x drain
+5665 vs 5769 ms, long tasks 175/63932 vs 156/48996, window long tasks
+35/2517 vs 30/2204. Screenshots byte-identical. **Reverted**: the
+stride improvement does not overcome this stack's allocation-heavy
+work; the whole-run long-task time is dominated by boot/worldgen
+allocation, not the per-tile scan's access pattern (the mimalloc
+change (#30) already moved the allocation part).
+
+### Change #35 - ThinLTO (reverted, measured neutral)
+
+Thirty-fifth iteration (CI build 49825777572): opt-in LTO=1 CLANG=1
+with LTOFLAGS=-flto=thin on the emscripten branch, enabling cross-TU
+inlining of hot helpers. Median-of-3 vs the #30 medians: unthrottled
+drain 4267 vs 4248 ms, long tasks 72/11757 vs 71/11462, max block
+1128 vs 953 ms; CPU-4x drain 5872 vs 5769 ms, long tasks
+174/62659 vs 156/48996, window long tasks 34/2703 vs 30/2204.
+Screenshots byte-identical. **Reverted**: the hot helpers that would
+benefit are in the same TU as their callers (map.cpp, lightmap.cpp),
+so LTO adds no new inlining where the profile spends its time, and
+link-time cost is real.
+
+### Change #36 - memory.grow doubling (kept, measured)
+
+Thirty-sixth iteration (CI build 49856978003): MEMORY_GROWTH_GEOMETRIC_STEP
+1.0 (double the heap at each grow; default 0.2 = +20%). From
+INITIAL_MEMORY=256MB toward the worldgen peak, the default needs ~12
+memory.grow events (each invalidating JS typed-array views and
+stuttering ~20ms per Emscripten docs); doubling reaches the same peak
+in ~3. Median-of-3 vs the #30 medians: boot-to-new-game 10496 vs
+11102 ms (**-5.5%**), whole-run long tasks 65/10551 vs 71/11462
+(**-8% total**) unthrottled and 144/46459 vs 156/48996 (**-8% count,
+-5% total**) at CPU-4x; max block 811 vs 953 ms (**-15%**) and
+3050 vs 3567 ms (**-17%**). Drain elapsed 4405 vs 4248 ms and
+5913 vs 5769 ms - within spread, neutral. Screenshots byte-identical,
+turnDelta 21 everywhere. **Kept**: growth-stall removal shows up
+exactly where predicted (boot and whole-run allocation phases), with
+the 2GB MAXIMUM_MEMORY cap unchanged (reservation overshoot bounded).
 
 ### The 5-input-burst lag (user signal), measured mechanism
 

@@ -122,6 +122,7 @@ CDDA_MAKE_ARGS=(
     LINTJSON=0
 )
 
+
 # 並列度。ubuntu-latest は 4 vCPU なので 4。
 # これより大きくしてもコア数を超えた分はコンテキストスイッチの
 # 損になるだけで、メモリ使用量（emcc 1 プロセスあたり数百 MB）が
