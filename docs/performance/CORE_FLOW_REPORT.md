@@ -1799,6 +1799,21 @@ either shipped (O1, mimalloc, growth step), measured-neutral
 evidence (EVAL_CTORS, GROWABLE_ARRAYBUFFERS, RTTI, arena/pool -
 allocation is 0.6% of busy after mimalloc).
 
+### Change #40 - measured memory trajectory in the harness (kept, measurement-only)
+
+Fortieth iteration (harness only, no game change): the move-window
+harness now samples wasm memory size and JS heap every 200ms and
+reports memoryTrajectory {samples, wasmMin/MaxBytes, wasmGrowEvents,
+jsHeapMaxBytes}. First run on the current stack (validation run):
+23 samples, wasm steady at 1,304,887,296 B (1.30 GB) with **0 grow
+events** during the movement window, JS heap max 167 MB - confirming
+that after #36 (doubling) the movement window no longer triggers
+memory.grow at all, and that the wasm footprint is dominated by
+world data already resident, not per-turn allocations. This
+instrumentation now underpins the memory-efficiency candidates
+(MEMFS residency, interning, bit-packing): their targets can be
+measured rather than guessed.
+
 ### The 5-input-burst lag (user signal), measured mechanism
 
 With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays
