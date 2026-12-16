@@ -298,15 +298,16 @@ if ! grep -q -- '-sMEMORY_GROWTH_GEOMETRIC_STEP=1.0' Makefile; then
 fi
 grep -q -- '-sMEMORY_GROWTH_GEOMETRIC_STEP=1.0' Makefile
 
-# EVAL_CTORS=2 (change #38): evaluate global ctors and as much of main()
-# as possible at link time, snapshotting the resulting state into the
-# wasm - removes that work from every boot. Mode 2 ignores external
-# input calls (env/fd) so more of the ctor chain can be evalled.
-# Link-only setting. Size may grow or shrink; measured in the A/B.
-if ! grep -q -- '-sEVAL_CTORS=2' Makefile; then
-    sed -i '/LDFLAGS += -sMEMORY_GROWTH_GEOMETRIC_STEP=1.0/a\  LDFLAGS += -sEVAL_CTORS=2' Makefile
+# GROWABLE_ARRAYBUFFERS (change #39): on Chrome 111+ / Firefox 128+ the
+# backing ArrayBuffer can grow in place, so memory.grow no longer detaches
+# the buffer or forces JS typed-array view recreation - the main per-grow
+# cost on top of the ~20ms resize. Emscripten checks support at runtime
+# and falls back to the detach path on older browsers.
+# Link-only setting.
+if ! grep -q -- '-sGROWABLE_ARRAYBUFFERS' Makefile; then
+    sed -i '/LDFLAGS += -sMEMORY_GROWTH_GEOMETRIC_STEP=1.0/a\  LDFLAGS += -sGROWABLE_ARRAYBUFFERS' Makefile
 fi
-grep -q -- '-sEVAL_CTORS=2' Makefile
+grep -q -- '-sGROWABLE_ARRAYBUFFERS' Makefile
 
 # yield パッチは overmap / mapgen の深い呼び出し連鎖の中で
 # ブラウザに制御を返す。Asyncify は生きている全フレームを
