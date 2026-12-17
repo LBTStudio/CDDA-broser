@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 41-change measured loop, 2026-12-09..16)
+## Before/after summary (the 42-change measured loop, 2026-12-09..17)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
