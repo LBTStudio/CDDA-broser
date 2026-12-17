@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 42-change measured loop, 2026-12-09..17)
+## Before/after summary (the 43-change measured loop, 2026-12-09..18)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Forty-two iterations
-  total: 15 kept, 27 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Forty-three iterations
+  total: 15 kept, 28 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,8 +113,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (42 iterations: 15 kept,
-27 reverted - the safe input-path levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (43 iterations: 15 kept,
+28 reverted - the safe input-path levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1876,6 +1876,34 @@ now mirrored onto `__cddaMeasure` so capture-time reporting survives a
 fixture reload. **Kept** as opt-in memory relief (~25% of the 167 MB JS
 heap when enabled); zero behavior change by default.
 
+### Change #43 - budgeted yield between queued turns in do_turn (reverted)
+
+Forty-third iteration: one `CATA_WEB_YIELD()` at the top of the do_turn
+input loop, so the compositor can paint between queued turns during a
+burst instead of coalescing the drain into one frozen frame. Burst
+probe, median-of-3 per condition (same-day bundles 42c vs 44):
+
+| metric | base median | #43 median | delta |
+|---|---|---|---|
+| drain elapsed | 4668 ms | 5094 ms | **+9.1%** (ranges do not overlap) |
+| frame interval p95 | 100 ms | 133 ms | **+33%** |
+| frames >100ms | 8 | 10 | +25% |
+| key->next-frame p95 | 140 ms | 124 ms | -11% |
+| key->next-frame max | 224 ms | 186 ms | -17% |
+| long tasks | 68 / 9603 ms | 70 / 9856 ms | ~neutral |
+| turnDelta | 29 | 29 | identical |
+
+The mechanism works as intended for latency (the screen reflects
+presses sooner mid-burst) but each extra paint costs a full draw, so
+drain throughput regresses consistently and frame-gap p95 worsens.
+Standard protocol agreed (elapsed -1% noise, LT +5%, turnDelta 21;
+fixture screenshot slots shifted by one capture timing, rendered
+scenes unchanged). Under keep-if-faster: **reverted** - the input loop
+already paints via `ui_manager::redraw()` per iteration, and buying
+more paints with drain time is a net loss on this hardware class.
+This closes the handle_action-slicing direction: the remaining burst
+cost is simulation+draw work per turn, not missing yield points.
+
 ### The 5-input-burst lag (user signal), measured mechanism
 
 With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays
@@ -1884,9 +1912,11 @@ wasm blocks elsewhere), so the burst reflects after roughly
 5 × per-turn-block ≈ 200–350ms on this host — the "5ターン分の一気でもっさり".
 Skipping the draw path (change #2) did not move this, which is direct
 measurement that the remaining burst latency is the simulation itself.
-Further reduction would need slicing the input-processing path (same
-technique as turn-slice-yield, inside `handle_action`/`movement`), which is
-a new experiment with its own A/B.
+The slicing variant of that idea was measured as change #43 (yield
+between queued turns): key latency improved ~11-17% but drain regressed
++9% and frame p95 +33%, so it was reverted - the direction is closed.
+Remaining burst cost is per-turn simulation+draw work itself; further
+reduction needs the structural phase (STRUCTURAL_PLAN.md section 7).
 
 ## 手を付けなかったボトルネック
 
