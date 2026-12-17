@@ -1,0 +1,42 @@
+CDDA 0.I browser: yield between queued turns in the do_turn input loop
+(change #43 experiment).
+
+During a rapid-input burst (the "5-turn mash" lag), queued turns execute
+back-to-back: redraw issues draw calls, but the compositor cannot paint
+until control returns to the browser, so the whole drain appears as one
+frozen frame followed by a jump. All existing slice points (lightmap,
+visibility, monmove, save) cap individual wasm blocks, yet nothing
+returns control between queued input turns themselves.
+
+This adds one budgeted CATA_WEB_YIELD() (16ms budget, MessageChannel,
+~0.1ms when it fires, no-op within budget) at the top of the do_turn
+input loop, i.e. between turns, where state is clean and suspension is
+unobservable (same argument as turn-slice-yield). Queued SDL events are
+not read or discarded by the yield; the input queue, turn count and
+final state are unchanged by construction.
+
+Apply after free-boot-data, before save-chunk. A/B pending: burst probe
+(frame gaps / key latency during drain) + standard protocol
+(turnDelta 21, screenshots identical). Revert if drain regresses beyond
+noise or latency does not improve.
+
+---
+diff --git a/src/do_turn.cpp b/src/do_turn.cpp
+index ed59f00..60a11ae 100644
+--- a/src/do_turn.cpp
++++ b/src/do_turn.cpp
+@@ -793,6 +793,14 @@ bool do_turn()
+     if( !u.has_effect( effect_sleep ) || g->uquit == QUIT_WATCH ) {
+         if( u.get_moves() > 0 || g->uquit == QUIT_WATCH ) {
+             while( u.get_moves() > 0 || g->uquit == QUIT_WATCH ) {
++                // [CDDA-BROWSER] (change #43 experiment) Between queued
++                // turns, return control to the browser when the 16ms
++                // budget is due so the compositor can paint the previous
++                // redraw instead of coalescing the whole burst drain into
++                // one frozen frame. Budgeted (MessageChannel) yield: at
++                // most ~0.1ms when it fires, no-op within budget. State at
++                // loop top is between turns, so suspension is unobservable.
++                CATA_WEB_YIELD();
+                 m.process_falling();
+                 g->cleanup_dead();
+                 g->mon_info_update();

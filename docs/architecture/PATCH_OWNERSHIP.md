@@ -40,7 +40,8 @@ missing patch, or when the documented order invariants below are violated.
 | 28 | `input-queue-cap` | 2.0 KB | 1 | no | Bound pending_input_queue_max 64 -> 12 in sdltiles.cpp so post-release backlog drain is capped at ~12 turns (real-device hold report: lag ~ hold duration; overflow still drops oldest) (change #25) |
 | 29 | `defer-bound-5` | 2.2 KB | 1 | no | Restore the burst-deferral bound 20 -> 5 turns at both sites (update_visibility_cache, lightmap latch): the 20-turn bound deployed by change #13 left the held-key display up to 20 turns stale (real-device FAIL 2026-12-15); drain cost from #13 accepted (change #26) |
 | 30 | `free-boot-data` | 3.6 KB | 3 | no | Opt-in (?memfree=1) free of the resident boot-data copies: the first do_turn calls cata_web::free_boot_data() (EM_ASM to the shell), which unlinks /data/json + /data/raw (42.26MB / 3055 files measured). Default is a no-op so late-session readers are unaffected (change #42) |
-| 31 | `save-chunk` | 2.6 KB | 2 | no | Yield inside the save serialization: game::serialize_json between member sections, overmap::serialize_view per z-layer, map::save per submap write-back - the 5 s-class throttled save block becomes 16 ms slices (named save-window attribution: overmap serialize ~8.5%, player save unbroken) |
+| 31 | `turn-loop-yield` | 2.2 KB | 1 | no | Budgeted CATA_WEB_YIELD() at the top of the do_turn input loop so the compositor can paint between queued turns during an input burst instead of coalescing the drain into one frozen frame (change #43 experiment; A/B pending) |
+| 32 | `save-chunk` | 2.6 KB | 2 | no | Yield inside the save serialization: game::serialize_json between member sections, overmap::serialize_view per z-layer, map::save per submap write-back - the 5 s-class throttled save block becomes 16 ms slices (named save-window attribution: overmap serialize ~8.5%, player save unbroken) |
 
 ## Order invariants (load-bearing, asserted by CI)
 
@@ -67,7 +68,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/cata_web_yield.h` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime`   →`free-boot-data` |
 | `src/character.cpp` | `runtime-efficiency` → `visible-creature-position-cache` |
 | `src/creature_tracker.cpp` | `snapshot-sharing` → `large-entity-churn`  |
-| `src/do_turn.cpp` | `activity-and-ime` → `activity-perf` → `runtime-efficiency` → `browser-runtime` → `autosave-input-defer`  →`free-boot-data` |
+| `src/do_turn.cpp` | `activity-and-ime` → `activity-perf` → `runtime-efficiency` → `browser-runtime` → `autosave-input-defer`  →`free-boot-data`  →`turn-loop-yield` |
 | `src/game.cpp` | `world-yield` → `activity-and-ime` → `runtime-efficiency` → `snapshot-sharing` |
 | `src/init.cpp` | `init-yield` → `activity-and-ime` |
 | `src/input_context.cpp` | `world-yield` → `activity-and-ime` |
