@@ -67,6 +67,7 @@ held-repeat-defer
 lm-pos-latch
 input-queue-cap
 defer-bound-5
+free-boot-data
 save-chunk
 "
 

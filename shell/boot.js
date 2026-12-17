@@ -200,11 +200,40 @@ window.CDDA_BOOT = (() => {
   }
 
   window.addEventListener("menuready", () => { CDDA_SHELL.loadingMessage.style.display = "none"; });
-  // change #41 was reverted: freeing /data json+raw at menuready broke
-  // new-game creation (worldgen re-reads raw data; measured by the
-  // fixture failing with "Starting..." stuck). The FS-read probe showed
-  // 0 data re-reads during the MOVE window only - newgame creation was
-  // outside that window.
+  // change #42: free the resident boot-data copies (raw json/raw trees)
+  // after the new game is fully created (first do_turn calls this from
+  // C++). Gated on ?memfree=1 - the default build never frees anything,
+  // because late-session readers (debug menus, new-world debug flows)
+  // would otherwise hit missing files. Page reload restores everything.
+  function freeBootData() {
+    try {
+      const params = new URLSearchParams(location.search);
+      if (!params.has("memfree")) return { freed: false, reason: "not-enabled" };
+      const FS = window.FS || window.Module?.FS;
+      if (!FS || window.CDDA_BOOT.dataFreed) return { freed: false, reason: window.CDDA_BOOT.dataFreed ? "already" : "no-fs" };
+      window.CDDA_BOOT.dataFreed = true;
+      let freedBytes = 0, freedFiles = 0;
+      const freeTree = (dirpath) => {
+        for (const entry of FS.readdir(dirpath)) {
+          if (entry === '.' || entry === '..') continue;
+          const full = (dirpath === '/' ? '' : dirpath) + '/' + entry;
+          let stat;
+          try { stat = FS.stat(full); } catch (error) { continue; }
+          if (FS.isDir(stat.mode)) freeTree(full);
+          else if (FS.isFile(stat.mode)) {
+            try { FS.unlink(full); freedBytes += stat.size; freedFiles++; } catch (error) { /* keep going */ }
+          }
+        }
+      };
+      for (const base of ['/data/json', '/data/raw']) {
+        try { if (FS.stat(base)) freeTree(base); } catch (error) { /* base not mounted */ }
+      }
+      window.CDDA_BOOT.freedDataBytes = freedBytes;
+      window.CDDA_BOOT.freedDataFiles = freedFiles;
+      return { freed: freedFiles > 0, freedBytes, freedFiles };
+    } catch (error) { return { freed: false, reason: String(error) }; }
+  }
+  window.CDDA_BOOT.freeBootData = freeBootData;
   document.getElementById("settings-gear").onclick = () => {
     CDDA_SHELL.settingsMenu.style.display = CDDA_SHELL.settingsMenu.style.display === "none" ? "inherit" : "none";
   };

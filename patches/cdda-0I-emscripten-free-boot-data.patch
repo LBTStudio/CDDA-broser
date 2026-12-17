@@ -1,0 +1,91 @@
+CDDA 0.I browser: free the resident boot-data copies after the first turn
+(change #42, opt-in via ?memfree=1).
+
+MEMFS holds 142.5 MB of game data in the JS heap (measured: 5,956
+files). The FS-read probe counted 0 bytes of /data/ re-reads during the
+CORE FLOW movement window, and the memfree probe (harness) validated
+that freeing /data/json after newgame releases 42,257,427 B across
+3,055 files with turnDelta 21 and no movement regression.
+
+This change wires that into the game: after the first do_turn (world,
+catalogs and player fully in memory), C++ calls
+cata_web::free_boot_data(), which asks the shell to free
+/data/json + /data/raw. The shell gates on ?memfree=1 - the default
+build never frees anything, so late-session readers (debug menus,
+debug new-world flows) are unaffected unless the user opts in with the
+parameter (a page reload restores everything). The Asyncify pair and
+native builds take the unchanged path (the function is EMSCRIPTEN-only).
+
+Note: menuready-time freeing was already proven to break new-game
+creation (change #41) - the first-do_turn point is strictly after
+worldgen, which is why this hook is safe where #41 was not.
+
+Apply after defer-bound-5, before save-chunk. A/B pending.
+
+--- 
+diff --git a/src/cata_web_yield.cpp b/src/cata_web_yield.cpp
+index 10f2355..857c8ce 100644
+--- a/src/cata_web_yield.cpp
++++ b/src/cata_web_yield.cpp
+@@ -130,6 +130,17 @@ void wait_for_input( const int timeout_ms, const bool wake_on_mouse_move )
+     yield_in_progress = false;
+ }
+ 
++void free_boot_data()
++{
++    // [CDDA-BROWSER] (change #42) Ask the shell to free the resident
++    // boot-data copies. The shell gates on ?memfree=1 (default: no-op) and
++    // is idempotent. EM_ASM, not EM_ASYNC_JS: unlinking is synchronous and
++    // must run inline to stay inside the do_turn call frame.
++    EM_ASM( { if( window.CDDA_BOOT && window.CDDA_BOOT.freeBootData ) {
++                 window.CDDA_BOOT.freeBootData();
++             } } );
++}
++
+ bool activity_fast()
+ {
+     return EM_ASM_INT( return window.CDDA_ACTIVITY_FAST !== false; ) != 0;
+diff --git a/src/cata_web_yield.h b/src/cata_web_yield.h
+index c371a2a..31b350a 100644
+--- a/src/cata_web_yield.h
++++ b/src/cata_web_yield.h
+@@ -46,6 +46,15 @@ constexpr double default_budget_ms = 16.0;
+  */
+ double now_ms();
+ 
++/**
++ * [CDDA-BROWSER] (change #42) Free the resident boot-data copies (raw JSON
++ * trees) from MEMFS. Called once from the first do_turn, after the world
++ * and catalogs are fully in memory (measured: 0 re-reads of /data during
++ * the CORE FLOW after that point). The shell-side implementation is gated
++ * on ?memfree=1 so the default build never frees anything.
++ */
++void free_boot_data();
++
+ /**
+  * ブラウザに制御を返す。MessageChannel 経由なので setTimeout の
+  * 4ms クランプを受けない。
+diff --git a/src/do_turn.cpp b/src/do_turn.cpp
+index 6256167..d002243 100644
+--- a/src/do_turn.cpp
++++ b/src/do_turn.cpp
+@@ -640,6 +640,19 @@ bool do_turn()
+         return turn_handler::cleanup_at_end();
+     }
+ 
++#if defined(EMSCRIPTEN)
++    // [CDDA-BROWSER] (change #42) First real turn: the world, catalogs and
++    // player are fully in memory, and the measured re-read volume of
++    // /data after this point is zero (see CORE_FLOW_REPORT.md #42). Ask
++    // the shell to free the resident boot-data copies; the shell gates on
++    // ?memfree=1 and is a no-op by default.
++    static bool boot_data_freed = false;
++    if( !boot_data_freed ) {
++        boot_data_freed = true;
++        cata_web::free_boot_data();
++    }
++#endif
++
+     weather_manager &weather = get_weather();
+     // Actual stuff
+     if( g->new_game ) {
