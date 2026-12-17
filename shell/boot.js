@@ -208,7 +208,8 @@ window.CDDA_BOOT = (() => {
   function freeBootData() {
     try {
       const params = new URLSearchParams(location.search);
-      if (!params.has("memfree")) return { freed: false, reason: "not-enabled" };
+      const enabled = params.has("memfree") || window.__CDDA_MEMFREE === true;
+      if (!enabled) return { freed: false, reason: "not-enabled" };
       const FS = window.FS || window.Module?.FS;
       if (!FS || window.CDDA_BOOT.dataFreed) return { freed: false, reason: window.CDDA_BOOT.dataFreed ? "already" : "no-fs" };
       window.CDDA_BOOT.dataFreed = true;

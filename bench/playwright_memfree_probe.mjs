@@ -528,32 +528,7 @@ async function main() {
     const state = window.__cddaMeasure;
     const frameStartAt = state.startFrameMonitor();
     state.startMemorySampler();
-    // memfree probe (change #42 experiment): after the new game is fully
-    // created, free the raw game-data tree (json+raw) that measured 0
-    // re-reads during the movement window, and record the freed bytes.
-    try {
-      const FS = window.FS || window.Module?.FS;
-      console.log('MEMFREE-DEBUG fs=' + !!FS + ' already=' + !!window.__cddaMemFreed);
-      if (FS && !window.__cddaMemFreed) {
-        window.__cddaMemFreed = { freedBytes: 0, freedFiles: 0 };
-        const freeTree = (dirpath) => {
-          for (const entry of FS.readdir(dirpath)) {
-            if (entry === '.' || entry === '..') continue;
-            const full = (dirpath === '/' ? '' : dirpath) + '/' + entry;
-            let stat;
-            try { stat = FS.stat(full); } catch (error) { continue; }
-            if (FS.isDir(stat.mode)) freeTree(full);
-            else if (FS.isFile(stat.mode)) {
-              try { FS.unlink(full); window.__cddaMemFreed.freedBytes += stat.size; window.__cddaMemFreed.freedFiles++; } catch (error) {}
-            }
-          }
-        };
-        for (const base of ['/data/json', '/data/raw', '/usr/share/data/json', '/usr/share/data/raw']) {
-          try { if (FS.stat(base)) freeTree(base); } catch (error) { console.log('MEMFREE-DEBUG base ' + base + ' err ' + error); }
-        }
-        console.log('MEMFREE-DEBUG done freed=' + window.__cddaMemFreed.freedBytes);
-      }
-    } catch (error) { console.log('MEMFREE-DEBUG outer-err ' + error); }
+    window.__CDDA_MEMFREE = true; // change #42: opt the production hook in (C++ first do_turn calls freeBootData)
     // change #41 probe: count game-data re-reads during the measured window
     // (the profile flow reloads the page after boot, so the wrapper must be
     // installed here, not at boot).

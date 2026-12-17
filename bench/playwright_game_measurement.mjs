@@ -634,6 +634,8 @@ async function main() {
     return { at, task: state.tasks.length, key: state.keys.length,
       frameMonitorTickCount: state.frameMonitorTickCount, frameTimes: [...state.frameTimes, at],
       memSamples: state.memSamples || [],
+      freedDataBytes: window.CDDA_BOOT?.freedDataBytes ?? null,
+      freedDataFiles: window.CDDA_BOOT?.freedDataFiles ?? null,
       fsReadsAfterBoot: window.__cddaMemProbe ? { ...window.__cddaMemProbe.readCounts } : null };
   });
   // Optional CDP CPU profile over the quicksave window itself (the autosave

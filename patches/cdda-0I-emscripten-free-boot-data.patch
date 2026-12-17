@@ -24,29 +24,33 @@ Apply after defer-bound-5, before save-chunk. A/B pending.
 
 --- 
 diff --git a/src/cata_web_yield.cpp b/src/cata_web_yield.cpp
-index 10f2355..857c8ce 100644
+index 10f2355..78358ab 100644
 --- a/src/cata_web_yield.cpp
 +++ b/src/cata_web_yield.cpp
-@@ -130,6 +130,17 @@ void wait_for_input( const int timeout_ms, const bool wake_on_mouse_move )
+@@ -130,6 +130,21 @@ void wait_for_input( const int timeout_ms, const bool wake_on_mouse_move )
      yield_in_progress = false;
  }
  
-+void free_boot_data()
++bool free_boot_data()
 +{
 +    // [CDDA-BROWSER] (change #42) Ask the shell to free the resident
 +    // boot-data copies. The shell gates on ?memfree=1 (default: no-op) and
 +    // is idempotent. EM_ASM, not EM_ASYNC_JS: unlinking is synchronous and
-+    // must run inline to stay inside the do_turn call frame.
-+    EM_ASM( { if( window.CDDA_BOOT && window.CDDA_BOOT.freeBootData ) {
-+                 window.CDDA_BOOT.freeBootData();
-+             } } );
++    // must run inline to stay inside the do_turn call frame. Returns true
++    // only when the shell actually freed (or had already freed) the data,
++    // so the caller can retry on later turns if the opt-in flag was set
++    // after the first do_turn.
++    return EM_ASM_INT( { if( window.CDDA_BOOT && window.CDDA_BOOT.freeBootData ) {
++                             window.CDDA_BOOT.freeBootData();
++                         }
++                         return ( window.CDDA_BOOT && window.CDDA_BOOT.dataFreed ) ? 1 : 0; } ) != 0;
 +}
 +
  bool activity_fast()
  {
      return EM_ASM_INT( return window.CDDA_ACTIVITY_FAST !== false; ) != 0;
 diff --git a/src/cata_web_yield.h b/src/cata_web_yield.h
-index c371a2a..31b350a 100644
+index c371a2a..271a8d2 100644
 --- a/src/cata_web_yield.h
 +++ b/src/cata_web_yield.h
 @@ -46,6 +46,15 @@ constexpr double default_budget_ms = 16.0;
@@ -60,16 +64,16 @@ index c371a2a..31b350a 100644
 + * the CORE FLOW after that point). The shell-side implementation is gated
 + * on ?memfree=1 so the default build never frees anything.
 + */
-+void free_boot_data();
++bool free_boot_data();
 +
  /**
   * ブラウザに制御を返す。MessageChannel 経由なので setTimeout の
   * 4ms クランプを受けない。
 diff --git a/src/do_turn.cpp b/src/do_turn.cpp
-index 6256167..d002243 100644
+index 6256167..ed59f00 100644
 --- a/src/do_turn.cpp
 +++ b/src/do_turn.cpp
-@@ -640,6 +640,19 @@ bool do_turn()
+@@ -640,6 +642,21 @@ bool do_turn()
          return turn_handler::cleanup_at_end();
      }
  
@@ -81,8 +85,10 @@ index 6256167..d002243 100644
 +    // ?memfree=1 and is a no-op by default.
 +    static bool boot_data_freed = false;
 +    if( !boot_data_freed ) {
-+        boot_data_freed = true;
-+        cata_web::free_boot_data();
++        // Latch only on actual success: if the opt-in was not set yet at
++        // the first do_turn (e.g. set by the harness just before the
++        // movement window), the next turn retries.
++        boot_data_freed = cata_web::free_boot_data();
 +    }
 +#endif
 +
