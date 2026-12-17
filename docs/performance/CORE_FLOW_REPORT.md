@@ -1831,6 +1831,26 @@ the first turn) would need the same proof for every later reader
 (debug menus, player switching) and remains a design decision for the
 user. The FS probe itself is kept in the harness.
 
+### Change #42 probe - freeing /data/json after newgame (validated, productionization pending user decision)
+
+Forty-second iteration (probe harness, no game change): a memfree probe
+frees /data/json + /data/raw after the new game is created (the #41
+failure point was menuready, before worldgen; this probe frees after
+worldgen+first save). Measured: **42,257,427 B freed across 3,055
+files** (/data/json tree), turnDelta 21, movement LT 65/10.0 s with max
+664 ms - no regression. /data/raw and /usr/share/* paths errored (the
+data tree's actual layout differs; /data/gfx and other trees remain
+resident). jsHeap metrics could not resolve the 42 MB (performance.memory
+quantization), so freedBytes is the direct evidence.
+
+**Productionization decision for the user**: freeing is provably safe
+for the CORE FLOW, but late-session readers (debug menus, creating
+another world, Mods UI reload paths) would hit missing files. Options:
+(1) keep the free hooked at first-turn (accept that debug/new-world
+flows need a page reload), (2) compress-instead-of-free (custom MEMFS
+overlay, decompress-on-read), or (3) drop the idea. The 42 MB is ~25%
+of the 167 MB JS heap.
+
 ### The 5-input-burst lag (user signal), measured mechanism
 
 With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays
