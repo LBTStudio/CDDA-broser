@@ -83,7 +83,9 @@ does so at load time (it loads after shell.js).
 ## boot.js — boot orchestration, settings, notices, save export
 
 Encapsulated since Round 48: the whole body runs inside an IIFE assigned to
-`window.CDDA_BOOT`, returning only `boot`, `noticeMessage`, and a `booted`
+`window.CDDA_BOOT`, returning only `boot`, `noticeMessage`, `freeBootData`
+(change #42: opt-in `?memfree=1` release of the resident boot-data copies,
+called from C++ `do_turn` via EM_ASM), and a `booted`
 accessor (get/set over the internal flag). `loadScript`, `loadScriptDirect`
 and `noticeTimer` are file-private by construction. Window bridge:
 `CDDA_BOOT` itself.

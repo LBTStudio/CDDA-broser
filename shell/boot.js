@@ -231,10 +231,16 @@ window.CDDA_BOOT = (() => {
       }
       window.CDDA_BOOT.freedDataBytes = freedBytes;
       window.CDDA_BOOT.freedDataFiles = freedFiles;
+      // The measurement harness captures state at movement end; mirror the
+      // result there too (CDDA_BOOT may be re-created by a fixture reload
+      // before capture, which would drop the properties above).
+      if (window.__cddaMeasure) {
+        window.__cddaMeasure.freedDataBytes = freedBytes;
+        window.__cddaMeasure.freedDataFiles = freedFiles;
+      }
       return { freed: freedFiles > 0, freedBytes, freedFiles };
     } catch (error) { return { freed: false, reason: String(error) }; }
   }
-  window.CDDA_BOOT.freeBootData = freeBootData;
   document.getElementById("settings-gear").onclick = () => {
     CDDA_SHELL.settingsMenu.style.display = CDDA_SHELL.settingsMenu.style.display === "none" ? "inherit" : "none";
   };
@@ -395,6 +401,7 @@ window.CDDA_BOOT = (() => {
   return {
     boot,
     noticeMessage,
+    freeBootData,
     get booted() { return booted; },
     set booted(v) { booted = v; },
   };

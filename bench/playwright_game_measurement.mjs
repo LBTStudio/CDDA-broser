@@ -634,8 +634,8 @@ async function main() {
     return { at, task: state.tasks.length, key: state.keys.length,
       frameMonitorTickCount: state.frameMonitorTickCount, frameTimes: [...state.frameTimes, at],
       memSamples: state.memSamples || [],
-      freedDataBytes: window.CDDA_BOOT?.freedDataBytes ?? null,
-      freedDataFiles: window.CDDA_BOOT?.freedDataFiles ?? null,
+      freedDataBytes: state.freedDataBytes ?? window.CDDA_BOOT?.freedDataBytes ?? null,
+      freedDataFiles: state.freedDataFiles ?? window.CDDA_BOOT?.freedDataFiles ?? null,
       fsReadsAfterBoot: window.__cddaMemProbe ? { ...window.__cddaMemProbe.readCounts } : null };
   });
   // Optional CDP CPU profile over the quicksave window itself (the autosave
@@ -736,7 +736,9 @@ async function main() {
         wasmMaxBytes: wasmSizes.length ? Math.max(...wasmSizes) : null,
         wasmGrowEvents,
         jsHeapMaxBytes: jsUsedSizes.length ? Math.max(...jsUsedSizes) : null },
-      fsReadsAfterBoot: marks.end.fsReadsAfterBoot || null };
+      fsReadsAfterBoot: marks.end.fsReadsAfterBoot || null,
+      freedDataBytes: marks.end.freedDataBytes ?? null,
+      freedDataFiles: marks.end.freedDataFiles ?? null };
     function percentileInPage(values, q) { const sorted = [...values].sort((a, b) => a - b); return sorted.length ? Number(sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)].toFixed(2)) : null; }
     function frameStatsInPage(values) { return { count: values.length, p50: percentileInPage(values, .50), p95: percentileInPage(values, .95), p99: percentileInPage(values, .99),
       max: values.length ? Number(Math.max(...values).toFixed(2)) : null, over50: values.filter(v => v > 50).length, over100: values.filter(v => v > 100).length, over250: values.filter(v => v > 250).length }; }

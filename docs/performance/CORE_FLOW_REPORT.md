@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Forty-one iterations
-  total: 14 kept, 27 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Forty-two iterations
+  total: 15 kept, 27 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,8 +113,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (41 iterations: 14 kept,
-27 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (42 iterations: 15 kept,
+27 reverted - the safe input-path levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1850,6 +1850,31 @@ another world, Mods UI reload paths) would hit missing files. Options:
 flows need a page reload), (2) compress-instead-of-free (custom MEMFS
 overlay, decompress-on-read), or (3) drop the idea. The 42 MB is ~25%
 of the 167 MB JS heap.
+
+### Change #42 production - opt-in boot-data free via first-turn hook (kept, default off)
+
+Productionized the probe above: C++ `cata_web::free_boot_data()` (bool
+return via EM_ASM_INT) is called from the first `do_turn` behind a
+retry-until-success latch (latches only when the shell reports
+`dataFreed`, so an opt-in set after the first turn still frees on a later
+turn). Shell-side `freeBootData()` is gated on `?memfree=1` or
+`window.__CDDA_MEMFREE === true`; the default build never frees
+(verified: same-bundle base run reports `freedDataBytes` null), so
+late-session readers are unaffected unless the user opts in.
+
+Same-bundle A/B (bundle-change42c from CI run 50067800317; base =
+standard harness, free = memfree probe setting `__CDDA_MEMFREE` at
+movement start): free run `freedDataBytes` = **42,257,427 B across 3,055
+files**, turnDelta 21 in both conditions, all 8 screenshots
+byte-identical, LT within run-to-run noise (base 66 tasks / 9848 ms /
+max 782 ms vs free 61 / 9411 ms / max 1016 ms). Two defects found and
+fixed during verification: `freeBootData` was assigned to
+`window.CDDA_BOOT` inside the boot.js IIFE before the registry object
+existed (now exported via the registry, declared in
+SHELL_INTERFACES.md + the verify-static guard), and the freed result is
+now mirrored onto `__cddaMeasure` so capture-time reporting survives a
+fixture reload. **Kept** as opt-in memory relief (~25% of the 167 MB JS
+heap when enabled); zero behavior change by default.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
