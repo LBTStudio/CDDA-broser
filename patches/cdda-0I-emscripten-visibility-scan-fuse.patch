@@ -1,0 +1,86 @@
+CDDA 0.I browser: fuse the visibility pre-scan and skip proven-BLANK tiles
+(change #45 experiment).
+
+update_visibility_cache previously scanned each z-level twice: a
+pre-scan for any non-zero seen/camera tile, then apparent_light_at on
+every tile of lit levels. A tile with seen <= 0 and camera <= 0 and no
+clairvoyance is provably BLANK (vis == 0 forces obstructed with
+apparent_light == 0 in both apparent_light_helper branches; the
+BRIGHT_ONLY escape requires !abs_obstructed), so the fused loop writes
+BLANK directly for those tiles and pays the per-tile call chain
+(rl_dist twice, unimpaired_range, get_avatar) only where a cache is
+non-zero. Unlike change #7/#20 (reverted), there is no extra probe:
+the seen/camera reads are the ones the deleted pre-scan already paid,
+on cache lines already hot. Clairvoyant levels keep the full scan.
+Output is identical by construction; sm_squares_seen accumulation is
+unchanged (BLANK contributes zero).
+
+Apply after free-boot-data, before save-chunk. A/B pending: standard
+protocol median-of-3 (turnDelta 21, screenshots identical) + burst.
+Revert if drain does not improve beyond noise.
+
+---
+diff --git a/src/map.cpp b/src/map.cpp
+index ba4c924..56e1317 100644
+--- a/src/map.cpp
++++ b/src/map.cpp
+@@ -7016,38 +7016,35 @@ void map::update_visibility_cache( const int zlev )
+ 
+         auto &visibility_cache = get_cache( z ).visibility_cache;
+ 
+-        // When a level's seen and camera caches are all zero (typical for
+-        // levels below the player) apparent_light_at can only return BLANK,
+-        // so fill the cache directly. Clairvoyance can override the caches,
+-        // so keep the full scan in that case.
++        // [CDDA-BROWSER] (change #45 experiment) Single fused pass. The
++        // previous code pre-scanned the whole level for any non-zero
++        // seen/camera tile, then re-scanned with apparent_light_at (or
++        // BLANK-filled when the level was all zero). A tile with
++        // seen <= 0 and camera <= 0 and no clairvoyance is provably
++        // BLANK: vis == 0 forces obstructed with apparent_light == 0 in
++        // both apparent_light_helper branches, and the BRIGHT_ONLY
++        // escape requires !abs_obstructed. So write BLANK directly for
++        // those tiles and skip the per-tile call chain (rl_dist twice,
++        // unimpaired_range, get_avatar) - no extra probes beyond the
++        // cache reads the pre-scan already paid. Clairvoyant levels
++        // keep the full scan exactly as before.
+         const level_cache &lv = get_cache_ref( z );
+-        bool any_visibility = vars.u_clairvoyance > 0 || vars.clairvoyance_field;
+-        for( int vx = 0; vx < MAPSIZE_X && !any_visibility; vx++ ) {
+-            for( int vy = 0; vy < MAPSIZE_Y; vy++ ) {
+-                if( lv.seen_cache[vx][vy] > 0.0f || lv.camera_cache[vx][vy] > 0.0f ) {
+-                    any_visibility = true;
+-                    break;
+-                }
+-            }
+-        }
++        const bool clairvoyant = vars.u_clairvoyance > 0 || vars.clairvoyance_field;
+ 
+         tripoint_bub_ms p;
+         p.z() = z;
+         int &x = p.x();
+         int &y = p.y();
+-        if( any_visibility ) {
+-            for( x = 0; x < MAPSIZE_X; x++ ) {
+-                for( y = 0; y < MAPSIZE_Y; y++ ) {
+-                    lit_level ll = apparent_light_at( p, vars );
+-                    visibility_cache[x][y] = ll;
+-                    sm_squares_seen[ x / SEEX ][ y / SEEY ] += ( ll == lit_level::BRIGHT || ll == lit_level::LIT );
+-                }
+-            }
+-        } else {
+-            for( x = 0; x < MAPSIZE_X; x++ ) {
+-                for( y = 0; y < MAPSIZE_Y; y++ ) {
++        for( x = 0; x < MAPSIZE_X; x++ ) {
++            for( y = 0; y < MAPSIZE_Y; y++ ) {
++                if( !clairvoyant && lv.seen_cache[x][y] <= 0.0f &&
++                    lv.camera_cache[x][y] <= 0.0f ) {
+                     visibility_cache[x][y] = lit_level::BLANK;
++                    continue;
+                 }
++                lit_level ll = apparent_light_at( p, vars );
++                visibility_cache[x][y] = ll;
++                sm_squares_seen[ x / SEEX ][ y / SEEY ] += ( ll == lit_level::BRIGHT || ll == lit_level::LIT );
+             }
+         }
+     };

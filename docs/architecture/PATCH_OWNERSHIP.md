@@ -40,7 +40,8 @@ missing patch, or when the documented order invariants below are violated.
 | 28 | `input-queue-cap` | 2.0 KB | 1 | no | Bound pending_input_queue_max 64 -> 12 in sdltiles.cpp so post-release backlog drain is capped at ~12 turns (real-device hold report: lag ~ hold duration; overflow still drops oldest) (change #25) |
 | 29 | `defer-bound-5` | 2.2 KB | 1 | no | Restore the burst-deferral bound 20 -> 5 turns at both sites (update_visibility_cache, lightmap latch): the 20-turn bound deployed by change #13 left the held-key display up to 20 turns stale (real-device FAIL 2026-12-15); drain cost from #13 accepted (change #26) |
 | 30 | `free-boot-data` | 3.6 KB | 3 | no | Opt-in (?memfree=1) free of the resident boot-data copies: the first do_turn calls cata_web::free_boot_data() (EM_ASM to the shell), which unlinks /data/json + /data/raw (42.26MB / 3055 files measured). Default is a no-op so late-session readers are unaffected (change #42) |
-| 31 | `save-chunk` | 2.6 KB | 2 | no | Yield inside the save serialization: game::serialize_json between member sections, overmap::serialize_view per z-layer, map::save per submap write-back - the 5 s-class throttled save block becomes 16 ms slices (named save-window attribution: overmap serialize ~8.5%, player save unbroken) |
+| 31 | `visibility-scan-fuse` | 3.4 KB | 1 | no | Fuse update_visibility_cache's any-visibility pre-scan into the main pass and BLANK-skip proven-zero tiles (seen<=0 && camera<=0 && no clairvoyance => provably BLANK); removes one full level scan and the per-tile call chain on zero tiles (change #45 experiment) |
+| 32 | `save-chunk` | 2.6 KB | 2 | no | Yield inside the save serialization: game::serialize_json between member sections, overmap::serialize_view per z-layer, map::save per submap write-back - the 5 s-class throttled save block becomes 16 ms slices (named save-window attribution: overmap serialize ~8.5%, player save unbroken) |
 
 ## Order invariants (load-bearing, asserted by CI)
 
@@ -73,7 +74,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/input_context.cpp` | `world-yield` → `activity-and-ime` |
 | `src/input_popup.cpp` | `activity-and-ime` → `runtime-efficiency` |
 | `src/main.cpp` | `idbfs-debounce` → `runtime-efficiency` → `browser-runtime` |
-| `src/map.cpp` | `browser-runtime` → `large-entity-churn` → `visibility-zlevel-slice` → `lightmap-input-latch` → `input-burst-defer` → `held-repeat-defer` →`lm-pos-latch` →`defer-bound-5` →`save-chunk` |
+| `src/map.cpp` | `browser-runtime` → `large-entity-churn` → `visibility-zlevel-slice` → `lightmap-input-latch` → `input-burst-defer` → `held-repeat-defer` →`lm-pos-latch` →`defer-bound-5` →`visibility-scan-fuse` →`save-chunk` |
 | `src/mapbuffer.cpp` | `browser-runtime` → `mapbuffer-fixed-arrays` |
 | `src/lightmap.cpp` | `turn-slice-yield` → `clairvoyance-field-gate`    |
 | `src/mapgen.cpp` | `world-yield` → `activity-and-ime` → `mapgen-phase-counting-sort` |
