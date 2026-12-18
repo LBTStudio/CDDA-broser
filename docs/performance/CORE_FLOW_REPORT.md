@@ -1932,7 +1932,9 @@ re-casts, which the dirty gates already skip. The snapshot copies
 semantics-preserving variant of Design 2: the only remaining form is
 the one-rebuild-stale adoption gated on the user's staleness decision
 (STRUCTURAL_PLAN.md section 8), which no protocol run here can accept
-on the user's behalf.
+on the user's behalf. (User directive, 2026-12-18: no turn-delayed
+results in principle - stale adoption is closed permanently; see
+STRUCTURAL_PLAN.md section 8.)
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
