@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 43-change measured loop, 2026-12-09..18)
+## Before/after summary (the 44-change measured loop, 2026-12-09..18)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Forty-three iterations
-  total: 15 kept, 28 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Forty-four iterations
+  total: 15 kept, 29 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,8 +113,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (43 iterations: 15 kept,
-28 reverted - the safe input-path levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (44 iterations: 15 kept,
+29 reverted - the safe input-path levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1903,6 +1903,36 @@ already paints via `ui_manager::redraw()` per iteration, and buying
 more paints with drain time is a net loss on this hardware class.
 This closes the handle_action-slicing direction: the remaining burst
 cost is simulation+draw work per turn, not missing yield points.
+
+### Change #44 - opportunistic seen-cast worker, verified adoption (reverted, measured neutral)
+
+Forty-fourth iteration (CI build 50265757789): Design 2 phase 2 in its
+semantics-preserving variant. A background pthread computes
+`build_seen_cache`'s shadowcast from snapshot copies of the
+vision-transparency/floor caches; the main thread adopts the result
+only when every input is proven unchanged (memcmp over both cache sets
+plus origin/target_z/penalty/directions equality, still on foot at the
+player position), runs the ledge pass itself against live state, and
+otherwise discards and computes synchronously - never blocking.
+Restricted to the player's non-cumulative, non-camera cast (vehicle
+mirrors not replicated). No hang in any run (6/6 standard + burst
+pairs completed), turnDelta 21/29 identical, rendered screenshots
+identical (fixture capture slots shift by one timing slot, as before).
+
+Median-of-3 standard A/B (interleaved, same session): drain elapsed
+4141 -> 4157 ms (+0.4%), long tasks 62/9395 -> 64/9246, max block
+855 -> 894 ms - all within noise. Burst single pair: elapsed
+4762 -> 4919 ms, frame p95 100 -> 133 ms, key p95 139 -> 150 ms -
+slightly worse. **Reverted** per keep-if-faster. The structural reason
+is decisive: during movement the player origin changes every turn, so
+the verified-adoption condition (origin equality) essentially never
+holds where the work is; adoption could only fire for stationary
+re-casts, which the dirty gates already skip. The snapshot copies
+(~1.8 MB per eligible call) are pure overhead in play. This closes the
+semantics-preserving variant of Design 2: the only remaining form is
+the one-rebuild-stale adoption gated on the user's staleness decision
+(STRUCTURAL_PLAN.md section 8), which no protocol run here can accept
+on the user's behalf.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
