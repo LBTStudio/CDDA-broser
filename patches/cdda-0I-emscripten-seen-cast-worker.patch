@@ -1,0 +1,240 @@
+CDDA 0.I browser: opportunistic seen-cast worker with verified adoption
+(change #44 experiment; Design 2 phase 2, semantics-preserving variant).
+
+build_seen_cache's shadowcast (cast_zlight over all z-levels) is computed
+on a lazily spawned background pthread from snapshot copies of the
+vision-transparency and floor caches. The main thread adopts the worker
+result ONLY when every input is proven unchanged: memcmp over both cache
+sets plus origin/target_z/penalty/directions equality, still at the
+player position and still on foot. On mismatch (or while the worker is
+busy) the unchanged synchronous path runs and the result is discarded -
+never blocking, never joined. The ledge pass, which reads live
+creature/terrain state, always runs on the main thread at adoption time,
+so adopted caches are bit-identical to a synchronous computation at that
+instant. Restricted to the player's non-cumulative, non-camera cast
+(the vehicle mirror section is not replicated). JSPI/pthread builds
+only; the Asyncify pair and native builds take the unchanged path
+(__EMSCRIPTEN_PTHREADS__ guard), and the worker infrastructure follows
+the hang-free pattern proven by change #24.
+
+Apply after free-boot-data, before save-chunk. A/B pending: standard
+protocol (turnDelta 21, screenshots identical, drain/LT) + burst probe.
+Revert if drain or LT regress beyond noise.
+
+---
+diff --git a/src/lightmap.cpp b/src/lightmap.cpp
+index e048477..0c86ae1 100644
+--- a/src/lightmap.cpp
++++ b/src/lightmap.cpp
+@@ -2,6 +2,13 @@
+ #include "shadowcasting.h" // IWYU pragma: associated
+ 
+ #include <bitset>
++#if defined(__EMSCRIPTEN_PTHREADS__)
++#include <array>
++#include <atomic>
++#include <condition_variable>
++#include <mutex>
++#include <thread>
++#endif
+ #include <cmath>
+ #include <cstdlib>
+ #include <cstring>
+@@ -1034,6 +1041,103 @@ castLightAll<fragment_cloud, fragment_cloud, shrapnel_calc, shrapnel_check,
+     const cata::mdarray<fragment_cloud, point_bub_ms> &input_array,
+     const point_bub_ms &offset, int offsetDistance, fragment_cloud numerator );
+ 
++#if defined(__EMSCRIPTEN_PTHREADS__)
++// [CDDA-BROWSER] (change #44 experiment) Opportunistic seen-cast worker
++// (Design 2 phase 2, semantics-preserving variant): a background thread
++// computes build_seen_cache's shadowcast from snapshot copies of the
++// vision-transparency/floor caches into a scratch buffer. The main
++// thread adopts the result ONLY when every input still matches the
++// snapshot byte-for-byte (memcmp over both cache sets) and all scalar
++// parameters are unchanged; otherwise it discards the result and runs
++// the synchronous path. Adoption therefore produces bit-identical
++// caches to the synchronous computation at that instant - the ledge
++// pass (which reads live creature/terrain state) always runs on the
++// main thread at adoption time, exactly as in the synchronous path.
++// Restricted to the player's non-cumulative, non-camera cast with no
++// vehicle at the origin (the vehicle mirror section is not replicated).
++// The main thread never blocks on the worker (state is polled, never
++// joined); the Asyncify pair and native builds take the unchanged path.
++namespace
++{
++struct seen_task_t {
++    tripoint_bub_ms origin;
++    int target_z = 0;
++    int penalty = 0;
++    vertical_direction directions = vertical_direction::BOTH;
++    bool pending = false;
++};
++
++std::mutex seen_mutex;
++std::condition_variable seen_cv;
++seen_task_t seen_task;
++std::array<cata::mdarray<float, point_bub_ms>, OVERMAP_LAYERS> seen_snap_transp;
++std::array<cata::mdarray<bool, point_bub_ms>, OVERMAP_LAYERS> seen_snap_floor;
++std::array<cata::mdarray<float, point_bub_ms>, OVERMAP_LAYERS> seen_scratch;
++// 0 = idle, 1 = running, 2 = done (result key in the seen_done_* atomics).
++std::atomic<int> seen_state{0};
++std::atomic<int> seen_done_ox{0};
++std::atomic<int> seen_done_oy{0};
++std::atomic<int> seen_done_oz{0};
++std::atomic<int> seen_done_target_z{0};
++std::atomic<int> seen_done_penalty{0};
++std::atomic<int> seen_done_dirs{0};
++bool seen_started = false;
++constexpr size_t seen_worker_tiles = static_cast<size_t>( MAPSIZE_X ) * MAPSIZE_Y;
++
++void seen_compute( const seen_task_t &task )
++{
++    array_of_grids_of<float> seen_caches;
++    array_of_grids_of<const float> transparency_caches;
++    array_of_grids_of<const bool> floor_caches;
++    for( int z = -OVERMAP_DEPTH; z <= OVERMAP_HEIGHT; z++ ) {
++        const int i = z + OVERMAP_DEPTH;
++        std::uninitialized_fill_n( &seen_scratch[i][0][0], seen_worker_tiles,
++                                   LIGHT_TRANSPARENCY_SOLID );
++        seen_caches[i] = &seen_scratch[i];
++        transparency_caches[i] = &seen_snap_transp[i];
++        floor_caches[i] = &seen_snap_floor[i];
++    }
++    if( task.origin.z() == task.target_z ) {
++        seen_scratch[task.target_z + OVERMAP_DEPTH][task.origin.x()][task.origin.y()] =
++            VISIBILITY_FULL;
++    }
++    cast_zlight<float, sight_calc, sight_check, accumulate_transparency>(
++        seen_caches, transparency_caches, floor_caches, task.origin, task.penalty, 1.0,
++        task.directions );
++}
++
++void seen_worker_main()
++{
++    for( ;; ) {
++        seen_task_t task;
++        {
++            std::unique_lock<std::mutex> lk( seen_mutex );
++            seen_cv.wait( lk, [] { return seen_task.pending; } );
++            task = seen_task;
++            seen_task.pending = false;
++        }
++        seen_compute( task );
++        seen_done_ox.store( task.origin.x(), std::memory_order_relaxed );
++        seen_done_oy.store( task.origin.y(), std::memory_order_relaxed );
++        seen_done_oz.store( task.origin.z(), std::memory_order_relaxed );
++        seen_done_target_z.store( task.target_z, std::memory_order_relaxed );
++        seen_done_penalty.store( task.penalty, std::memory_order_relaxed );
++        seen_done_dirs.store( static_cast<int>( task.directions ), std::memory_order_relaxed );
++        seen_state.store( 2, std::memory_order_release );
++    }
++}
++
++void seen_ensure_worker()
++{
++    if( seen_started ) {
++        return;
++    }
++    seen_started = true;
++    std::thread( seen_worker_main ).detach();
++}
++} // namespace
++#endif // defined(__EMSCRIPTEN_PTHREADS__)
++
+ /**
+  * Calculates the Field Of View for the provided map from the given x, y
+  * coordinates. Returns a lightmap for a result where the values represent a
+@@ -1049,6 +1153,93 @@ castLightAll<fragment_cloud, fragment_cloud, shrapnel_calc, shrapnel_check,
+ void map::build_seen_cache( const tripoint_bub_ms &origin, const int target_z, int extension_range,
+                             bool cumulative, bool camera, int penalty )
+ {
++#if defined(__EMSCRIPTEN_PTHREADS__)
++    // [CDDA-BROWSER] (change #44 experiment) Opportunistic seen-cast
++    // adoption/posting (see the worker block above build_seen_cache).
++    // Eligible: the player's own non-cumulative seen cast, no vehicle at
++    // the origin (the mirror section is not replicated on the worker).
++    if( !cumulative && !camera && origin == get_player_character().pos_bub() &&
++        !veh_at( origin ) ) {
++        vertical_direction now_directions = vertical_direction::BOTH;
++        for( int z = -OVERMAP_DEPTH; z <= OVERMAP_HEIGHT; z++ ) {
++            if( origin.z() == z && get_cache_ref( z ).no_floor_gaps ) {
++                now_directions = vertical_direction::UP;
++            }
++        }
++        bool adopted = false;
++        if( seen_state.load( std::memory_order_acquire ) == 2 ) {
++            const tripoint_bub_ms done_origin( seen_done_ox.load( std::memory_order_relaxed ),
++                                               seen_done_oy.load( std::memory_order_relaxed ),
++                                               seen_done_oz.load( std::memory_order_relaxed ) );
++            bool inputs_match = done_origin == origin &&
++                                seen_done_target_z.load( std::memory_order_relaxed ) == target_z &&
++                                seen_done_penalty.load( std::memory_order_relaxed ) == penalty &&
++                                static_cast<vertical_direction>(
++                                    seen_done_dirs.load( std::memory_order_relaxed ) ) == now_directions &&
++                                origin == get_player_character().pos_bub() && !veh_at( origin );
++            if( inputs_match ) {
++                for( int z = -OVERMAP_DEPTH; z <= OVERMAP_HEIGHT && inputs_match; z++ ) {
++                    const int i = z + OVERMAP_DEPTH;
++                    const level_cache &zc = get_cache_ref( z );
++                    inputs_match =
++                        std::memcmp( &zc.vision_transparency_cache[0][0], &seen_snap_transp[i][0][0],
++                                     seen_worker_tiles * sizeof( float ) ) == 0 &&
++                        std::memcmp( &zc.floor_cache[0][0], &seen_snap_floor[i][0][0],
++                                     seen_worker_tiles * sizeof( bool ) ) == 0;
++                }
++            }
++            if( inputs_match ) {
++                // Replicate the synchronous path's side effects exactly:
++                // camera-cache reset on the target level, seen copies and
++                // dirty-flag clears on every level, then the ledge pass
++                // against live state on this thread.
++                level_cache &tcache = get_cache( target_z );
++                std::uninitialized_fill_n( &tcache.camera_cache[0][0], seen_worker_tiles,
++                                           LIGHT_TRANSPARENCY_SOLID );
++                array_of_grids_of<float> real_seen;
++                array_of_grids_of<const bool> real_floor;
++                for( int z = -OVERMAP_DEPTH; z <= OVERMAP_HEIGHT; z++ ) {
++                    const int i = z + OVERMAP_DEPTH;
++                    level_cache &zc = get_cache( z );
++                    std::copy_n( &seen_scratch[i][0][0], seen_worker_tiles, &zc.seen_cache[0][0] );
++                    zc.seen_cache_dirty = false;
++                    real_seen[i] = &zc.seen_cache;
++                    real_floor[i] = &zc.floor_cache;
++                }
++                seen_cache_process_ledges( real_seen, real_floor, std::nullopt );
++                adopted = true;
++            }
++            // Adopted or stale: the worker result is consumed either way.
++            seen_state.store( 0, std::memory_order_release );
++        }
++        if( adopted ) {
++            return;
++        }
++        if( seen_state.load( std::memory_order_acquire ) == 0 ) {
++            // Post a speculative snapshot for a later call. The caches are
++            // copied on this thread before the state store publishes the
++            // task; build_seen_cache itself never writes them.
++            seen_ensure_worker();
++            for( int z = -OVERMAP_DEPTH; z <= OVERMAP_HEIGHT; z++ ) {
++                const int i = z + OVERMAP_DEPTH;
++                const level_cache &zc = get_cache_ref( z );
++                std::copy_n( &zc.vision_transparency_cache[0][0], seen_worker_tiles,
++                             &seen_snap_transp[i][0][0] );
++                std::copy_n( &zc.floor_cache[0][0], seen_worker_tiles, &seen_snap_floor[i][0][0] );
++            }
++            {
++                std::lock_guard<std::mutex> lk( seen_mutex );
++                seen_task.origin = origin;
++                seen_task.target_z = target_z;
++                seen_task.penalty = penalty;
++                seen_task.directions = now_directions;
++                seen_task.pending = true;
++            }
++            seen_state.store( 1, std::memory_order_release );
++            seen_cv.notify_one();
++        }
++    }
++#endif
+     level_cache &map_cache = get_cache( target_z );
+     using mdarray = cata::mdarray<float, point_bub_ms>;
+     mdarray &transparency_cache = map_cache.vision_transparency_cache;
