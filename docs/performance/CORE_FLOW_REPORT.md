@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 44-change measured loop, 2026-12-09..18)
+## Before/after summary (the 45-change measured loop, 2026-12-09..19)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Forty-four iterations
-  total: 15 kept, 29 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Forty-five iterations
+  total: 15 kept, 30 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,8 +113,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (44 iterations: 15 kept,
-29 reverted - the safe input-path levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (45 iterations: 15 kept,
+30 reverted - the safe input-path levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1935,6 +1935,28 @@ the one-rebuild-stale adoption gated on the user's staleness decision
 on the user's behalf. (User directive, 2026-12-18: no turn-delayed
 results in principle - stale adoption is closed permanently; see
 STRUCTURAL_PLAN.md section 8.)
+
+### Change #45 - fused visibility scan with proven-BLANK skip (reverted, measured neutral)
+
+Forty-fifth iteration (CI build 50328600630): fuse
+`update_visibility_cache`'s any-visibility pre-scan into the main pass
+and write BLANK directly for tiles with seen <= 0 and camera <= 0 (no
+clairvoyance), which are provably BLANK through
+`apparent_light_at`/`apparent_light_helper` (vis == 0 forces obstructed
+with apparent_light == 0; BRIGHT_ONLY requires !abs_obstructed).
+Unlike #7/#20 there are no extra probes - the seen/camera reads are
+the ones the deleted pre-scan already paid. Output identical by
+construction. Interleaved median-of-3 standard A/B vs bundle-change42c:
+drain elapsed 4104 -> 4161 ms (+1.4%), long tasks 58/8907 -> 63/9756
+(+9.5% total), max block 763 -> 841 ms, frame/key metrics within
+spread, turnDelta 21 everywhere, rendered screenshots identical.
+**Reverted**: no measurable gain. The pre-scan early-exits on the
+first non-zero tile in lit levels and the all-zero levels pay one
+17K-tile read pass either way, while in the fixture most bubble tiles
+are already seen-marked, so the skipped call chain is small where it
+runs at all. This closes the per-tile-skip family (#7/#20/#45): the
+scan's remaining cost is the lit-tile apparent-light computation
+itself, not probing overhead.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
