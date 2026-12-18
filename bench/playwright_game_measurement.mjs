@@ -346,6 +346,26 @@ async function main() {
     const state = window.__cddaMeasure = { frameTimes: [], frameMonitorTickCount: 0, frameMonitorStartAt: null, tasks: [], keys: [], persistenceSyncs: [], persistenceSyncPending: 0 };
     const nativeRaf = window.requestAnimationFrame.bind(window);
     let frameMonitorActive = false;
+    state.startMemorySampler = () => {
+      // change #40: sample wasm memory size + JS heap every 200ms during the
+      // measured window so memory.grow events and peak usage are measured,
+      // not guessed. Samples land on state.memSamples.
+      if (state.memSampler) { return; }
+      state.memSamples = [];
+      state.memSampler = setInterval(() => {
+        try {
+          const mem = performance.memory;
+          state.memSamples.push({
+            at: performance.now(),
+            wasmBytes: window.HEAPU8 ? window.HEAPU8.length : (window.Module?.HEAPU8?.length ?? null),
+            jsUsed: mem ? mem.usedJSHeapSize : null,
+          });
+        } catch (error) { /* sampler must never break the window */ }
+      }, 200);
+    };
+    state.stopMemorySampler = () => {
+      if (state.memSampler) { clearInterval(state.memSampler); state.memSampler = null; }
+    };
     state.startFrameMonitor = () => {
       if (frameMonitorActive) return state.frameMonitorStartAt;
       state.frameTimes.length = 0;
@@ -399,6 +419,47 @@ async function main() {
   const newGameMessage = await newGameSeen;
   const bootMs = Number((now() - bootStarted).toFixed(2));
   clearTimeout(newGameTimer);
+  // change #41 probe: measure MEMFS residency (total bytes under the game
+  // data tree) and wrap FS.readFile so the CORE FLOW's re-reads of game
+  // data after boot are counted - the go/no-go evidence for freeing the
+  // 61MB resident copy. Measurement-only, wrapped in try/catch.
+  const memfsProbe = await page.evaluate(() => {
+    try {
+      const FS = window.FS || window.Module?.FS;
+      if (!FS) return { installed: false };
+      const totals = {};
+      let totalBytes = 0, totalFiles = 0;
+      const walk = (dirpath) => {
+        for (const entry of FS.readdir(dirpath)) {
+          if (entry === '.' || entry === '..') continue;
+          const full = (dirpath === '/' ? '' : dirpath) + '/' + entry;
+          let stat;
+          try { stat = FS.stat(full); } catch (error) { continue; }
+          if (FS.isDir(stat.mode)) walk(full);
+          else if (FS.isFile(stat.mode)) { totalBytes += stat.size; totalFiles++; }
+        }
+      };
+      walk('/');
+      for (const base of ['/usr/share/data', '/data']) {
+        try { totals[base] = FS.stat(base).size; } catch (error) { /* absent */ }
+      }
+      const readCounts = { dataBytes: 0, saveBytes: 0, otherBytes: 0, calls: 0 };
+      const OrigReadFile = FS.readFile.bind(FS);
+      FS.readFile = (path, opts) => {
+        try {
+          const stat = FS.stat(path);
+          const bytes = stat?.size || 0;
+          readCounts.calls++;
+          if (path.includes('/data/') || path.includes('cataclysm-tiles.data')) readCounts.dataBytes += bytes;
+          else if (path.includes('/save/')) readCounts.saveBytes += bytes;
+          else readCounts.otherBytes += bytes;
+        } catch (error) { /* probe must not break reads */ }
+        return OrigReadFile(path, opts);
+      };
+      window.__cddaMemProbe = { totalBytes, totalFiles, totals, readCounts };
+      return { installed: true, totalBytes, totalFiles };
+    } catch (error) { return { installed: false, error: String(error) }; }
+  });
   await installPersistenceInstrumentation();
   const display = await page.evaluate(() => {
     const canvas = document.querySelector('canvas'), rect = canvas?.getBoundingClientRect(), style = canvas ? getComputedStyle(canvas) : null;
@@ -466,6 +527,29 @@ async function main() {
   const start = await page.evaluate(() => {
     const state = window.__cddaMeasure;
     const frameStartAt = state.startFrameMonitor();
+    state.startMemorySampler();
+    // change #41 probe: count game-data re-reads during the measured window
+    // (the profile flow reloads the page after boot, so the wrapper must be
+    // installed here, not at boot).
+    try {
+      const FS = window.FS || window.Module?.FS;
+      if (FS && !window.__cddaReadCounts) {
+        const readCounts = { dataBytes: 0, saveBytes: 0, otherBytes: 0, calls: 0 };
+        const OrigReadFile = FS.readFile.bind(FS);
+        FS.readFile = (path, opts) => {
+          try {
+            const stat = FS.stat(path);
+            const bytes = stat?.size || 0;
+            readCounts.calls++;
+            if (path.includes('/data/') || path.includes('cataclysm-tiles.data')) readCounts.dataBytes += bytes;
+            else if (path.includes('/save/')) readCounts.saveBytes += bytes;
+            else readCounts.otherBytes += bytes;
+          } catch (error) { /* probe must not break reads */ }
+          return OrigReadFile(path, opts);
+        };
+        window.__cddaReadCounts = readCounts;
+      }
+    } catch (error) { /* probe must not break the window */ }
     return { at: performance.now(), frameStartAt, task: state.tasks.length, key: state.keys.length };
   });
   // Optional CDP CPU profile over exactly the movement window (argv[8]='profile')
@@ -544,10 +628,15 @@ async function main() {
     const state = window.__cddaMeasure;
     const at = performance.now();
     state.stopFrameMonitor();
+    state.stopMemorySampler();
     // Close the measurement interval so a stall immediately before this sample
     // is counted even if the next RAF callback never ran.
     return { at, task: state.tasks.length, key: state.keys.length,
-      frameMonitorTickCount: state.frameMonitorTickCount, frameTimes: [...state.frameTimes, at] };
+      frameMonitorTickCount: state.frameMonitorTickCount, frameTimes: [...state.frameTimes, at],
+      memSamples: state.memSamples || [],
+      freedDataBytes: state.freedDataBytes ?? window.CDDA_BOOT?.freedDataBytes ?? null,
+      freedDataFiles: state.freedDataFiles ?? window.CDDA_BOOT?.freedDataFiles ?? null,
+      fsReadsAfterBoot: window.__cddaMemProbe ? { ...window.__cddaMemProbe.readCounts } : null };
   });
   // Optional CDP CPU profile over the quicksave window itself (the autosave
   // path is the same game::quicksave code): attributes the measured 435-1042ms
@@ -625,6 +714,12 @@ async function main() {
     const movementTasks = tasks.filter(task => task.start >= marks.start.at && task.start <= marks.end.at);
     const movementKeys = keys.filter(item => item.at >= marks.start.at && item.at <= marks.end.at && (item.key === 'l' || item.key === 'L'));
     const latency = movementKeys.filter(item => Number.isFinite(item.frameMs)).map(item => item.frameMs);
+    // change #40: measured (not guessed) memory trajectory over the window.
+    const memSamples = (marks.end.memSamples || []).filter(sample => sample.at >= marks.start.at && sample.at <= marks.end.at);
+    const wasmSizes = memSamples.map(sample => sample.wasmBytes).filter(Number.isFinite);
+    const jsUsedSizes = memSamples.map(sample => sample.jsUsed).filter(Number.isFinite);
+    let wasmGrowEvents = 0;
+    for (let i = 1; i < wasmSizes.length; i++) { if (wasmSizes[i] > wasmSizes[i - 1]) wasmGrowEvents++; }
     return { movementFrameMonitorIntervals: movementFrames.length, movementFrameMonitorIntervalMs: { ...frameStatsInPage(movementFrames), tickCount: marks.end.frameMonitorTickCount },
       longTaskCount: tasks.length, longTaskMs: { total: Number(tasks.reduce((a, b) => a + b.duration, 0).toFixed(2)),
         max: tasks.length ? Number(Math.max(...tasks.map(t => t.duration)).toFixed(2)) : null, over100: tasks.filter(t => t.duration > 100).length },
@@ -635,7 +730,15 @@ async function main() {
         longTaskTotalMs: Number(movementTasks.reduce((a, b) => a + b.duration, 0).toFixed(2)),
         keyEvents: movementKeys.length, keydowns: movementKeys.filter(item => item.type !== 'keyup').length,
         keydownToNextFrameMs: { p50: percentileInPage(latency, .50), p95: percentileInPage(latency, .95), max: latency.length ? Number(Math.max(...latency).toFixed(2)) : null } },
-      jsHeap: performance.memory ? { usedBytes: performance.memory.usedJSHeapSize, totalBytes: performance.memory.totalJSHeapSize, limitBytes: performance.memory.jsHeapSizeLimit } : null };
+      jsHeap: performance.memory ? { usedBytes: performance.memory.usedJSHeapSize, totalBytes: performance.memory.totalJSHeapSize, limitBytes: performance.memory.jsHeapSizeLimit } : null,
+      memoryTrajectory: { samples: memSamples.length,
+        wasmMinBytes: wasmSizes.length ? Math.min(...wasmSizes) : null,
+        wasmMaxBytes: wasmSizes.length ? Math.max(...wasmSizes) : null,
+        wasmGrowEvents,
+        jsHeapMaxBytes: jsUsedSizes.length ? Math.max(...jsUsedSizes) : null },
+      fsReadsAfterBoot: marks.end.fsReadsAfterBoot || null,
+      freedDataBytes: marks.end.freedDataBytes ?? null,
+      freedDataFiles: marks.end.freedDataFiles ?? null };
     function percentileInPage(values, q) { const sorted = [...values].sort((a, b) => a - b); return sorted.length ? Number(sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)].toFixed(2)) : null; }
     function frameStatsInPage(values) { return { count: values.length, p50: percentileInPage(values, .50), p95: percentileInPage(values, .95), p99: percentileInPage(values, .99),
       max: values.length ? Number(Math.max(...values).toFixed(2)) : null, over50: values.filter(v => v > 50).length, over100: values.filter(v => v > 100).length, over250: values.filter(v => v > 250).length }; }
@@ -699,6 +802,7 @@ async function main() {
     return fs.existsSync(file) ? { name, bytes: fs.statSync(file).size } : { name, missing: true };
   });
   const result = { schemaVersion: 1, measuredAt: new Date().toISOString(), targetUrl: baseUrl, browserVersion: browser.version(),
+    memfsProbe,
     nodeVersion: process.version, scenario, renderer, population, bundleFiles, bootToNewGameMs: bootMs, newGameMessage, display,
     persistenceInstrumentation,
     movement: { elapsedMs: keyHoldElapsedMs, keyUpAtMs: Number(keyUpAt.toFixed(2)), beforeSave: before, afterSave: after,

@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 36-change measured loop, 2026-12-09..16)
+## Before/after summary (the 44-change measured loop, 2026-12-09..18)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Thirty-six iterations
-  total: 13 kept, 23 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Forty-four iterations
+  total: 15 kept, 29 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,8 +113,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (36 iterations: 13 kept,
-23 reverted - the safe levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (44 iterations: 15 kept,
+29 reverted - the safe input-path levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1756,6 +1756,186 @@ turnDelta 21 everywhere. **Kept**: growth-stall removal shows up
 exactly where predicted (boot and whole-run allocation phases), with
 the 2GB MAXIMUM_MEMORY cap unchanged (reservation overshoot bounded).
 
+### Change #37 - sunlight-base cache re-test (reverted, measured worse)
+
+Thirty-seventh iteration (CI build 49886016946, O1 + mimalloc + bound-5
+stack): re-test of change #21's sunlight-base cache. The economics
+changed since #21 - the bound-5 deferral doubled regen frequency within
+a burst, and mimalloc halved allocation costs - so the retest was
+warranted. Result: the re-test is clearly WORSE than #21's neutral.
+Median-of-3 unthrottled: drain 5018 vs 4248 ms (**+23%**), long tasks
+112/24624 vs 71/11462 (**+58% count, +115% total**), max block
+1807 vs 953 ms, frame p95 50 vs 33.3 ms, key p95 25.5 vs 17.3 ms
+(CPU-4x runs all failed with fixture errors - the unthrottled signal
+is consistent at spread <= 9% and sufficient). Screenshots
+byte-identical. **Reverted**: with the regen interval now at 5 turns,
+the per-level snapshot copies (11 levels x 132x132 quadrants per
+regen) land inside every burst, and mimalloc's fast paths make the
+recompute comparatively cheaper than the copying. The sunlight
+recompute stays as-is; this closes the sunlight-cache direction for
+good (two conditions, two verdicts, both not-keep).
+
+### Changes #38/#39 - EVAL_CTORS and GROWABLE_ARRAYBUFFERS (both rejected at build/boot)
+
+Thirty-eighth iteration: `-sEVAL_CTORS=2` (evaluate global ctors at
+link time) - **rejected at link**: emcc errors "EVAL_CTORS is not
+compatible with ASYNCIFY", and the JSPI transform counts as the same
+family. Not usable in either backend of this project.
+
+Thirty-ninth iteration: `-sGROWABLE_ARRAYBUFFERS` (in-place ArrayBuffer
+growth on Chrome 111+, removing view recreation per memory.grow) -
+**rejected at boot**: the game fails to start with
+`wasmMemory.toResizableBuffer is not a function` (emscripten 4.0.15's
+glue requires a runtime API the current Chrome does not expose at that
+path). Would be retestable after an emsdk upgrade.
+
+Both reverts recorded; the memory-growth win that did land is #36
+(geometric step 1.0). A follow-up audit for `-fno-rtti` found 221
+`dynamic_cast` sites across the codebase - RTTI cannot be disabled
+without rewriting them, so that candidate is excluded on evidence.
+With this, every build-config lever from the 30-approach review is
+either shipped (O1, mimalloc, growth step), measured-neutral
+(SIMD, directize, inlining, ThinLTO, row-major), or excluded by
+evidence (EVAL_CTORS, GROWABLE_ARRAYBUFFERS, RTTI, arena/pool -
+allocation is 0.6% of busy after mimalloc).
+
+### Change #40 - measured memory trajectory in the harness (kept, measurement-only)
+
+Fortieth iteration (harness only, no game change): the move-window
+harness now samples wasm memory size and JS heap every 200ms and
+reports memoryTrajectory {samples, wasmMin/MaxBytes, wasmGrowEvents,
+jsHeapMaxBytes}. First run on the current stack (validation run):
+23 samples, wasm steady at 1,304,887,296 B (1.30 GB) with **0 grow
+events** during the movement window, JS heap max 167 MB - confirming
+that after #36 (doubling) the movement window no longer triggers
+memory.grow at all, and that the wasm footprint is dominated by
+world data already resident, not per-turn allocations. This
+instrumentation now underpins the memory-efficiency candidates
+(MEMFS residency, interning, bit-packing): their targets can be
+measured rather than guessed.
+
+### Change #41 - free boot data at menuready (reverted, broke new-game creation)
+
+Forty-first iteration (memory-efficiency list item 1/8): measured MEMFS
+residency with a new FS probe - **142.5 MB across 5,956 files resident
+in the JS heap** (the 61 MB data package + gfx/fonts/json trees), and
+the FS-read wrapper counted **0 bytes of /data/ re-reads during the
+movement window**. Freeing /data/json + /data/raw at the menuready
+event, however, broke new-game creation: the fixture stuck at
+"Starting..." because worldgen re-reads raw data files - the 0-re-read
+measurement only covered the movement window, not the newgame step
+between menuready and the movement start. **Reverted**: freeing the
+resident copy is only safe if every post-boot reader is proven absent,
+and newgame creation is such a reader. A C++-hooked variant (free after
+the first turn) would need the same proof for every later reader
+(debug menus, player switching) and remains a design decision for the
+user. The FS probe itself is kept in the harness.
+
+### Change #42 probe - freeing /data/json after newgame (validated, productionization pending user decision)
+
+Forty-second iteration (probe harness, no game change): a memfree probe
+frees /data/json + /data/raw after the new game is created (the #41
+failure point was menuready, before worldgen; this probe frees after
+worldgen+first save). Measured: **42,257,427 B freed across 3,055
+files** (/data/json tree), turnDelta 21, movement LT 65/10.0 s with max
+664 ms - no regression. /data/raw and /usr/share/* paths errored (the
+data tree's actual layout differs; /data/gfx and other trees remain
+resident). jsHeap metrics could not resolve the 42 MB (performance.memory
+quantization), so freedBytes is the direct evidence.
+
+**Productionization decision for the user**: freeing is provably safe
+for the CORE FLOW, but late-session readers (debug menus, creating
+another world, Mods UI reload paths) would hit missing files. Options:
+(1) keep the free hooked at first-turn (accept that debug/new-world
+flows need a page reload), (2) compress-instead-of-free (custom MEMFS
+overlay, decompress-on-read), or (3) drop the idea. The 42 MB is ~25%
+of the 167 MB JS heap.
+
+### Change #42 production - opt-in boot-data free via first-turn hook (kept, default off)
+
+Productionized the probe above: C++ `cata_web::free_boot_data()` (bool
+return via EM_ASM_INT) is called from the first `do_turn` behind a
+retry-until-success latch (latches only when the shell reports
+`dataFreed`, so an opt-in set after the first turn still frees on a later
+turn). Shell-side `freeBootData()` is gated on `?memfree=1` or
+`window.__CDDA_MEMFREE === true`; the default build never frees
+(verified: same-bundle base run reports `freedDataBytes` null), so
+late-session readers are unaffected unless the user opts in.
+
+Same-bundle A/B (bundle-change42c from CI run 50067800317; base =
+standard harness, free = memfree probe setting `__CDDA_MEMFREE` at
+movement start): free run `freedDataBytes` = **42,257,427 B across 3,055
+files**, turnDelta 21 in both conditions, all 8 screenshots
+byte-identical, LT within run-to-run noise (base 66 tasks / 9848 ms /
+max 782 ms vs free 61 / 9411 ms / max 1016 ms). Two defects found and
+fixed during verification: `freeBootData` was assigned to
+`window.CDDA_BOOT` inside the boot.js IIFE before the registry object
+existed (now exported via the registry, declared in
+SHELL_INTERFACES.md + the verify-static guard), and the freed result is
+now mirrored onto `__cddaMeasure` so capture-time reporting survives a
+fixture reload. **Kept** as opt-in memory relief (~25% of the 167 MB JS
+heap when enabled); zero behavior change by default.
+
+### Change #43 - budgeted yield between queued turns in do_turn (reverted)
+
+Forty-third iteration: one `CATA_WEB_YIELD()` at the top of the do_turn
+input loop, so the compositor can paint between queued turns during a
+burst instead of coalescing the drain into one frozen frame. Burst
+probe, median-of-3 per condition (same-day bundles 42c vs 44):
+
+| metric | base median | #43 median | delta |
+|---|---|---|---|
+| drain elapsed | 4668 ms | 5094 ms | **+9.1%** (ranges do not overlap) |
+| frame interval p95 | 100 ms | 133 ms | **+33%** |
+| frames >100ms | 8 | 10 | +25% |
+| key->next-frame p95 | 140 ms | 124 ms | -11% |
+| key->next-frame max | 224 ms | 186 ms | -17% |
+| long tasks | 68 / 9603 ms | 70 / 9856 ms | ~neutral |
+| turnDelta | 29 | 29 | identical |
+
+The mechanism works as intended for latency (the screen reflects
+presses sooner mid-burst) but each extra paint costs a full draw, so
+drain throughput regresses consistently and frame-gap p95 worsens.
+Standard protocol agreed (elapsed -1% noise, LT +5%, turnDelta 21;
+fixture screenshot slots shifted by one capture timing, rendered
+scenes unchanged). Under keep-if-faster: **reverted** - the input loop
+already paints via `ui_manager::redraw()` per iteration, and buying
+more paints with drain time is a net loss on this hardware class.
+This closes the handle_action-slicing direction: the remaining burst
+cost is simulation+draw work per turn, not missing yield points.
+
+### Change #44 - opportunistic seen-cast worker, verified adoption (reverted, measured neutral)
+
+Forty-fourth iteration (CI build 50265757789): Design 2 phase 2 in its
+semantics-preserving variant. A background pthread computes
+`build_seen_cache`'s shadowcast from snapshot copies of the
+vision-transparency/floor caches; the main thread adopts the result
+only when every input is proven unchanged (memcmp over both cache sets
+plus origin/target_z/penalty/directions equality, still on foot at the
+player position), runs the ledge pass itself against live state, and
+otherwise discards and computes synchronously - never blocking.
+Restricted to the player's non-cumulative, non-camera cast (vehicle
+mirrors not replicated). No hang in any run (6/6 standard + burst
+pairs completed), turnDelta 21/29 identical, rendered screenshots
+identical (fixture capture slots shift by one timing slot, as before).
+
+Median-of-3 standard A/B (interleaved, same session): drain elapsed
+4141 -> 4157 ms (+0.4%), long tasks 62/9395 -> 64/9246, max block
+855 -> 894 ms - all within noise. Burst single pair: elapsed
+4762 -> 4919 ms, frame p95 100 -> 133 ms, key p95 139 -> 150 ms -
+slightly worse. **Reverted** per keep-if-faster. The structural reason
+is decisive: during movement the player origin changes every turn, so
+the verified-adoption condition (origin equality) essentially never
+holds where the work is; adoption could only fire for stationary
+re-casts, which the dirty gates already skip. The snapshot copies
+(~1.8 MB per eligible call) are pure overhead in play. This closes the
+semantics-preserving variant of Design 2: the only remaining form is
+the one-rebuild-stale adoption gated on the user's staleness decision
+(STRUCTURAL_PLAN.md section 8), which no protocol run here can accept
+on the user's behalf. (User directive, 2026-12-18: no turn-delayed
+results in principle - stale adoption is closed permanently; see
+STRUCTURAL_PLAN.md section 8.)
+
 ### The 5-input-burst lag (user signal), measured mechanism
 
 With 5 rapid presses the input FIFO holds 5 turns; each queued turn pays
@@ -1764,9 +1944,11 @@ wasm blocks elsewhere), so the burst reflects after roughly
 5 × per-turn-block ≈ 200–350ms on this host — the "5ターン分の一気でもっさり".
 Skipping the draw path (change #2) did not move this, which is direct
 measurement that the remaining burst latency is the simulation itself.
-Further reduction would need slicing the input-processing path (same
-technique as turn-slice-yield, inside `handle_action`/`movement`), which is
-a new experiment with its own A/B.
+The slicing variant of that idea was measured as change #43 (yield
+between queued turns): key latency improved ~11-17% but drain regressed
++9% and frame p95 +33%, so it was reverted - the direction is closed.
+Remaining burst cost is per-turn simulation+draw work itself; further
+reduction needs the structural phase (STRUCTURAL_PLAN.md section 7).
 
 ## 手を付けなかったボトルネック
 

@@ -329,3 +329,19 @@ accept during bursts (bounded 20 turns) but now applied on every turn.
 Expected protocol-visible gain is in long-task/frame metrics, not drain
 elapsed (the protocol's 80 ms key spacing leaves the main thread idle
 ~46% of the window; see change #23's lesson).
+
+**Phase-2 semantics-preserving variant measured (change #44,
+2026-12-18, reverted):** opportunistic adoption (result used only when
+snapshot inputs verify byte-identical, sync fallback otherwise) is
+neutral in the protocol (median-of-3 drain +0.4%, burst slightly
+worse) for a structural reason: during movement the cast origin
+changes every turn, so verified adoption essentially never fires where
+the work is. The opportunistic form is closed.
+
+**Principle (user directive, 2026-12-18): no turn-delayed results.**
+Worker/offload results must never be adopted stale by even one turn -
+the stale-adoption form of Design 2 is closed permanently, not merely
+deferred. Verified-adoption (zero-staleness) forms remain allowed in
+principle, but #44 measured the only viable one neutral, so Design 2
+as a whole is closed unless a zero-staleness variant with a measured
+adoption path appears.

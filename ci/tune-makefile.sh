@@ -298,6 +298,10 @@ if ! grep -q -- '-sMEMORY_GROWTH_GEOMETRIC_STEP=1.0' Makefile; then
 fi
 grep -q -- '-sMEMORY_GROWTH_GEOMETRIC_STEP=1.0' Makefile
 
+# GROWABLE_ARRAYBUFFERS was tested in change #39 and rejected: emscripten
+# 4.0.15's glue requires wasmMemory.toResizableBuffer() which current
+# Chrome lacks at that path - the game fails to boot.
+
 # yield パッチは overmap / mapgen の深い呼び出し連鎖の中で
 # ブラウザに制御を返す。Asyncify は生きている全フレームを
 # 固定バッファに巻き戻すので、上流の 16KiB では溢れて
