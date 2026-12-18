@@ -23,7 +23,7 @@ Revert if drain or LT regress beyond noise.
 
 ---
 diff --git a/src/lightmap.cpp b/src/lightmap.cpp
-index e048477..0c86ae1 100644
+index e048477..46f2cfe 100644
 --- a/src/lightmap.cpp
 +++ b/src/lightmap.cpp
 @@ -2,6 +2,13 @@
@@ -109,7 +109,7 @@ index e048477..0c86ae1 100644
 +        task.directions );
 +}
 +
-+void seen_worker_main()
++[[noreturn]] void seen_worker_main()
 +{
 +    for( ;; ) {
 +        seen_task_t task;
