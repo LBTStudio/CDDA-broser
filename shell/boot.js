@@ -241,6 +241,53 @@ window.CDDA_BOOT = (() => {
       return { freed: freedFiles > 0, freedBytes, freedFiles };
     } catch (error) { return { freed: false, reason: String(error) }; }
   }
+  // change #49 experiment: lazy mod payloads. When ?lazymods=1 is set
+  // and the build excluded non-default mods from the preload package
+  // (CDDA_LAZY_DATA_EXCLUDE), fetch+unpack each deferred mod from
+  // mods-lazy/<id>.zip (same release, via Cache Storage first) into
+  // MEMFS before mod enumeration. Awaited from C++ via EM_ASYNC_JS, so
+  // enumeration sees a complete directory; fetched mods are
+  // byte-identical to preloaded ones. Default off: without the flag
+  // this returns immediately and behavior is unchanged.
+  let lazyModsPromise = null;
+  async function ensureLazyMods() {
+    if (lazyModsPromise) return lazyModsPromise;
+    lazyModsPromise = (async () => {
+      try {
+        const params = new URLSearchParams(location.search);
+        if (!params.has("lazymods")) return { fetched: false, reason: "not-enabled" };
+        const FS = window.FS || window.Module?.FS || globalThis.FS;
+        if (!FS) return { fetched: false, reason: "no-fs" };
+        const manifestResp = await fetch("mods-lazy/manifest.json");
+        if (!manifestResp.ok) return { fetched: false, reason: "no-manifest:" + manifestResp.status };
+        const manifest = await manifestResp.json();
+        const JSZipLib = window.JSZip;
+        if (!JSZipLib) return { fetched: false, reason: "no-jszip" };
+        let fetchedFiles = 0;
+        for (const modId of manifest.mods || []) {
+          const zipResp = await fetch("mods-lazy/" + encodeURIComponent(modId) + ".zip");
+          if (!zipResp.ok) throw new Error("lazy mod fetch failed: " + modId + " " + zipResp.status);
+          const zip = await JSZipLib.loadAsync(await zipResp.arrayBuffer());
+          for (const [relPath, entry] of Object.entries(zip.files)) {
+            if (entry.dir) continue;
+            const dest = "/data/mods/" + relPath;
+            const slash = dest.lastIndexOf("/");
+            if (slash > 0) FS.mkdirTree(dest.slice(0, slash));
+            FS.writeFile(dest, await entry.async("uint8array"));
+            fetchedFiles++;
+          }
+        }
+        return { fetched: true, fetchedFiles };
+      } catch (error) {
+        // Fail open to the preloaded set: if the lazy fetch fails, mods
+        // that were excluded will be missing and enumeration degrades
+        // to the included set (same failure mode as a broken deploy).
+        console.warn("ensureLazyMods failed:", error);
+        return { fetched: false, reason: String(error) };
+      }
+    })();
+    return lazyModsPromise;
+  }
   document.getElementById("settings-gear").onclick = () => {
     CDDA_SHELL.settingsMenu.style.display = CDDA_SHELL.settingsMenu.style.display === "none" ? "inherit" : "none";
   };
@@ -402,6 +449,7 @@ window.CDDA_BOOT = (() => {
     boot,
     noticeMessage,
     freeBootData,
+    ensureLazyMods,
     get booted() { return booted; },
     set booted(v) { booted = v; },
   };
