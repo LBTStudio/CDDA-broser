@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 46-change measured loop, 2026-12-09..20)
+## Before/after summary (the 47-change measured loop, 2026-12-09..20)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Forty-six iterations
-  total: 16 kept, 30 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Forty-seven iterations
+  total: 16 kept, 31 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,8 +113,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (46 iterations: 16 kept,
-30 reverted - the safe input-path levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (47 iterations: 16 kept,
+31 reverted - the safe input-path levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1989,6 +1989,28 @@ read set instead of 141 MB of data-tree residents, with the largest
 single wins being disabled mods (21.2 MB) and non-active tilesets
 (~31 MB). Movement-window reads remain 0 B for /data (change #41),
 so delivery timing - not content - is the only variable.
+
+### Change #47 - lazy data-package fetch via stock loader (reverted, measured no residency change)
+
+Forty-seventh iteration (memory plan item 1, first variant): stop
+handing file_packager a fully materialized `ArrayBuffer` from
+`boot.js` (`getPreloadedPackage` returns `undefined`), so the stock
+loader's `fetchRemotePackage` path runs instead. Same-bundle A/B
+(standard protocol + census probe): turnDelta 21 in both, movement
+elapsed 4419 -> 4339 ms, long tasks 62/9382 -> 54/8458 (single runs,
+within session spread), rendered screenshots identical - **but
+resident MEMFS is byte-identical: 172,327,477 B / 8,971 files,
+3,822 opened paths, JS heap max 167,000,000 B in both conditions**.
+The census proves why: the stock loader still materializes the whole
+package (`packageData` assembly + `LZ4.loadPackage` over the full
+buffer) before any read happens; the 2 KiB-chunk decompress cache
+only defers *decompression*, not *residency*. **Reverted** (boot.js
+restored): no measurable memory gain, and the cache-coherent bundle
+selection in boot.js exists precisely to avoid partial-release
+fetches. The remaining lazy-data lever is therefore the delivery
+format itself (fetch/OPFS backend serving opened paths only, or
+excluding the unread set from the package), not the handoff to
+file_packager.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
