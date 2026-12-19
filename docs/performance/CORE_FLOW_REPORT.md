@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 45-change measured loop, 2026-12-09..19)
+## Before/after summary (the 46-change measured loop, 2026-12-09..20)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Forty-five iterations
-  total: 15 kept, 30 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Forty-six iterations
+  total: 16 kept, 30 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,7 +113,7 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (45 iterations: 15 kept,
+**Bottlenecks deliberately left untouched (46 iterations: 16 kept,
 30 reverted - the safe input-path levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
@@ -1957,6 +1957,38 @@ are already seen-marked, so the skipped call chain is small where it
 runs at all. This closes the per-tile-skip family (#7/#20/#45): the
 scan's remaining cost is the lit-tile apparent-light computation
 itself, not probing overhead.
+
+### Change #46 - boot-phase FS read census (kept, measurement-only)
+
+Forty-sixth iteration (memory plan item 0): new probe
+`bench/playwright_fs_reads_probe.mjs` loads the standard move fixture
+but installs Emscripten's own `Module.logReadFiles` hook (records
+every `FS.open` path) plus a byte-counting `readFile` wrapper from
+document start, then waits for the `fixture:newgame` marker. Census
+at newgame+5s on bundle-change42c: **3,822 distinct paths opened,
+77,653,824 B of resident files actually read, against 172,327,477 B /
+8,971 files resident** (the earlier 142.5 MB figure covered only the
+data tree; the full MEMFS walk here also counts the save tree). Read
+bytes by top directory are dominated by `/data/json` (41.76 MB
+resident, essentially all read during catalog load). **Unread =
+94,673,653 B / 5,149 files**, of which the save tree (31.17 MB,
+write-mostly by construction) bounds the lazy-data win; the game-data
+unread portion is `/data/mods` 21.22 MB (mods not enabled in this
+scenario), unused tilesets under `/gfx` (PenAndPaper 8.91 MB,
+ChibiUltica 7.07 MB, Altica 5.53 MB, MshockXotto+ 5.47 MB, Cuteclysm
+1.05 MB, GiantDays 0.94 MB, SurveyorsMap 0.86 MB, HollowMoon 2.07 MB,
+and 4.70 MB of the active UltimateCataclysm set), and `/data/names`
+1.48 MB. The fixture's JS-side reads are only 4 calls (keybindings,
+scenarios, options) - the bulk of boot reads go through C++ `fopen`,
+which is why the standard harness's readFile-only wrapper reported
+0 data re-reads in the movement window and why this census needed
+the open hook. **Kept** as the go/no-go evidence for lazy data
+delivery (items 1-4 of the memory plan): a fetch/OPFS backend that
+serves only opened paths caps game-data residency near the 77.7 MB
+read set instead of 141 MB of data-tree residents, with the largest
+single wins being disabled mods (21.2 MB) and non-active tilesets
+(~31 MB). Movement-window reads remain 0 B for /data (change #41),
+so delivery timing - not content - is the only variable.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
