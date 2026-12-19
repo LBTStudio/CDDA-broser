@@ -134,18 +134,24 @@ rm -rf "$DATA_DIR/mods/MA"
 rm -rf "$BUNDLE_DIR/gfx/Ultica_iso"
 
 # change #48 experiment (lazy-data exclusion): the boot census (#46)
-# proved this set is never opened during boot/newgame/move in the
-# deployed configuration - disabled mods (21.22 MB unread of 21.25 MB)
-# and every tileset except the active UltimateCataclysm read 100%
-# unread (~31 MB). Excluding them from the preload package removes
-# their residency without changing any read the game actually makes
-# (stats_through_kills is re-added below; UltimateCataclysm and
-# Larwick_Overmap stay). Opt-in via CDDA_LAZY_DATA_EXCLUDE=1 so the
-# production package stays intact until the A/B verdict lands.
+# proved most of this set is never opened during boot/newgame/move in
+# the deployed configuration - disabled mods (21.22 MB unread of
+# 21.25 MB) and every tileset except the active UltimateCataclysm
+# read 100% unread (~31 MB). Excluding them from the preload package
+# removes their residency without changing any read the game actually
+# makes. Two mods must stay regardless of the census: "dda" is the
+# core mod every world depends on (removing it aborts newgame with
+# "Invalid mod dda requested" - measured in the first #48 A/B) and
+# stats_through_kills is re-added below (also depends on dda).
+# UltimateCataclysm and Larwick_Overmap stay as well. Opt-in via
+# CDDA_LAZY_DATA_EXCLUDE=1 so the production package stays intact
+# until the A/B verdict lands.
 if [ "${CDDA_LAZY_DATA_EXCLUDE:-0}" = "1" ]; then
     echo "[DATA] lazy-data exclusion (change #48): removing census-unread set"
     for d in "$DATA_DIR"/mods/*/; do
-        [ "$(basename "$d")" = "stats_through_kills" ] && continue
+        case "$(basename "$d")" in
+            dda|stats_through_kills) continue ;;
+        esac
         rm -rf "$d"
     done
     for t in PenAndPaper ChibiUltica Altica MshockXotto+ HollowMoon \
