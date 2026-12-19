@@ -133,7 +133,7 @@ echo "[DATA] 廃止 mod を ${removed} 個除去しました"
 rm -rf "$DATA_DIR/mods/MA"
 rm -rf "$BUNDLE_DIR/gfx/Ultica_iso"
 
-# change #48 experiment (lazy-data exclusion): the boot census (#46)
+# change #48 (kept, measured): lazy-data exclusion - the boot census (#46)
 # proved every tileset except the active UltimateCataclysm reads 100%
 # unread (~31 MB), so those leave the preload package. Mods are NOT
 # excluded in this variant: the first #48 A/B (all mods removed)
@@ -143,10 +143,13 @@ rm -rf "$BUNDLE_DIR/gfx/Ultica_iso"
 # modinfo-only stub variant was considered and rejected for the same
 # reason (it changes what the player can select). Mod residency
 # (21.25 MB) therefore stays for a later lazy-fetch design; this
-# iteration isolates the tileset win. Opt-in via
-# CDDA_LAZY_DATA_EXCLUDE=1 so the production package stays intact
-# until the A/B verdict lands.
-if [ "${CDDA_LAZY_DATA_EXCLUDE:-0}" = "1" ]; then
+# iteration isolates the tileset win. Measured kept (same-bundle
+# A/B + census): resident 172,327,477 -> 137,447,330 B (-34,880,147 B,
+# -20.2%), .data 84,984,944 -> 56,485,395 B (-33.5%), opened paths
+# 3,822 -> 3,794 with the read set unchanged (77,646,475 B read),
+# turnDelta 21, movement screenshots byte-identical. Default ON;
+# CDDA_LAZY_DATA_EXCLUDE=0 restores the full package.
+if [ "${CDDA_LAZY_DATA_EXCLUDE:-1}" = "1" ]; then
     echo "[DATA] lazy-data exclusion (change #48): removing census-unread tilesets"
     for t in PenAndPaper ChibiUltica Altica MshockXotto+ HollowMoon \
              Cuteclysm GiantDays SurveyorsMap BrownLikeBears \

@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 47-change measured loop, 2026-12-09..20)
+## Before/after summary (the 48-change measured loop, 2026-12-09..20)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Forty-seven iterations
-  total: 16 kept, 31 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Forty-eight iterations
+  total: 17 kept, 31 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,7 +113,7 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (47 iterations: 16 kept,
+**Bottlenecks deliberately left untouched (48 iterations: 17 kept,
 31 reverted - the safe input-path levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
@@ -2011,6 +2011,36 @@ fetches. The remaining lazy-data lever is therefore the delivery
 format itself (fetch/OPFS backend serving opened paths only, or
 excluding the unread set from the package), not the handoff to
 file_packager.
+
+### Change #48 - exclude census-unread tilesets from the preload package (kept, measured)
+
+Forty-eighth iteration (memory plan item 4, tileset variant): the
+boot census (#46) proved every tileset except the active
+UltimateCataclysm reads 100% unread during boot/newgame/move, so
+`ci/prepare-data.sh` excludes them (plus the unused root
+tile-config files) from the lz4 preload package under
+`CDDA_LAZY_DATA_EXCLUDE=1`. The first two A/B attempts excluded mods
+as well and aborted newgame (`Invalid mod dda requested`, then
+`Invalid mod no_npc_food requested`): CDDA resolves the **default**
+mod set at world creation even when those mods contribute no reads,
+and a modinfo-only stub would change which mods are selectable - a
+gameplay-visible change - so mods stay packaged (21.25 MB) for a
+later lazy-fetch design. Tileset-only variant, same-bundle A/B
+(bundle-change48base vs bundle-change48) + census probe: **resident
+172,327,477 -> 137,447,330 B (-34,880,147 B, -20.2%)**, .data
+84,984,944 -> 56,485,395 B (-33.5%, gz 63.5 -> 31.3 MB), opened paths
+3,822 -> 3,794 with the read set unchanged (77,663,824 -> 77,646,475
+B read; the 17,349 B delta is directory-listing stat bytes, not game
+reads), turnDelta 21 in both, movement elapsed 4140 -> 4298 ms and
+long tasks 62/9158 -> 67/9187 (single runs, within session spread),
+all movement screenshots byte-identical (the game-start-page slot
+swaps by one fixture capture timing, as in #44/#45). **Kept**,
+default ON (`CDDA_LAZY_DATA_EXCLUDE=0` restores the full package);
+workflow input `lazy_data_exclude` defaults false for artifact
+builds but the data job's env default is now 1 - note the workflow
+env explicitly sets 0 unless the input is true, so production
+deploys must pass `lazy_data_exclude=true` until the input default
+is flipped with the merge to main.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
