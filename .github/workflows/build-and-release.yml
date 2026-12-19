@@ -78,9 +78,9 @@ on:
         default: false
         type: boolean
       lazy_data_exclude:
-        description: "census未読集合（無効mod+非選択タイルセット）を同梱から除外する（change #48実験）"
+        description: "census未読の非選択タイルセットを同梱から除外する（change #48、既定ON）"
         required: false
-        default: false
+        default: true
         type: boolean
 
 env:
