@@ -134,26 +134,20 @@ rm -rf "$DATA_DIR/mods/MA"
 rm -rf "$BUNDLE_DIR/gfx/Ultica_iso"
 
 # change #48 experiment (lazy-data exclusion): the boot census (#46)
-# proved most of this set is never opened during boot/newgame/move in
-# the deployed configuration - disabled mods (21.22 MB unread of
-# 21.25 MB) and every tileset except the active UltimateCataclysm
-# read 100% unread (~31 MB). Excluding them from the preload package
-# removes their residency without changing any read the game actually
-# makes. Two mods must stay regardless of the census: "dda" is the
-# core mod every world depends on (removing it aborts newgame with
-# "Invalid mod dda requested" - measured in the first #48 A/B) and
-# stats_through_kills is re-added below (also depends on dda).
-# UltimateCataclysm and Larwick_Overmap stay as well. Opt-in via
+# proved every tileset except the active UltimateCataclysm reads 100%
+# unread (~31 MB), so those leave the preload package. Mods are NOT
+# excluded in this variant: the first #48 A/B (all mods removed)
+# aborted newgame with "Invalid mod dda requested", and keeping only
+# the default-enabled set's modinfo would change the mod menu and
+# world-creation options - a gameplay-visible change. A
+# modinfo-only stub variant was considered and rejected for the same
+# reason (it changes what the player can select). Mod residency
+# (21.25 MB) therefore stays for a later lazy-fetch design; this
+# iteration isolates the tileset win. Opt-in via
 # CDDA_LAZY_DATA_EXCLUDE=1 so the production package stays intact
 # until the A/B verdict lands.
 if [ "${CDDA_LAZY_DATA_EXCLUDE:-0}" = "1" ]; then
-    echo "[DATA] lazy-data exclusion (change #48): removing census-unread set"
-    for d in "$DATA_DIR"/mods/*/; do
-        case "$(basename "$d")" in
-            dda|stats_through_kills) continue ;;
-        esac
-        rm -rf "$d"
-    done
+    echo "[DATA] lazy-data exclusion (change #48): removing census-unread tilesets"
     for t in PenAndPaper ChibiUltica Altica MshockXotto+ HollowMoon \
              Cuteclysm GiantDays SurveyorsMap BrownLikeBears \
              NeoDaysTileset RetroDaysTileset SmashButton_iso \
