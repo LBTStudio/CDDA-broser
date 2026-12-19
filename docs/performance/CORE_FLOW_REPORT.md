@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 44-change measured loop, 2026-12-09..18)
+## Before/after summary (the 48-change measured loop, 2026-12-09..20)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Forty-four iterations
-  total: 15 kept, 29 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Forty-eight iterations
+  total: 17 kept, 31 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,8 +113,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (44 iterations: 15 kept,
-29 reverted - the safe input-path levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (48 iterations: 17 kept,
+31 reverted - the safe input-path levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -1935,6 +1935,112 @@ the one-rebuild-stale adoption gated on the user's staleness decision
 on the user's behalf. (User directive, 2026-12-18: no turn-delayed
 results in principle - stale adoption is closed permanently; see
 STRUCTURAL_PLAN.md section 8.)
+
+### Change #45 - fused visibility scan with proven-BLANK skip (reverted, measured neutral)
+
+Forty-fifth iteration (CI build 50328600630): fuse
+`update_visibility_cache`'s any-visibility pre-scan into the main pass
+and write BLANK directly for tiles with seen <= 0 and camera <= 0 (no
+clairvoyance), which are provably BLANK through
+`apparent_light_at`/`apparent_light_helper` (vis == 0 forces obstructed
+with apparent_light == 0; BRIGHT_ONLY requires !abs_obstructed).
+Unlike #7/#20 there are no extra probes - the seen/camera reads are
+the ones the deleted pre-scan already paid. Output identical by
+construction. Interleaved median-of-3 standard A/B vs bundle-change42c:
+drain elapsed 4104 -> 4161 ms (+1.4%), long tasks 58/8907 -> 63/9756
+(+9.5% total), max block 763 -> 841 ms, frame/key metrics within
+spread, turnDelta 21 everywhere, rendered screenshots identical.
+**Reverted**: no measurable gain. The pre-scan early-exits on the
+first non-zero tile in lit levels and the all-zero levels pay one
+17K-tile read pass either way, while in the fixture most bubble tiles
+are already seen-marked, so the skipped call chain is small where it
+runs at all. This closes the per-tile-skip family (#7/#20/#45): the
+scan's remaining cost is the lit-tile apparent-light computation
+itself, not probing overhead.
+
+### Change #46 - boot-phase FS read census (kept, measurement-only)
+
+Forty-sixth iteration (memory plan item 0): new probe
+`bench/playwright_fs_reads_probe.mjs` loads the standard move fixture
+but installs Emscripten's own `Module.logReadFiles` hook (records
+every `FS.open` path) plus a byte-counting `readFile` wrapper from
+document start, then waits for the `fixture:newgame` marker. Census
+at newgame+5s on bundle-change42c: **3,822 distinct paths opened,
+77,653,824 B of resident files actually read, against 172,327,477 B /
+8,971 files resident** (the earlier 142.5 MB figure covered only the
+data tree; the full MEMFS walk here also counts the save tree). Read
+bytes by top directory are dominated by `/data/json` (41.76 MB
+resident, essentially all read during catalog load). **Unread =
+94,673,653 B / 5,149 files**, of which the save tree (31.17 MB,
+write-mostly by construction) bounds the lazy-data win; the game-data
+unread portion is `/data/mods` 21.22 MB (mods not enabled in this
+scenario), unused tilesets under `/gfx` (PenAndPaper 8.91 MB,
+ChibiUltica 7.07 MB, Altica 5.53 MB, MshockXotto+ 5.47 MB, Cuteclysm
+1.05 MB, GiantDays 0.94 MB, SurveyorsMap 0.86 MB, HollowMoon 2.07 MB,
+and 4.70 MB of the active UltimateCataclysm set), and `/data/names`
+1.48 MB. The fixture's JS-side reads are only 4 calls (keybindings,
+scenarios, options) - the bulk of boot reads go through C++ `fopen`,
+which is why the standard harness's readFile-only wrapper reported
+0 data re-reads in the movement window and why this census needed
+the open hook. **Kept** as the go/no-go evidence for lazy data
+delivery (items 1-4 of the memory plan): a fetch/OPFS backend that
+serves only opened paths caps game-data residency near the 77.7 MB
+read set instead of 141 MB of data-tree residents, with the largest
+single wins being disabled mods (21.2 MB) and non-active tilesets
+(~31 MB). Movement-window reads remain 0 B for /data (change #41),
+so delivery timing - not content - is the only variable.
+
+### Change #47 - lazy data-package fetch via stock loader (reverted, measured no residency change)
+
+Forty-seventh iteration (memory plan item 1, first variant): stop
+handing file_packager a fully materialized `ArrayBuffer` from
+`boot.js` (`getPreloadedPackage` returns `undefined`), so the stock
+loader's `fetchRemotePackage` path runs instead. Same-bundle A/B
+(standard protocol + census probe): turnDelta 21 in both, movement
+elapsed 4419 -> 4339 ms, long tasks 62/9382 -> 54/8458 (single runs,
+within session spread), rendered screenshots identical - **but
+resident MEMFS is byte-identical: 172,327,477 B / 8,971 files,
+3,822 opened paths, JS heap max 167,000,000 B in both conditions**.
+The census proves why: the stock loader still materializes the whole
+package (`packageData` assembly + `LZ4.loadPackage` over the full
+buffer) before any read happens; the 2 KiB-chunk decompress cache
+only defers *decompression*, not *residency*. **Reverted** (boot.js
+restored): no measurable memory gain, and the cache-coherent bundle
+selection in boot.js exists precisely to avoid partial-release
+fetches. The remaining lazy-data lever is therefore the delivery
+format itself (fetch/OPFS backend serving opened paths only, or
+excluding the unread set from the package), not the handoff to
+file_packager.
+
+### Change #48 - exclude census-unread tilesets from the preload package (kept, measured)
+
+Forty-eighth iteration (memory plan item 4, tileset variant): the
+boot census (#46) proved every tileset except the active
+UltimateCataclysm reads 100% unread during boot/newgame/move, so
+`ci/prepare-data.sh` excludes them (plus the unused root
+tile-config files) from the lz4 preload package under
+`CDDA_LAZY_DATA_EXCLUDE=1`. The first two A/B attempts excluded mods
+as well and aborted newgame (`Invalid mod dda requested`, then
+`Invalid mod no_npc_food requested`): CDDA resolves the **default**
+mod set at world creation even when those mods contribute no reads,
+and a modinfo-only stub would change which mods are selectable - a
+gameplay-visible change - so mods stay packaged (21.25 MB) for a
+later lazy-fetch design. Tileset-only variant, same-bundle A/B
+(bundle-change48base vs bundle-change48) + census probe: **resident
+172,327,477 -> 137,447,330 B (-34,880,147 B, -20.2%)**, .data
+84,984,944 -> 56,485,395 B (-33.5%, gz 63.5 -> 31.3 MB), opened paths
+3,822 -> 3,794 with the read set unchanged (77,663,824 -> 77,646,475
+B read; the 17,349 B delta is directory-listing stat bytes, not game
+reads), turnDelta 21 in both, movement elapsed 4140 -> 4298 ms and
+long tasks 62/9158 -> 67/9187 (single runs, within session spread),
+all movement screenshots byte-identical (the game-start-page slot
+swaps by one fixture capture timing, as in #44/#45). **Kept**,
+default ON (`CDDA_LAZY_DATA_EXCLUDE=0` restores the full package);
+workflow input `lazy_data_exclude` defaults false for artifact
+builds but the data job's env default is now 1 - note the workflow
+env explicitly sets 0 unless the input is true, so production
+deploys must pass `lazy_data_exclude=true` until the input default
+is flipped with the merge to main.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 

@@ -77,10 +77,16 @@ on:
         required: false
         default: false
         type: boolean
+      lazy_data_exclude:
+        description: "census未読の非選択タイルセットを同梱から除外する（change #48、既定ON）"
+        required: false
+        default: true
+        type: boolean
 
 env:
   CDDA_RUNTIME_BACKEND: ${{ inputs.runtime_backend == 'jspi' && 'jspi' || 'asyncify' }}
   CDDA_PROFILE_NAMES: ${{ inputs.emit_name_section && '1' || '' }}
+  CDDA_LAZY_DATA_EXCLUDE: ${{ inputs.lazy_data_exclude && '1' || '0' }}
   CDDA_EMSDK_VERSION: ${{ inputs.runtime_backend == 'jspi' && '4.0.15' || '3.1.51' }}
   # Single source for the upstream Cataclysm-DDA revision. Bump here only.
   CDDA_UPSTREAM_REPO: CleverRaven/Cataclysm-DDA

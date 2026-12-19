@@ -133,6 +133,36 @@ echo "[DATA] 廃止 mod を ${removed} 個除去しました"
 rm -rf "$DATA_DIR/mods/MA"
 rm -rf "$BUNDLE_DIR/gfx/Ultica_iso"
 
+# change #48 (kept, measured): lazy-data exclusion - the boot census (#46)
+# proved every tileset except the active UltimateCataclysm reads 100%
+# unread (~31 MB), so those leave the preload package. Mods are NOT
+# excluded in this variant: the first #48 A/B (all mods removed)
+# aborted newgame with "Invalid mod dda requested", and keeping only
+# the default-enabled set's modinfo would change the mod menu and
+# world-creation options - a gameplay-visible change. A
+# modinfo-only stub variant was considered and rejected for the same
+# reason (it changes what the player can select). Mod residency
+# (21.25 MB) therefore stays for a later lazy-fetch design; this
+# iteration isolates the tileset win. Measured kept (same-bundle
+# A/B + census): resident 172,327,477 -> 137,447,330 B (-34,880,147 B,
+# -20.2%), .data 84,984,944 -> 56,485,395 B (-33.5%), opened paths
+# 3,822 -> 3,794 with the read set unchanged (77,646,475 B read),
+# turnDelta 21, movement screenshots byte-identical. Default ON;
+# CDDA_LAZY_DATA_EXCLUDE=0 restores the full package.
+if [ "${CDDA_LAZY_DATA_EXCLUDE:-1}" = "1" ]; then
+    echo "[DATA] lazy-data exclusion (change #48): removing census-unread tilesets"
+    for t in PenAndPaper ChibiUltica Altica MshockXotto+ HollowMoon \
+             Cuteclysm GiantDays SurveyorsMap BrownLikeBears \
+             NeoDaysTileset RetroDaysTileset SmashButton_iso \
+             ASCII_Overmap ASCIITileset; do
+        rm -rf "$BUNDLE_DIR/gfx/$t"
+    done
+    rm -f "$BUNDLE_DIR/gfx/tile_config.json" \
+          "$BUNDLE_DIR/gfx/tile_config_template.json" \
+          "$BUNDLE_DIR/gfx/tinytile.png" "$BUNDLE_DIR/gfx/layering.json"
+    echo "[DATA] lazy-data exclusion applied"
+fi
+
 # ------------------------------------------------------------------
 # 手順 4: 追加 mod と日本語翻訳の同梱
 # ------------------------------------------------------------------
