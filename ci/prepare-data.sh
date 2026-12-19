@@ -133,6 +133,33 @@ echo "[DATA] 廃止 mod を ${removed} 個除去しました"
 rm -rf "$DATA_DIR/mods/MA"
 rm -rf "$BUNDLE_DIR/gfx/Ultica_iso"
 
+# change #48 experiment (lazy-data exclusion): the boot census (#46)
+# proved this set is never opened during boot/newgame/move in the
+# deployed configuration - disabled mods (21.22 MB unread of 21.25 MB)
+# and every tileset except the active UltimateCataclysm read 100%
+# unread (~31 MB). Excluding them from the preload package removes
+# their residency without changing any read the game actually makes
+# (stats_through_kills is re-added below; UltimateCataclysm and
+# Larwick_Overmap stay). Opt-in via CDDA_LAZY_DATA_EXCLUDE=1 so the
+# production package stays intact until the A/B verdict lands.
+if [ "${CDDA_LAZY_DATA_EXCLUDE:-0}" = "1" ]; then
+    echo "[DATA] lazy-data exclusion (change #48): removing census-unread set"
+    for d in "$DATA_DIR"/mods/*/; do
+        [ "$(basename "$d")" = "stats_through_kills" ] && continue
+        rm -rf "$d"
+    done
+    for t in PenAndPaper ChibiUltica Altica MshockXotto+ HollowMoon \
+             Cuteclysm GiantDays SurveyorsMap BrownLikeBears \
+             NeoDaysTileset RetroDaysTileset SmashButton_iso \
+             ASCII_Overmap ASCIITileset; do
+        rm -rf "$BUNDLE_DIR/gfx/$t"
+    done
+    rm -f "$BUNDLE_DIR/gfx/tile_config.json" \
+          "$BUNDLE_DIR/gfx/tile_config_template.json" \
+          "$BUNDLE_DIR/gfx/tinytile.png" "$BUNDLE_DIR/gfx/layering.json"
+    echo "[DATA] lazy-data exclusion applied"
+fi
+
 # ------------------------------------------------------------------
 # 手順 4: 追加 mod と日本語翻訳の同梱
 # ------------------------------------------------------------------
