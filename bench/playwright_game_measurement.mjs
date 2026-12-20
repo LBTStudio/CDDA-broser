@@ -351,6 +351,24 @@ async function main() {
     // ?lazymods=1 opt-in is delivered as a session flag (the boot.js
     // gate accepts either the query param or this flag).
     window.__CDDA_LAZYMODS = lazyMods === true;
+    // change #52: capture the mi-stats slot base before any do_turn
+    // can run (the C++ dump reads window.__cddaMiSlotBase; capturing
+    // it late left miStats null - measured in the first #52 runs).
+    // Poll Module until the accessor appears, then cache the index.
+    const captureSlotBase = () => {
+      try {
+        const mod = window.Module;
+        if (mod && typeof mod._cata_mi_stats_slot_base === 'function') {
+          const base = mod._cata_mi_stats_slot_base() | 0;
+          console.log('SLOTBASE52 base=' + base + ' typeof=' + typeof mod._cata_mi_stats_slot_base);
+          if (base > 0) { window.__cddaMiSlotBase = base; return true; }
+        }
+      } catch (e) { console.log('SLOTBASE52 err=' + String(e)); }
+      return false;
+    };
+    if (!captureSlotBase()) {
+      const slotTimer = setInterval(() => { if (captureSlotBase()) clearInterval(slotTimer); }, 50);
+    }
     const state = window.__cddaMeasure = { frameTimes: [], frameMonitorTickCount: 0, frameMonitorStartAt: null, tasks: [], keys: [], persistenceSyncs: [], persistenceSyncPending: 0 };
     const nativeRaf = window.requestAnimationFrame.bind(window);
     let frameMonitorActive = false;
