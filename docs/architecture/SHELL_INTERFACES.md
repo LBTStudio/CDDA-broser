@@ -85,7 +85,9 @@ does so at load time (it loads after shell.js).
 Encapsulated since Round 48: the whole body runs inside an IIFE assigned to
 `window.CDDA_BOOT`, returning only `boot`, `noticeMessage`, `freeBootData`
 (change #42: opt-in `?memfree=1` release of the resident boot-data copies,
-called from C++ `do_turn` via EM_ASM), and a `booted`
+called from C++ `do_turn` via EM_ASM), `ensureLazyMods` (change #51:
+opt-in `?lazymods=1` fetch+unpack of deferred mod payloads, awaited
+from C++ `load_mods_from` via EM_ASYNC_JS), and a `booted`
 accessor (get/set over the internal flag). `loadScript`, `loadScriptDirect`
 and `noticeTimer` are file-private by construction. Window bridge:
 `CDDA_BOOT` itself.

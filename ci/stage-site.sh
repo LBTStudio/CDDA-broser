@@ -60,6 +60,12 @@ echo "独自 index.html への差し替えを確認しました"
 rm -rf "$SITE_DIR"
 mkdir -p "$SITE_DIR"
 cp -a "$BUILD_DIR/." "$SITE_DIR/"
+# change #51: ship deferred-mod payloads next to the bundle when the
+# data job produced them (absent in the default package).
+if [ -d "$SITE_DIR/mods-lazy" ]; then
+  test -s "$SITE_DIR/mods-lazy/manifest.json"
+  echo "lazy mods staged: $(ls "$SITE_DIR/mods-lazy"/*.zip 2>/dev/null | wc -l) zips"
+fi
 
 # Pre-compress the two large binaries: the shell fetches the .br sibling
 # first (change #50: measured data 31.5MB vs 36.8MB gzip, wasm 6.3MB vs

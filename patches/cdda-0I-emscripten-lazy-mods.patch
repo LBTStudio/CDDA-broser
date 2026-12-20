@@ -1,0 +1,114 @@
+CDDA 0.I browser: lazy mod payload fetch at mod enumeration
+(change #49 experiment).
+
+Mods correctly stay packaged today (change #48: removing them aborts
+newgame with "Invalid mod dda requested", and modinfo-only stubs would
+change which mods are selectable). This change instead defers their
+*payloads*: mod_manager::load_mods_from first awaits
+cata_web::ensure_lazy_mods() (EM_ASYNC_JS into the shell), which -
+only under ?lazymods=1 - fetches mods-lazy/<id>.zip for each deferred
+mod and unpacks it into /data/mods before enumeration runs. Fetched
+mods are byte-identical to preloaded ones, so enumeration, the
+dependency tree, default-mod resolution and world creation see
+exactly the same state; the fetch completes before any mod data is
+read (no turn delay - mod loading is a boot-phase, not per-turn,
+operation). Default off: without the flag the hook returns
+immediately. Native builds take the unchanged path.
+
+Apply after free-boot-data, before save-chunk. A/B pending: standard
+protocol (turnDelta 21, screenshots identical) + census probe
+(residency with ?lazymods=1 vs package-excluded mods). Revert if the
+fetch path breaks boot or residency does not drop.
+
+---
+diff --git a/src/cata_web_yield.cpp b/src/cata_web_yield.cpp
+index 78358ab..edd9bdc 100644
+--- a/src/cata_web_yield.cpp
++++ b/src/cata_web_yield.cpp
+@@ -145,6 +145,32 @@ bool free_boot_data()
+                          return ( window.CDDA_BOOT && window.CDDA_BOOT.dataFreed ) ? 1 : 0; } ) != 0;
+ }
+ 
++// [CDDA-BROWSER] (change #49 experiment) One async hop into the
++// shell: await CDDA_BOOT.ensureLazyMods() (fetch+unpack of deferred
++// mod payloads). EM_ASYNC_JS makes the await a suspension point on
++// both JSPI and Asyncify, exactly like cata_web_yield_impl above; the
++// shell side is a plain Promise-returning function, no-op when the
++// lazy-data flag is off.
++EM_ASYNC_JS( void, cata_web_ensure_lazy_mods_impl, (), {
++    if( window.CDDA_BOOT && window.CDDA_BOOT.ensureLazyMods ) {
++        await window.CDDA_BOOT.ensureLazyMods();
++    }
++} );
++
++void ensure_lazy_mods()
++{
++    // Re-entry cannot happen (load_mods_from runs once per manager
++    // construction, and Asyncify unwinds cannot nest), but guard
++    // anyway: a nested suspend inside the shell fetch would corrupt
++    // the outer frame on the Asyncify pair.
++    if( yield_in_progress ) {
++        return;
++    }
++    yield_in_progress = true;
++    cata_web_ensure_lazy_mods_impl();
++    yield_in_progress = false;
++}
++
+ bool activity_fast()
+ {
+     return EM_ASM_INT( return window.CDDA_ACTIVITY_FAST !== false; ) != 0;
+diff --git a/src/cata_web_yield.h b/src/cata_web_yield.h
+index 271a8d2..7ec3208 100644
+--- a/src/cata_web_yield.h
++++ b/src/cata_web_yield.h
+@@ -55,6 +55,16 @@ double now_ms();
+  */
+ bool free_boot_data();
+ 
++/**
++ * [CDDA-BROWSER] (change #49 experiment) Materialize not-yet-present
++ * mod directories by asking the shell to fetch+unpack them (async:
++ * returns only when the shell reports completion). Called at the top
++ * of mod_manager::load_mods_from, before enumeration, so lazy mods
++ * are indistinguishable from preloaded ones. No-op on native builds
++ * and when the shell has no fetch callback installed.
++ */
++void ensure_lazy_mods();
++
+ /**
+  * ブラウザに制御を返す。MessageChannel 経由なので setTimeout の
+  * 4ms クランプを受けない。
+@@ -123,6 +133,7 @@ bool yield_if_due( double &last_yield_ms, double budget_ms = default_budget_ms )
+ #define CATA_WEB_YIELD() do {} while( false )
+ #define CATA_WEB_YIELD_NOW() do {} while( false )
+ #define CATA_WEB_YIELD_PAINT() do {} while( false )
++inline void ensure_lazy_mods() {}
+ 
+ #endif // EMSCRIPTEN
+ 
+diff --git a/src/mod_manager.cpp b/src/mod_manager.cpp
+index 5ae4c51..f52a451 100644
+--- a/src/mod_manager.cpp
++++ b/src/mod_manager.cpp
+@@ -10,6 +10,7 @@
+ 
+ #include "assign.h"
+ #include "cata_utility.h"
++#include "cata_web_yield.h"
+ #include "debug.h"
+ #include "dependency_tree.h"
+ #include "filesystem.h"
+@@ -220,6 +221,12 @@ bool mod_manager::set_default_mods( const mod_id &ident )
+ 
+ void mod_manager::load_mods_from( const cata_path &path )
+ {
++    // [CDDA-BROWSER] (change #49 experiment) Lazy mod payloads: at mod
++    // enumeration time, fetch+unpack any not-yet-materialized mod
++    // directories (no-ops unless the shell staged a fetch callback and
++    // the lazy-data flag is on). Runs before dir_exist/enumeration so
++    // fetched mods are indistinguishable from preloaded ones.
++    cata_web::ensure_lazy_mods();
+     if( !dir_exist( path.get_unrelative_path() ) ) {
+         return; // don't try to enumerate non-existing directories
+     }

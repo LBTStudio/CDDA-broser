@@ -163,6 +163,35 @@ if [ "${CDDA_LAZY_DATA_EXCLUDE:-1}" = "1" ]; then
     echo "[DATA] lazy-data exclusion applied"
 fi
 
+# change #51 (lazy mods, distribution-integrated): when
+# CDDA_LAZY_MODS=1, move every non-default mod out of the preload
+# package into mods-lazy/<id>.zip + manifest.json next to the bundle
+# (the shell fetches them at enumeration time under ?lazymods=1).
+# "dda" (core mod every world depends on) and stats_through_kills
+# (wrapper's own mod, re-added below) stay packaged. The zip payloads
+# are byte-identical copies of the removed directories, so a fetched
+# enumeration is indistinguishable from the preloaded one.
+if [ "${CDDA_LAZY_MODS:-0}" = "1" ]; then
+    echo "[DATA] lazy mods (change #51): packing deferred mods"
+    LAZY_DIR="$BUNDLE_DIR/mods-lazy"
+    mkdir -p "$LAZY_DIR"
+    LAZY_IDS=""
+    for d in "$DATA_DIR"/mods/*/; do
+        name="$(basename "$d")"
+        case "$name" in
+            dda|stats_through_kills) continue ;;
+        esac
+        [ -f "$d/modinfo.json" ] || continue
+        mod_id="$(jq -r '[.[] | select(.type == "MOD_INFO") | .id][0] // empty' "$d/modinfo.json" 2>/dev/null)"
+        [ -n "$mod_id" ] || continue
+        (cd "$d" && zip -qr "$OLDPWD/$LAZY_DIR/$mod_id.zip" . -x '*.DS_Store')
+        LAZY_IDS="${LAZY_IDS:+$LAZY_IDS,}\"$mod_id\""
+        rm -rf "$d"
+    done
+    printf '{"mods":[%s]}\n' "$LAZY_IDS" > "$LAZY_DIR/manifest.json"
+    echo "[DATA] lazy mods packed: $LAZY_DIR/manifest.json"
+fi
+
 # ------------------------------------------------------------------
 # 手順 4: 追加 mod と日本語翻訳の同梱
 # ------------------------------------------------------------------
