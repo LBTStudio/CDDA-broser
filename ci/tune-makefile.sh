@@ -403,11 +403,13 @@ if [ "$CDDA_RUNTIME_BACKEND" = "jspi" ]; then
         sed -i '/LDFLAGS += -sPTHREAD_POOL_SIZE=4/a\  LDFLAGS += -sMALLOC=mimalloc' Makefile
     fi
     grep -q -- '-sMALLOC=mimalloc' Makefile
-    # change #52: force the mimalloc stats TU into the archive so
-    # mi_stats_get resolves (release builds otherwise omit it; the
-    # weak reference in cata_web_yield.cpp then stays null).
-    if ! grep -q -- 'MI_ENABLE_STATS' Makefile; then
-        sed -i '/LDFLAGS += -sMALLOC=mimalloc/a\  LDFLAGS += -sMI_STATS=1' Makefile
+    # change #52: compile mimalloc with full statistics so
+    # mi_stats_get resolves (release builds otherwise omit the stats
+    # TU; the weak reference in cata_web_yield.cpp then stays null).
+    # -DMI_STAT=2 is a compile define (there is no -sMI_STATS setting;
+    # measured link error in change #52).
+    if ! grep -q -- 'MI_STAT=2' Makefile; then
+        sed -i '/LDFLAGS += -sMALLOC=mimalloc/a\  EMCC_COMMON_FLAGS += -DMI_STAT=2' Makefile
     fi
 fi
 
