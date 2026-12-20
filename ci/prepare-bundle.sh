@@ -120,6 +120,14 @@ if [ -s "$CDDA_TARGET_JS_JSPI" ] && [ -s "$CDDA_TARGET_WASM_JSPI" ]; then
 fi
 cp data/font/Terminus.ttf   build/
 cp data/cataicon.ico        build/favicon.ico
+# change #51: ship deferred-mod payloads next to the bundle when the
+# data job produced them (mods-lazy/ arrives as web_bundle/ in the
+# packed-data artifact; absent in the default package).
+if [ -d web_bundle/mods-lazy ]; then
+    cp -R web_bundle/mods-lazy build/
+    test -s build/mods-lazy/manifest.json
+    echo "[BUNDLE] lazy mods staged: $(ls build/mods-lazy/*.zip 2>/dev/null | wc -l) zips"
+fi
 
 # ------------------------------------------------------------------
 # 手順 3: 成果物の検証
