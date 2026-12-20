@@ -18,10 +18,10 @@ numbers.
 
 ---
 diff --git a/src/cata_web_yield.cpp b/src/cata_web_yield.cpp
-index edd9bdc..6fc232e 100644
+index edd9bdc..8c6ca3e 100644
 --- a/src/cata_web_yield.cpp
 +++ b/src/cata_web_yield.cpp
-@@ -171,6 +171,79 @@ void ensure_lazy_mods()
+@@ -171,6 +171,84 @@ void ensure_lazy_mods()
      yield_in_progress = false;
  }
  
@@ -69,24 +69,29 @@ index edd9bdc..6fc232e 100644
 +    if( mi_stats_get( raw ) ) {
 +        const auto *st = static_cast<const mi_stats_snapshot *>(
 +                             raw );
-+        // NOTE: no commas at brace depth inside EM_ASM (the preprocessor
-+        // would split macro arguments there); use plain assignments.
-+        EM_ASM( { const s = window.__cddaMeasure || ( window.__cddaMeasure = {} );
-+                  const m = s.miStats || ( s.miStats = {} );
-+                  m.reservedCurrent = $0;
-+                  m.reservedPeak = $1;
-+                  m.committedCurrent = $2;
-+                  m.committedPeak = $3;
-+                  m.allocatedCurrent = $4;
-+                  m.allocatedPeak = $5;
-+                  m.purgedTotal = $6; },
-+                static_cast<double>( st->reserved.current ),
-+                static_cast<double>( st->reserved.peak ),
-+                static_cast<double>( st->committed.current ),
-+                static_cast<double>( st->committed.peak ),
-+                static_cast<double>( st->allocated.current ),
-+                static_cast<double>( st->allocated.peak ),
-+                static_cast<double>( st->purged_total ) );
++        // NOTE: EM_ASM $N arguments merge with a following identifier
++        // under -Wdollar-in-identifier-extension in this TU, and commas
++        // split macro arguments; write one counter per EM_ASM_INT call
++        // instead (index 0..6 selects the key).
++        const double vals[7] = {
++            static_cast<double>( st->reserved.current ),
++            static_cast<double>( st->reserved.peak ),
++            static_cast<double>( st->committed.current ),
++            static_cast<double>( st->committed.peak ),
++            static_cast<double>( st->allocated.current ),
++            static_cast<double>( st->allocated.peak ),
++            static_cast<double>( st->purged_total ),
++        };
++        for( int i = 0; i < 7; ++i ) {
++            const int64_t v = static_cast<int64_t>( vals[i] );
++            EM_ASM_INT( { const s = window.__cddaMeasure || ( window.__cddaMeasure = {} );
++                          const m = s.miStats || ( s.miStats = {} );
++                          const keys = [ 'reservedCurrent', 'reservedPeak', 'committedCurrent',
++                                         'committedPeak', 'allocatedCurrent', 'allocatedPeak',
++                                         'purgedTotal' ];
++                          m[keys[$0]] = $1;
++                          return 0; }, i, static_cast<int>( v ) );
++        }
 +    }
 +    free( raw );
 +}
