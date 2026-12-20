@@ -1171,7 +1171,7 @@ function checkShellInterfaces() {
       defined: [],
       public: [],
       window: ['CDDA_BOOT'],
-      registry: ['boot', 'booted', 'ensureLazyMods', 'freeBootData', 'noticeMessage'],
+      registry: ['boot', 'booted', 'freeBootData', 'noticeMessage'],
     },
     'persistence.js': {
       // Encapsulated in an IIFE since round 49: contract is the CDDA_PERSISTENCE

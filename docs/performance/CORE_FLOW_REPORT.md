@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 48-change measured loop, 2026-12-09..20)
+## Before/after summary (the 49-change measured loop, 2026-12-09..20)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Forty-eight iterations
-  total: 17 kept, 31 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Forty-nine iterations
+  total: 17 kept, 32 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,8 +113,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (48 iterations: 17 kept,
-31 reverted - the safe input-path levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (49 iterations: 17 kept,
+32 reverted - the safe input-path levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -2041,6 +2041,32 @@ builds but the data job's env default is now 1 - note the workflow
 env explicitly sets 0 unless the input is true, so production
 deploys must pass `lazy_data_exclude=true` until the input default
 is flipped with the merge to main.
+
+### Change #49 - lazy mod payload fetch at enumeration (reverted, measured no-op in this distribution)
+
+Forty-ninth iteration (memory plan item 1, mod variant): await
+`cata_web::ensure_lazy_mods()` (EM_ASYNC_JS into the shell) at the top
+of `mod_manager::load_mods_from`, before enumeration; the shell-side
+`ensureLazyMods()` (opt-in `?lazymods=1`) fetches `mods-lazy/<id>.zip`
+per deferred mod and unpacks into `/data/mods`. Same-bundle A/B on
+bundle-change49 (JSPI build 50543830571, #48 tileset exclusion still
+applied): default vs `?lazymods=1` both complete the standard
+protocol with **turnDelta 21 and all 8 screenshots byte-identical**
+(movement elapsed 4178 -> 4104 ms, long tasks 55/8469 -> 54/8475,
+single runs within session spread) - the hook itself is proven
+harmless. But in this distribution the fetch path never engages:
+mods are already preloaded from the package, so `ensureLazyMods`
+finds every directory present and the residency is unchanged
+(137,447,330 B class, as #47 proved for the whole package). Making
+it engage requires excluding mods from the package - which #48
+measured as an abort (`Invalid mod dda requested`, then
+`no_npc_food`) - plus a same-release `mods-lazy/` delivery path that
+the Pages bundle does not ship today. **Reverted** (patch, shell
+hook and registry export removed): a no-op hook with a dead fetch
+path is not kept. The mod-lazy direction stays open only as a
+distribution-level change (excluded mods + shipped zip payloads +
+enumeration-time fetch), to be scheduled as its own measured
+iteration with the full delivery path in place.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 
