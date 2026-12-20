@@ -241,6 +241,68 @@ window.CDDA_BOOT = (() => {
       return { freed: freedFiles > 0, freedBytes, freedFiles };
     } catch (error) { return { freed: false, reason: String(error) }; }
   }
+  // change #51: lazy mod payloads (distribution-integrated variant of
+  // the reverted #49 experiment). When ?lazymods=1 is set, fetch and
+  // unpack every deferred mod from mods-lazy/<id>.zip into MEMFS
+  // before mod enumeration (awaited from C++ via EM_ASYNC_JS), so
+  // enumeration sees a complete directory and fetched mods are
+  // byte-identical to preloaded ones. A mod counts as materialized
+  // only when its directory (with modinfo.json) exists, so a partial
+  // fetch retries on the next enumeration instead of silently
+  // dropping the mod. The payloads ship next to the bundle
+  // (ci/prepare-data.sh writes mods-lazy/ when
+  // CDDA_LAZY_DATA_EXCLUDE=1) and are fetched from the same origin /
+  // Cache Storage. Default off without the flag.
+  let lazyModsPromise = null;
+  async function ensureLazyMods() {
+    if (lazyModsPromise) return lazyModsPromise;
+    lazyModsPromise = (async () => {
+      try {
+        const params = new URLSearchParams(location.search);
+        // The harness fixture URL carries no query string (the flag
+        // arrives via the local fixture page), so also honor a session
+        // flag the harness can set before boot (window.__CDDA_LAZYMODS),
+        // mirroring the ?memfree=1 / __CDDA_MEMFREE pair from change #42.
+        if (!params.has("lazymods") && window.__CDDA_LAZYMODS !== true) return { fetched: false, reason: "not-enabled" };
+        const FS = window.FS || window.Module?.FS || globalThis.FS;
+        if (!FS) return { fetched: false, reason: "no-fs" };
+        const manifestResp = await fetch("mods-lazy/manifest.json");
+        if (!manifestResp.ok) return { fetched: false, reason: "no-manifest:" + manifestResp.status };
+        const manifest = await manifestResp.json();
+        await CDDA_ASSETS.ensureUtilityLibrary("vendor/jszip-3.10.1.min.js", "JSZip");
+        const JSZipLib = window.JSZip;
+        if (!JSZipLib) return { fetched: false, reason: "no-jszip" };
+        let fetchedFiles = 0;
+        let fetchedMods = 0;
+        for (const modId of manifest.mods || []) {
+          const dir = "/data/mods/" + modId;
+          let present = false;
+          try { present = !!FS.stat(dir + "/modinfo.json"); } catch (_) { present = false; }
+          if (present) continue;
+          const zipResp = await fetch("mods-lazy/" + encodeURIComponent(modId) + ".zip");
+          if (!zipResp.ok) throw new Error("lazy mod fetch failed: " + modId + " " + zipResp.status);
+          const zip = await JSZipLib.loadAsync(await zipResp.arrayBuffer());
+          for (const [relPath, entry] of Object.entries(zip.files)) {
+            if (entry.dir) continue;
+            const dest = dir + "/" + relPath;
+            const slash = dest.lastIndexOf("/");
+            if (slash > 0) FS.mkdirTree(dest.slice(0, slash));
+            FS.writeFile(dest, await entry.async("uint8array"));
+            fetchedFiles++;
+          }
+          fetchedMods++;
+        }
+        return { fetched: fetchedMods > 0, fetchedMods, fetchedFiles };
+      } catch (error) {
+        // Fail open to the preloaded set: enumeration proceeds with
+        // whatever is present (same failure mode as a broken deploy).
+        console.warn("ensureLazyMods failed:", error);
+        lazyModsPromise = null;
+        return { fetched: false, reason: String(error) };
+      }
+    })();
+    return lazyModsPromise;
+  }
   document.getElementById("settings-gear").onclick = () => {
     CDDA_SHELL.settingsMenu.style.display = CDDA_SHELL.settingsMenu.style.display === "none" ? "inherit" : "none";
   };
@@ -402,6 +464,7 @@ window.CDDA_BOOT = (() => {
     boot,
     noticeMessage,
     freeBootData,
+    ensureLazyMods,
     get booted() { return booted; },
     set booted(v) { booted = v; },
   };

@@ -82,11 +82,17 @@ on:
         required: false
         default: true
         type: boolean
+      lazy_mods:
+        description: "非デフォルトmodを同梱から外しzipで遅延fetchする（change #51、既定ON）"
+        required: false
+        default: true
+        type: boolean
 
 env:
   CDDA_RUNTIME_BACKEND: ${{ inputs.runtime_backend == 'jspi' && 'jspi' || 'asyncify' }}
   CDDA_PROFILE_NAMES: ${{ inputs.emit_name_section && '1' || '' }}
   CDDA_LAZY_DATA_EXCLUDE: ${{ inputs.lazy_data_exclude && '1' || '0' }}
+  CDDA_LAZY_MODS: ${{ inputs.lazy_mods && '1' || '0' }}
   CDDA_EMSDK_VERSION: ${{ inputs.runtime_backend == 'jspi' && '4.0.15' || '3.1.51' }}
   # Single source for the upstream Cataclysm-DDA revision. Bump here only.
   CDDA_UPSTREAM_REPO: CleverRaven/Cataclysm-DDA
@@ -326,6 +332,7 @@ jobs:
           path: |
             cdda/cataclysm-tiles.data
             cdda/cataclysm-tiles.data.js
+            cdda/web_bundle/mods-lazy/
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
