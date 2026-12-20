@@ -171,7 +171,7 @@ fi
 # (wrapper's own mod, re-added below) stay packaged. The zip payloads
 # are byte-identical copies of the removed directories, so a fetched
 # enumeration is indistinguishable from the preloaded one.
-if [ "${CDDA_LAZY_MODS:-0}" = "1" ]; then
+if [ "${CDDA_LAZY_MODS:-1}" = "1" ]; then
     echo "[DATA] lazy mods (change #51): packing deferred mods"
     LAZY_DIR="$BUNDLE_DIR/mods-lazy"
     mkdir -p "$LAZY_DIR"

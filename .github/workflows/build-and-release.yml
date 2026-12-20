@@ -83,9 +83,9 @@ on:
         default: true
         type: boolean
       lazy_mods:
-        description: "非デフォルトmodを同梱から外しzipで遅延fetchする（change #51実験）"
+        description: "非デフォルトmodを同梱から外しzipで遅延fetchする（change #51、既定ON）"
         required: false
-        default: false
+        default: true
         type: boolean
 
 env:
