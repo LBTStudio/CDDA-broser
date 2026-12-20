@@ -18,10 +18,10 @@ numbers.
 
 ---
 diff --git a/src/cata_web_yield.cpp b/src/cata_web_yield.cpp
-index edd9bdc..503532e 100644
+index edd9bdc..71f2b40 100644
 --- a/src/cata_web_yield.cpp
 +++ b/src/cata_web_yield.cpp
-@@ -171,6 +171,98 @@ void ensure_lazy_mods()
+@@ -171,6 +171,112 @@ void ensure_lazy_mods()
      yield_in_progress = false;
  }
  
@@ -43,11 +43,20 @@ index edd9bdc..503532e 100644
 +}
 +
 +// Shared counter slot read back by the JS side below (no $-arguments
-+// available in this TU under -Wdollar-in-identifier-extension).
++// available in this TU under -Wdollar-in-identifier-extension). The JS
++// side captures the slot address once via cata_web::mi_stats_slot_addr
++// (a plain C++ function the shell calls through Module on first dump).
 +static double mi_stats_slot[7];
-+extern "C" double *cata_mi_stats_slot()
++static int window_mi_slot_base = 0;
++
++double *mi_stats_slot_addr()
 +{
 +    return mi_stats_slot;
++}
++
++extern "C" int cata_mi_stats_slot_base()
++{
++    return window_mi_slot_base;
 +}
 +
 +void dump_mi_stats()
@@ -85,7 +94,12 @@ index edd9bdc..503532e 100644
 +        // -Wdollar-in-identifier-extension, so the counters go through
 +        // the static slot above and the JS side reads it with no
 +        // arguments at all (via the exported accessor).
-+        double *slot = mi_stats_slot;
++        double *slot = mi_stats_slot_addr();
++        // Publish the slot base for the JS reader (the harness sampler
++        // caches it on window.__cddaMiSlotBase; C++ writes it here via a
++        // plain global so no EM_ASM argument is needed).
++        window_mi_slot_base = static_cast<int>(
++            reinterpret_cast<uintptr_t>( slot ) / sizeof( double ) );
 +        slot[0] = static_cast<double>( st->reserved.current );
 +        slot[1] = static_cast<double>( st->reserved.peak );
 +        slot[2] = static_cast<double>( st->committed.current );
@@ -95,7 +109,7 @@ index edd9bdc..503532e 100644
 +        slot[6] = static_cast<double>( st->purged_total );
 +        EM_ASM_INT( { const s = window.__cddaMeasure || ( window.__cddaMeasure = {} );
 +                      const m = s.miStats || ( s.miStats = {} );
-+                      const base = Module._cata_mi_stats_slot ? ( Module._cata_mi_stats_slot() >> 3 ) : -1;
++                      const base = ( window.__cddaMiSlotBase | 0 ) || -1;
 +                      if( base >= 0 ) {
 +                          m.reservedCurrent = HEAPF64[base + 0];
 +                          m.reservedPeak = HEAPF64[base + 1];
@@ -121,10 +135,10 @@ index edd9bdc..503532e 100644
  {
      return EM_ASM_INT( return window.CDDA_ACTIVITY_FAST !== false; ) != 0;
 diff --git a/src/cata_web_yield.h b/src/cata_web_yield.h
-index 7ec3208..3efd4f8 100644
+index 7ec3208..05bf722 100644
 --- a/src/cata_web_yield.h
 +++ b/src/cata_web_yield.h
-@@ -65,6 +65,15 @@ bool free_boot_data();
+@@ -65,6 +65,23 @@ bool free_boot_data();
   */
  void ensure_lazy_mods();
  
@@ -137,14 +151,23 @@ index 7ec3208..3efd4f8 100644
 + */
 +void dump_mi_stats();
 +
++/**
++ * [CDDA-BROWSER] (change #52) Byte offset of the shared mi-stats slot
++ * (7 doubles) in linear memory, or 0 when unavailable. The harness
++ * sampler reads the slot directly (this TU cannot pass $-arguments
++ * to EM_ASM under -Wdollar-in-identifier-extension).
++ */
++double *mi_stats_slot_addr();
++
  /**
   * ブラウザに制御を返す。MessageChannel 経由なので setTimeout の
   * 4ms クランプを受けない。
-@@ -134,6 +143,7 @@ bool yield_if_due( double &last_yield_ms, double budget_ms = default_budget_ms )
+@@ -134,6 +151,8 @@ bool yield_if_due( double &last_yield_ms, double budget_ms = default_budget_ms )
  #define CATA_WEB_YIELD_NOW() do {} while( false )
  #define CATA_WEB_YIELD_PAINT() do {} while( false )
  inline void ensure_lazy_mods() {}
 +inline void dump_mi_stats() {}
++inline double *mi_stats_slot_addr() { return nullptr; }
  
  #endif // EMSCRIPTEN
  

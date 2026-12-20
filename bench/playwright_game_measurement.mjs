@@ -370,7 +370,17 @@ async function main() {
             // change #52: mimalloc counters land on __cddaMeasure.miStats
             // from C++ (do_turn); copy the latest snapshot per sample so
             // phases (boot/move/save) can be attributed, not just totals.
-            miStats: state.miStats ? { ...state.miStats } : null,
+            // The C++ dump writes the slot through HEAPF64 with an index
+            // captured once from Module (no $-arguments in that TU).
+            miStats: (() => {
+              try {
+                const mod = window.Module;
+                if (mod && typeof mod._cata_mi_stats_slot_base === 'function' && !window.__cddaMiSlotBase) {
+                  window.__cddaMiSlotBase = mod._cata_mi_stats_slot_base() | 0;
+                }
+              } catch (_) {}
+              return state.miStats ? { ...state.miStats } : null;
+            })(),
           });
         } catch (error) { /* sampler must never break the window */ }
       }, 200);
@@ -747,7 +757,10 @@ async function main() {
         wasmMinBytes: wasmSizes.length ? Math.min(...wasmSizes) : null,
         wasmMaxBytes: wasmSizes.length ? Math.max(...wasmSizes) : null,
         wasmGrowEvents,
-        jsHeapMaxBytes: jsUsedSizes.length ? Math.max(...jsUsedSizes) : null },
+        jsHeapMaxBytes: jsUsedSizes.length ? Math.max(...jsUsedSizes) : null,
+        // change #52: last mimalloc snapshot in the window (null on the
+        // dlmalloc pair, where dump_mi_stats is a no-op by design).
+        miStats: memSamples.length ? (memSamples[memSamples.length - 1].miStats || null) : null },
       fsReadsAfterBoot: marks.end.fsReadsAfterBoot || null,
       freedDataBytes: marks.end.freedDataBytes ?? null,
       freedDataFiles: marks.end.freedDataFiles ?? null };
