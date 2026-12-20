@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 48-change measured loop, 2026-12-09..20)
+## Before/after summary (the 50-change measured loop, 2026-12-09..20)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Forty-eight iterations
-  total: 17 kept, 31 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Fifty iterations
+  total: 18 kept, 32 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,8 +113,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (48 iterations: 17 kept,
-31 reverted - the safe input-path levers are exhausted; see STRUCTURAL_PLAN.md
+**Bottlenecks deliberately left untouched (50 iterations: 18 kept,
+32 reverted - the safe input-path levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
 2. Worldgen 12-18 s renderer CPU (diffuse; the 2.6-4 s throttled blocks
@@ -2041,6 +2041,53 @@ builds but the data job's env default is now 1 - note the workflow
 env explicitly sets 0 unless the input is true, so production
 deploys must pass `lazy_data_exclude=true` until the input default
 is flipped with the merge to main.
+
+### Change #49 - lazy mod payload fetch at enumeration (reverted, measured no-op in this distribution)
+
+Forty-ninth iteration (memory plan item 1, mod variant): await
+`cata_web::ensure_lazy_mods()` (EM_ASYNC_JS into the shell) at the top
+of `mod_manager::load_mods_from`, before enumeration; the shell-side
+`ensureLazyMods()` (opt-in `?lazymods=1`) fetches `mods-lazy/<id>.zip`
+per deferred mod and unpacks into `/data/mods`. Same-bundle A/B on
+bundle-change49 (JSPI build 50543830571, #48 tileset exclusion still
+applied): default vs `?lazymods=1` both complete the standard
+protocol with **turnDelta 21 and all 8 screenshots byte-identical**
+(movement elapsed 4178 -> 4104 ms, long tasks 55/8469 -> 54/8475,
+single runs within session spread) - the hook itself is proven
+harmless. But in this distribution the fetch path never engages:
+mods are already preloaded from the package, so `ensureLazyMods`
+finds every directory present and the residency is unchanged
+(137,447,330 B class, as #47 proved for the whole package). Making
+it engage requires excluding mods from the package - which #48
+measured as an abort (`Invalid mod dda requested`, then
+`no_npc_food`) - plus a same-release `mods-lazy/` delivery path that
+the Pages bundle does not ship today. **Reverted** (patch, shell
+hook and registry export removed): a no-op hook with a dead fetch
+path is not kept. The mod-lazy direction stays open only as a
+distribution-level change (excluded mods + shipped zip payloads +
+enumeration-time fetch), to be scheduled as its own measured
+iteration with the full delivery path in place.
+
+### Change #50 - brotli siblings preferred over gzip (kept, measured)
+
+Fiftieth iteration (memory plan item 5, transfer variant): stage
+`.br` siblings next to the large binaries (`brotli -q 11` in
+stage-site.sh, guarded by CLI availability) and fetch `.br` first,
+then `.gz`, then raw (`DecompressionStream("brotli"|"gzip")` in
+asset-cache.js; the stored etag stays whichever variant answered, so
+revalidation remains self-consistent). Measured on the #48 package:
+data.gz 36,779,409 -> **data.br 31,496,703 B (-5,282,706 B, -14.4%)**,
+wasm.gz 11,642,081 -> **wasm.br 6,344,798 B (-5,297,283 B, -45.5%)**;
+combined cold transfer 48,421,490 -> 37,841,501 B (**-10,579,989 B,
+-21.9%**). Same-bundle A/B (bundle-change49 gzip vs bundle-change50br
+brotli): turnDelta 21 in both, movement elapsed 4360 -> 4045 ms,
+long tasks 63/9177 -> 62/9319, JS heap max 139,000,000 B and wasm
+steady 1,320,157,184 B identical (decompression is streaming, so
+residency does not change - this item is transfer/peak-in-flight,
+not resident, by design), rendered screenshots identical (fixture
+capture slots shift by one timing slot, as in #44/#45/#49).
+**Kept**: smaller cold download at identical gameplay and residency;
+fallback chain (.br -> .gz -> raw) preserves older-browser behavior.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 

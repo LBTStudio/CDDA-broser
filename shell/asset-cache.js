@@ -86,18 +86,28 @@ window.CDDA_ASSETS = (() => {
       cachedTag = cached.headers.get("x-cdda-etag") || "";
       if (cachedTag) condHeaders["If-None-Match"] = cachedTag;
     }
-    /* Prefer the gzip sibling staged next to the raw asset (stage-site.sh
-       generates it): wasm compresses to ~26% and data to ~75%, so a cold
-       visit transfers far fewer bytes. The stored x-cdda-etag is whichever
-       variant answered, so conditional revalidation stays self-consistent;
-       a missing/failing .gz simply falls back to the raw URL below. */
-    const wantGz = typeof DecompressionStream !== "undefined" && /\.(wasm|data)$/.test(url);
+    /* Prefer a compressed sibling staged next to the raw asset
+       (stage-site.sh generates it): brotli first (change #50:
+       measured data 36.8MB -> 31.5MB, wasm 11.6MB -> 6.3MB vs gzip),
+       then gzip, so a cold visit transfers far fewer bytes. The
+       stored x-cdda-etag is whichever variant answered, so
+       conditional revalidation stays self-consistent; a
+       missing/failing variant simply falls back to the next one and
+       ultimately to the raw URL below. */
+    const wantCompressed = typeof DecompressionStream !== "undefined" && /\.(wasm|data)$/.test(url);
     let net = null;
     let gz = false;
-    if (wantGz) {
-      try { net = await fetch(url + ".gz", { headers: condHeaders, cache: "no-cache" }); } catch (e) { net = null; }
-      gz = !!(net && (net.status === 304 || net.ok));
-      if (!gz) net = null;
+    let compressedFormat = null;
+    if (wantCompressed) {
+      for (const [suffix, format] of [[".br", "brotli"], [".gz", "gzip"]]) {
+        try { net = await fetch(url + suffix, { headers: condHeaders, cache: "no-cache" }); } catch (e) { net = null; }
+        if (net && (net.status === 304 || net.ok)) {
+          compressedFormat = format;
+          gz = format === "gzip";
+          break;
+        }
+        net = null;
+      }
     }
     if (!net) {
       try { net = await fetch(url, { headers: condHeaders, cache: "no-cache" }); } catch (e) { net = null; }
@@ -141,7 +151,7 @@ window.CDDA_ASSETS = (() => {
         });
         stream = stream.pipeThrough(progress);
       }
-      if (gz) stream = stream.pipeThrough(new DecompressionStream("gzip"));
+      if (compressedFormat) stream = stream.pipeThrough(new DecompressionStream(compressedFormat));
       body = await new Response(stream).blob();
     } else {
       body = await net.blob();
