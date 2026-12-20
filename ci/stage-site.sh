@@ -61,19 +61,29 @@ rm -rf "$SITE_DIR"
 mkdir -p "$SITE_DIR"
 cp -a "$BUILD_DIR/." "$SITE_DIR/"
 
-# Pre-compress the two large binaries: the shell fetches the .gz sibling
-# first and decompresses in-stream (measured wasm ~26% / data ~75% of raw).
-# The raw files stay staged as the fallback for older browsers and the
-# stock Emscripten loader.
+# Pre-compress the two large binaries: the shell fetches the .br sibling
+# first (change #50: measured data 31.5MB vs 36.8MB gzip, wasm 6.3MB vs
+# 11.6MB gzip at q11) and falls back to .gz, then the raw file. The raw
+# files stay staged as the fallback for older browsers and the stock
+# Emscripten loader. Brotli is generated when the CLI is available;
+# its absence only costs transfer size, never correctness.
 for f in "$CDDA_TARGET_WASM" "$CDDA_TARGET_DATA"; do
   if [ -s "$SITE_DIR/$f" ]; then
     gzip -6 -n -c "$SITE_DIR/$f" > "$SITE_DIR/$f.gz"
     test -s "$SITE_DIR/$f.gz"
+    if command -v brotli >/dev/null 2>&1; then
+      brotli -q 11 -c "$SITE_DIR/$f" > "$SITE_DIR/$f.br"
+      test -s "$SITE_DIR/$f.br"
+    fi
   fi
 done
 if [ -s "$SITE_DIR/$CDDA_TARGET_WASM_JSPI" ]; then
   gzip -6 -n -c "$SITE_DIR/$CDDA_TARGET_WASM_JSPI" > "$SITE_DIR/$CDDA_TARGET_WASM_JSPI.gz"
   test -s "$SITE_DIR/$CDDA_TARGET_WASM_JSPI.gz"
+  if command -v brotli >/dev/null 2>&1; then
+    brotli -q 11 -c "$SITE_DIR/$CDDA_TARGET_WASM_JSPI" > "$SITE_DIR/$CDDA_TARGET_WASM_JSPI.br"
+    test -s "$SITE_DIR/$CDDA_TARGET_WASM_JSPI.br"
+  fi
 fi
 
 for f in index.html "$CDDA_TARGET_JS" "$CDDA_TARGET_WASM" "$CDDA_TARGET_DATA" "$CDDA_TARGET_DATA_JS" Terminus.ttf favicon.ico; do
