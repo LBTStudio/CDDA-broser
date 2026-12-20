@@ -18,10 +18,10 @@ numbers.
 
 ---
 diff --git a/src/cata_web_yield.cpp b/src/cata_web_yield.cpp
-index edd9bdc..7f6b485 100644
+index edd9bdc..503532e 100644
 --- a/src/cata_web_yield.cpp
 +++ b/src/cata_web_yield.cpp
-@@ -171,6 +171,88 @@ void ensure_lazy_mods()
+@@ -171,6 +171,98 @@ void ensure_lazy_mods()
      yield_in_progress = false;
  }
  
@@ -40,6 +40,14 @@ index edd9bdc..7f6b485 100644
 +__attribute__( ( weak ) ) bool mi_stats_get( void *stats );
 +__attribute__( ( weak ) ) char *mi_stats_get_json( unsigned long buf_size, char *buf );
 +__attribute__( ( weak ) ) void mi_free( void *ptr );
++}
++
++// Shared counter slot read back by the JS side below (no $-arguments
++// available in this TU under -Wdollar-in-identifier-extension).
++static double mi_stats_slot[7];
++extern "C" double *cata_mi_stats_slot()
++{
++    return mi_stats_slot;
 +}
 +
 +void dump_mi_stats()
@@ -73,29 +81,31 @@ index edd9bdc..7f6b485 100644
 +    if( mi_stats_get != nullptr && mi_stats_get( raw ) ) {
 +        const auto *st = static_cast<const mi_stats_snapshot *>(
 +                             raw );
-+        // NOTE: EM_ASM $N arguments merge with a following identifier
-+        // under -Wdollar-in-identifier-extension in this TU, and commas
-+        // split macro arguments; write one counter per EM_ASM_INT call
-+        // instead (index 0..6 selects the key).
-+        const double vals[7] = {
-+            static_cast<double>( st->reserved.current ),
-+            static_cast<double>( st->reserved.peak ),
-+            static_cast<double>( st->committed.current ),
-+            static_cast<double>( st->committed.peak ),
-+            static_cast<double>( st->allocated.current ),
-+            static_cast<double>( st->allocated.peak ),
-+            static_cast<double>( st->purged_total ),
-+        };
-+        for( int i = 0; i < 7; ++i ) {
-+            const int64_t v = static_cast<int64_t>( vals[i] );
-+            EM_ASM_INT( { const s = window.__cddaMeasure || ( window.__cddaMeasure = {} );
-+                          const m = s.miStats || ( s.miStats = {} );
-+                          const keys = [ 'reservedCurrent', 'reservedPeak', 'committedCurrent',
-+                                         'committedPeak', 'allocatedCurrent', 'allocatedPeak',
-+                                         'purgedTotal' ];
-+                          m[keys[$0]] = $1;
-+                          return 0; }, i, static_cast<int>( v ) );
-+        }
++        // NOTE: this TU rejects $-arguments under
++        // -Wdollar-in-identifier-extension, so the counters go through
++        // the static slot above and the JS side reads it with no
++        // arguments at all (via the exported accessor).
++        double *slot = mi_stats_slot;
++        slot[0] = static_cast<double>( st->reserved.current );
++        slot[1] = static_cast<double>( st->reserved.peak );
++        slot[2] = static_cast<double>( st->committed.current );
++        slot[3] = static_cast<double>( st->committed.peak );
++        slot[4] = static_cast<double>( st->allocated.current );
++        slot[5] = static_cast<double>( st->allocated.peak );
++        slot[6] = static_cast<double>( st->purged_total );
++        EM_ASM_INT( { const s = window.__cddaMeasure || ( window.__cddaMeasure = {} );
++                      const m = s.miStats || ( s.miStats = {} );
++                      const base = Module._cata_mi_stats_slot ? ( Module._cata_mi_stats_slot() >> 3 ) : -1;
++                      if( base >= 0 ) {
++                          m.reservedCurrent = HEAPF64[base + 0];
++                          m.reservedPeak = HEAPF64[base + 1];
++                          m.committedCurrent = HEAPF64[base + 2];
++                          m.committedPeak = HEAPF64[base + 3];
++                          m.allocatedCurrent = HEAPF64[base + 4];
++                          m.allocatedPeak = HEAPF64[base + 5];
++                          m.purgedTotal = HEAPF64[base + 6];
++                      }
++                      return 0; } );
 +    }
 +    free( raw );
 +}
