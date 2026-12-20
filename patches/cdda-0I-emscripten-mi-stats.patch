@@ -18,10 +18,10 @@ numbers.
 
 ---
 diff --git a/src/cata_web_yield.cpp b/src/cata_web_yield.cpp
-index edd9bdc..71f2b40 100644
+index edd9bdc..775d88d 100644
 --- a/src/cata_web_yield.cpp
 +++ b/src/cata_web_yield.cpp
-@@ -171,6 +171,112 @@ void ensure_lazy_mods()
+@@ -171,6 +171,114 @@ void ensure_lazy_mods()
      yield_in_progress = false;
  }
  
@@ -54,7 +54,9 @@ index edd9bdc..71f2b40 100644
 +    return mi_stats_slot;
 +}
 +
-+extern "C" int cata_mi_stats_slot_base()
++// EMSCRIPTEN_KEEPALIVE forces the symbol into the wasm export table
++// (dead-strip otherwise removes it - measured in change #52).
++extern "C" EMSCRIPTEN_KEEPALIVE int cata_mi_stats_slot_base()
 +{
 +    return window_mi_slot_base;
 +}
