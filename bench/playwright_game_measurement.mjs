@@ -367,6 +367,10 @@ async function main() {
             at: performance.now(),
             wasmBytes: window.HEAPU8 ? window.HEAPU8.length : (window.Module?.HEAPU8?.length ?? null),
             jsUsed: mem ? mem.usedJSHeapSize : null,
+            // change #52: mimalloc counters land on __cddaMeasure.miStats
+            // from C++ (do_turn); copy the latest snapshot per sample so
+            // phases (boot/move/save) can be attributed, not just totals.
+            miStats: state.miStats ? { ...state.miStats } : null,
           });
         } catch (error) { /* sampler must never break the window */ }
       }, 200);

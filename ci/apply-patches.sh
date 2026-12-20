@@ -69,6 +69,7 @@ input-queue-cap
 defer-bound-5
 free-boot-data
 lazy-mods
+mi-stats
 save-chunk
 "
 

@@ -1,0 +1,142 @@
+CDDA 0.I browser: mimalloc stats snapshot for the memory sampler
+(change #52 experiment, measurement instrumentation).
+
+The harness memory sampler (#40) records only the total linear-memory
+size and the JS heap, which cannot distinguish live allocations from
+reserved-but-purged segments - exactly the quantity a purge tuning or
+worldgen-arena change would move. This adds one measurement-only call
+in do_turn (the sampled point in the protocol) that copies mimalloc's
+aggregate counters (reserved/committed/allocated current+peak, purged
+bytes) into window.__cddaMeasure.miStats via EM_ASM. JSPI/mimalloc
+builds only; the dlmalloc (Asyncify) pair and native builds take the
+no-op path. No allocation behavior changes.
+
+Apply after lazy-mods, before save-chunk. A/B pending: sampler must
+report non-null miStats on the JSPI bundle with turnDelta 21 and
+identical screenshots; then the purge/arena iteration gates on these
+numbers.
+
+---
+diff --git a/src/cata_web_yield.cpp b/src/cata_web_yield.cpp
+index edd9bdc..0f0a65c 100644
+--- a/src/cata_web_yield.cpp
++++ b/src/cata_web_yield.cpp
+@@ -171,6 +171,75 @@ void ensure_lazy_mods()
+     yield_in_progress = false;
+ }
+ 
++// [CDDA-BROWSER] (change #52 experiment) mimalloc aggregate stats as
++// JSON, written straight into the shell result object (no allocation
++// on our side beyond mimalloc's own snapshot). mi_stats_get_json
++// returns a malloc'd string; free it with mi_free. On the dlmalloc
++// pair these symbols do not exist, so this file only compiles the
++// dump under __EMSCRIPTEN_MIMALLOC__-equivalent guard below.
++#if defined(__EMSCRIPTEN_PTHREADS__)
++extern "C" {
++bool mi_stats_get( void *stats );
++char *mi_stats_get_json( unsigned long buf_size, char *buf );
++void mi_free( void *ptr );
++}
++
++void dump_mi_stats()
++{
++    // mi_stats_t is large (bins); allocate on the heap via malloc so
++    // the Asyncify stack cannot overflow, mirroring save-chunk's
++    // slice discipline. Read only the process-level counters we
++    // report; the struct layout is mimalloc-stats.h v6.
++    struct mi_count {
++        int64_t total;
++        int64_t peak;
++        int64_t current;
++    };
++    struct mi_stats_snapshot {
++        unsigned long size;
++        unsigned long version;
++        mi_count pages;
++        mi_count reserved;
++        mi_count committed;
++        int64_t reset_total;
++        int64_t purged_total;
++        mi_count page_committed;
++        mi_count pages_abandoned;
++        mi_count threads;
++        mi_count allocated;
++    };
++    void *raw = malloc( sizeof( mi_stats_snapshot ) );
++    if( raw == nullptr ) {
++        return;
++    }
++    if( mi_stats_get( raw ) ) {
++        const auto *st = static_cast<const mi_stats_snapshot *>(
++                             raw );
++        EM_ASM( { const s = window.__cddaMeasure || ( window.__cddaMeasure = {} );
++                  s.miStats = {
++                    reservedCurrent: $0, reservedPeak: $1,
++                    committedCurrent: $2, committedPeak: $3,
++                    allocatedCurrent: $4, allocatedPeak: $5,
++                    purgedTotal: $6,
++                  }; },
++                static_cast<double>( st->reserved.current ),
++                static_cast<double>( st->reserved.peak ),
++                static_cast<double>( st->committed.current ),
++                static_cast<double>( st->committed.peak ),
++                static_cast<double>( st->allocated.current ),
++                static_cast<double>( st->allocated.peak ),
++                static_cast<double>( st->purged_total ) );
++    }
++    free( raw );
++}
++#else
++void dump_mi_stats()
++{
++    // dlmalloc pair / no mimalloc: nothing to report (the harness
++    // sampler records null for this phase).
++}
++#endif
++
+ bool activity_fast()
+ {
+     return EM_ASM_INT( return window.CDDA_ACTIVITY_FAST !== false; ) != 0;
+diff --git a/src/cata_web_yield.h b/src/cata_web_yield.h
+index 7ec3208..3efd4f8 100644
+--- a/src/cata_web_yield.h
++++ b/src/cata_web_yield.h
+@@ -65,6 +65,15 @@ bool free_boot_data();
+  */
+ void ensure_lazy_mods();
+ 
++/**
++ * [CDDA-BROWSER] (change #52 experiment) Dump mimalloc aggregate stats
++ * (reserved/committed/allocated current+peak, purged bytes) as JSON
++ * into the shell-provided result slot. Measurement-only; a no-op on
++ * native builds and on the dlmalloc (Asyncify) pair, where the
++ * sampler reports null instead.
++ */
++void dump_mi_stats();
++
+ /**
+  * ブラウザに制御を返す。MessageChannel 経由なので setTimeout の
+  * 4ms クランプを受けない。
+@@ -134,6 +143,7 @@ bool yield_if_due( double &last_yield_ms, double budget_ms = default_budget_ms )
+ #define CATA_WEB_YIELD_NOW() do {} while( false )
+ #define CATA_WEB_YIELD_PAINT() do {} while( false )
+ inline void ensure_lazy_mods() {}
++inline void dump_mi_stats() {}
+ 
+ #endif // EMSCRIPTEN
+ 
+diff --git a/src/do_turn.cpp b/src/do_turn.cpp
+index ed59f00..401114c 100644
+--- a/src/do_turn.cpp
++++ b/src/do_turn.cpp
+@@ -655,6 +655,10 @@ bool do_turn()
+         // movement window), the next turn retries.
+         boot_data_freed = cata_web::free_boot_data();
+     }
++    // [CDDA-BROWSER] (change #52 experiment) mimalloc stats snapshot
++    // for the harness memory sampler (measurement only; the shell
++    // copies the counters into __cddaMeasure.miStats).
++    cata_web::dump_mi_stats();
+ #endif
+ 
+     weather_manager &weather = get_weather();

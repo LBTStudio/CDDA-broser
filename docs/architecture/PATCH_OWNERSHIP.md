@@ -41,7 +41,8 @@ missing patch, or when the documented order invariants below are violated.
 | 29 | `defer-bound-5` | 2.2 KB | 1 | no | Restore the burst-deferral bound 20 -> 5 turns at both sites (update_visibility_cache, lightmap latch): the 20-turn bound deployed by change #13 left the held-key display up to 20 turns stale (real-device FAIL 2026-12-15); drain cost from #13 accepted (change #26) |
 | 30 | `free-boot-data` | 3.6 KB | 3 | no | Opt-in (?memfree=1) free of the resident boot-data copies: the first do_turn calls cata_web::free_boot_data() (EM_ASM to the shell), which unlinks /data/json + /data/raw (42.26MB / 3055 files measured). Default is a no-op so late-session readers are unaffected (change #42) |
 | 31 | `lazy-mods` | 4.6 KB | 3 | no | Lazy mod payload fetch (change #51): load_mods_from awaits cata_web::ensure_lazy_mods() (EM_ASYNC_JS) before enumeration; shell-side ensureLazyMods fetches+unpacks mods-lazy/<id>.zip until every deferred mod is materialized (?lazymods=1 opt-in) |
-| 32 | `save-chunk` | 2.6 KB | 2 | no | Yield inside the save serialization: game::serialize_json between member sections, overmap::serialize_view per z-layer, map::save per submap write-back - the 5 s-class throttled save block becomes 16 ms slices (named save-window attribution: overmap serialize ~8.5%, player save unbroken) |
+| 32 | `mi-stats` | 3.9 KB | 3 | no | mimalloc stats snapshot (change #52 experiment): do_turn calls cata_web::dump_mi_stats() (mimalloc builds only), copying reserved/committed/allocated current+peak and purged bytes into __cddaMeasure.miStats for the harness sampler |
+| 33 | `save-chunk` | 2.6 KB | 2 | no | Yield inside the save serialization: game::serialize_json between member sections, overmap::serialize_view per z-layer, map::save per submap write-back - the 5 s-class throttled save block becomes 16 ms slices (named save-window attribution: overmap serialize ~8.5%, player save unbroken) |
 
 ## Order invariants (load-bearing, asserted by CI)
 
@@ -64,11 +65,11 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 |---|---|
 | `data/raw/keybindings.json` | `gear-guide` → `target-view-controls` |
 | `src/activity_actor.cpp` | `activity-perf` → `runtime-efficiency` |
-| `src/cata_web_yield.cpp` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime`  →`free-boot-data`  →`lazy-mods` |
-| `src/cata_web_yield.h` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime`   →`free-boot-data`  →`lazy-mods` |
+| `src/cata_web_yield.cpp` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime`  →`free-boot-data`  →`lazy-mods`  →`mi-stats` |
+| `src/cata_web_yield.h` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime`   →`free-boot-data`  →`lazy-mods`  →`mi-stats` |
 | `src/character.cpp` | `runtime-efficiency` → `visible-creature-position-cache` |
 | `src/creature_tracker.cpp` | `snapshot-sharing` → `large-entity-churn`  |
-| `src/do_turn.cpp` | `activity-and-ime` → `activity-perf` → `runtime-efficiency` → `browser-runtime` → `autosave-input-defer`  →`free-boot-data`  |
+| `src/do_turn.cpp` | `activity-and-ime` → `activity-perf` → `runtime-efficiency` → `browser-runtime` → `autosave-input-defer`  →`free-boot-data`   →`mi-stats` |
 | `src/game.cpp` | `world-yield` → `activity-and-ime` → `runtime-efficiency` → `snapshot-sharing` |
 | `src/init.cpp` | `init-yield` → `activity-and-ime` |
 | `src/input_context.cpp` | `world-yield` → `activity-and-ime` |
