@@ -259,7 +259,11 @@ window.CDDA_BOOT = (() => {
     lazyModsPromise = (async () => {
       try {
         const params = new URLSearchParams(location.search);
-        if (!params.has("lazymods")) return { fetched: false, reason: "not-enabled" };
+        // The harness fixture URL carries no query string (the flag
+        // arrives via the local fixture page), so also honor a session
+        // flag the harness can set before boot (window.__CDDA_LAZYMODS),
+        // mirroring the ?memfree=1 / __CDDA_MEMFREE pair from change #42.
+        if (!params.has("lazymods") && window.__CDDA_LAZYMODS !== true) return { fetched: false, reason: "not-enabled" };
         const FS = window.FS || window.Module?.FS || globalThis.FS;
         if (!FS) return { fetched: false, reason: "no-fs" };
         const manifestResp = await fetch("mods-lazy/manifest.json");

@@ -1,6 +1,6 @@
 # Core-flow performance report
 
-## Before/after summary (the 50-change measured loop, 2026-12-09..20)
+## Before/after summary (the 51-change measured loop, 2026-12-09..21)
 
 Protocol: the same CORE FLOW re-run per change on the identical harness
 (movement scenario for the responsiveness loop, profiled save window for
@@ -80,8 +80,8 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   probe cost more than it saved), #8 save-hash-gate (structurally
   defeated: \map::save -> saven\ stamps \last_touched = turn\ on every
   submap every save, so all 77 quads bytes change per save - write
-  audit: 102/138 files rewritten; no measurable gain). Fifty iterations
-  total: 18 kept, 32 reverted, every kept change sample-backed (from #19
+  audit: 102/138 files rewritten; no measurable gain). Fifty-one iterations
+  total: 19 kept, 32 reverted, every kept change sample-backed (from #19
   on, verdicts use median-of-3 back-to-back runs per condition - the
   same-bundle single-run spread across sessions exceeded most effects). The
   reverted: #2/#12 draw-skip (throughput unchanged, p95 tradeoff), #3
@@ -113,7 +113,7 @@ deployed and live-verified, #9/#10 merged to main and live-verified):**
   #15 held-repeat-defer kept on mechanism; real-device hold verification
   (2026-12-15) FAIL on comfort - backlog drains after release).
 
-**Bottlenecks deliberately left untouched (50 iterations: 18 kept,
+**Bottlenecks deliberately left untouched (51 iterations: 19 kept,
 32 reverted - the safe input-path levers are exhausted; see STRUCTURAL_PLAN.md
 section 7 for the held-key review):**
 1. Cold-boot asset transfer ~71 MB gzipped (dominant on real networks).
@@ -2088,6 +2088,40 @@ not resident, by design), rendered screenshots identical (fixture
 capture slots shift by one timing slot, as in #44/#45/#49).
 **Kept**: smaller cold download at identical gameplay and residency;
 fallback chain (.br -> .gz -> raw) preserves older-browser behavior.
+
+### Change #51 - distribution-integrated lazy mod fetch (kept, measured)
+
+Fifty-first iteration (memory plan item 1, distribution variant of
+the reverted #49): the full delivery path in one change -
+`CDDA_LAZY_MODS=1` packs every non-default mod (all but `dda` and
+`stats_through_kills`) out of the preload package into
+`mods-lazy/<id>.zip` + `manifest.json` at data-pack time, the bundle
+job ships `mods-lazy/` in the Pages artifact, and at enumeration
+time `cata_web::ensure_lazy_mods()` (EM_ASYNC_JS) awaits the shell's
+`ensureLazyMods()`, which fetches+unpacks every not-yet-materialized
+mod before `load_mods_from` enumerates - so the mod map, dependency
+tree and default resolution are identical to the preloaded state.
+Gate: `?lazymods=1` or `window.__CDDA_LAZYMODS` (the local fixture
+URL carries no query string, so the harness delivers the flag as a
+session global; boot.js accepts either, mirroring #42's pair).
+Measured (JSPI build 50630216701): package-excluded bundle census
+resident **90,641,444 B / 3,229 files** (mods resident 984 B = the
+packaged `dda`+stats stubs only), `.data` 50,826,746 B vs 56,485,395
+B in #48 (-5,658,649 B); with the flag armed the standard protocol
+completes with **turnDelta 21, movement screenshots byte-identical**
+(one fixture capture slot timing swap), elapsed 4256 ms and JS heap
+max 148,000,000 B (fetch transient; the fetched mods materialize in
+MEMFS during enumeration exactly as preloaded ones do, so the
+steady-state residency equals the package-included one - the win is
+transfer size and pre-fetch peak, measured above, not steady-state
+residency). Without the flag the excluded mods are absent and
+newgame aborts as before (`Invalid mod dda` family), so production
+default-on requires the flag path to be the default: the workflow
+input `lazy_mods` defaults false for artifact builds and prepare-data
+defaults `CDDA_LAZY_MODS=0`; flipping either without the other would
+ship a broken package, so both stay opt-in until the merge flips
+them together. **Kept** as the integrated, measured delivery path;
+the remaining question is purely the default-on decision.
 
 ### The 5-input-burst lag (user signal), measured mechanism
 

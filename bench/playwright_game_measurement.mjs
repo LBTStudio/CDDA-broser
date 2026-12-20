@@ -21,6 +21,10 @@ if (population !== 0 && scenario !== 'sleep') throw new Error('Monster populatio
 
 const outputRoot = path.resolve('bench/out/browser-measurement');
 const cpuThrottleArg = Number(process.argv[7] ?? '0');
+// change #51: ?lazymods=1 (argv[5] baseUrl carries it in the A/B
+// runners) arms the boot.js lazy-mod fetch via a session flag,
+// because the local fixture URL has no query string.
+const lazyModsRequested = String(baseUrl).includes('lazymods');
 // argv[8] selects the optional instrumented window: 'profile' (movement CDP
 // profile), 'profile-save' (quicksave CDP profile), 'save-files' (save-tree
 // write audit).
@@ -342,7 +346,11 @@ async function main() {
     fs.writeFileSync(path.join(out, 'fixture-result-full.json'), JSON.stringify(payload));
     return true;
   });
-  await page.addInitScript(() => {
+  await page.addInitScript((lazyMods) => {
+    // change #51: the fixture URL carries no query string, so the
+    // ?lazymods=1 opt-in is delivered as a session flag (the boot.js
+    // gate accepts either the query param or this flag).
+    window.__CDDA_LAZYMODS = lazyMods === true;
     const state = window.__cddaMeasure = { frameTimes: [], frameMonitorTickCount: 0, frameMonitorStartAt: null, tasks: [], keys: [], persistenceSyncs: [], persistenceSyncPending: 0 };
     const nativeRaf = window.requestAnimationFrame.bind(window);
     let frameMonitorActive = false;
@@ -398,7 +406,7 @@ async function main() {
         if (state.tasks.length < 2000) state.tasks.push({ start: entry.startTime, duration: entry.duration });
       })).observe({ type: 'longtask', buffered: true });
     } catch (_) { state.longTaskObserverUnavailable = true; }
-  });
+  }, lazyModsRequested);
   page.on('console', message => {
     consoleLog.push({ type: message.type(), text: message.text(), atMs: Number(now().toFixed(2)) });
     if (message.text().startsWith('fixture:newgame')) newGameResolve(message.text());
