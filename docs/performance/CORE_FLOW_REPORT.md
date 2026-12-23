@@ -2283,3 +2283,60 @@ Every remaining component is 4-18% with no safe skip: the simulation
 body is the plateau, and the structural options (worker, renderer
 batching, AI incrementalization) require the design decision recorded
 in STRUCTURAL_PLAN.md section 7.
+
+### Change #52: mimalloc phase-attribution instrumentation (2026-12-23, verdict pending final slot check)
+
+Purpose: attribute wasm memory (reserved / committed) to boot / move /
+save phases so purge tuning and the worldgen-arena proposal can be
+gated on measured numbers, not guesses. Instrumentation only - it does
+not change gameplay or allocator behavior.
+
+Why it took four build attempts (root causes, all measured):
+
+1. Weak references to `mi_stats_get` / `mi_stats_get_json` never
+   resolved. Cause: emsdk 3.1.51 vendors mimalloc 2.0.x, which has no
+   snapshot API at all (both functions arrived in mimalloc 2.1);
+   `mi_stats_get_default` in its stats.c is `static`. Weak undefined
+   references also never pull archive members, so there was no link
+   error - just silent nulls.
+2. `-sMI_STATS=1` failed the link: no such Emscripten setting
+   ("Attempt to set a non-existent setting: 'MI_STATS'").
+3. `-DMI_STAT=2` in EMCC_COMMON_FLAGS reached project TUs but could
+   never affect the allocator: Emscripten builds system libraries with
+   fixed flags (system_libs.py strips CFLAGS/CXXFLAGS/EMCC_CFLAGS from
+   the environment and libmimalloc's cflags are hard-coded, including
+   `-DMI_DEBUG=0`).
+4. MI_STAT defaults to **0** in this vendored mimalloc (the
+   `MI_DEBUG=0` path in types.h), so the malloc-level stats
+   (normal/large/huge/malloc, all `#if MI_STAT>0`) would read zero
+   even if tracked.
+
+Working approach (commits 4767d9b, 3c958fb): `dump_mi_stats()` in
+cata_web_yield.cpp declares the global `_mi_stats_main` (defined in
+init.c, non-static) with a struct mirrored from that emsdk's
+types.h (`mi_stat_count_t` = allocated/freed/peak/current per stat).
+Only fields before the MI_STAT>1 bins tail are declared, so the offsets
+hold whatever MI_STAT the library was compiled with. A strong reference
+pulls the defining object out of libmimalloc.a; reads use
+`__atomic_load_n(..., __ATOMIC_RELAXED)` mirroring mimalloc's own
+discipline. The JSPI-only dump publishes 7 doubles through a shared
+slot read by the harness sampler per memory sample (slot base published
+via an EMSCRIPTEN_KEEPALIVE accessor; the harness caches it before any
+do_turn).
+
+First successful sample (bundle-change52e, standard protocol,
+?lazymods=1): miStats non-null for the first time -
+
+| counter | bytes |
+|---|---|
+| reservedCurrent | 1,020,264,448 |
+| reservedPeak | 1,069,547,520 |
+| committedCurrent | 580,124,672 |
+| committedPeak | 623,312,896 |
+
+turnDelta 21, wasm 1,320,157,184 B steady (0 grow events). Reserved /
+committed are OS-level counters updated unconditionally by os.c, so
+they are decision-grade despite MI_STAT=0. Slots 4-6 now publish reset
+total, purge-call count and purged total (also unconditional); the
+malloc-derived allocated slots were dropped as permanently zero under
+MI_STAT=0.
