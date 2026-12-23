@@ -18,28 +18,65 @@ numbers.
 
 ---
 diff --git a/src/cata_web_yield.cpp b/src/cata_web_yield.cpp
-index edd9bdc..775d88d 100644
+index edd9bdc..ce04a2e 100644
 --- a/src/cata_web_yield.cpp
 +++ b/src/cata_web_yield.cpp
-@@ -171,6 +171,114 @@ void ensure_lazy_mods()
+@@ -171,6 +171,127 @@ void ensure_lazy_mods()
      yield_in_progress = false;
  }
  
-+// [CDDA-BROWSER] (change #52 experiment) mimalloc aggregate stats as
-+// JSON, written straight into the shell result object (no allocation
-+// on our side beyond mimalloc's own snapshot). mi_stats_get_json
-+// returns a malloc'd string; free it with mi_free. On the dlmalloc
-+// pair these symbols do not exist, so this file only compiles the
-+// dump under __EMSCRIPTEN_MIMALLOC__-equivalent guard below.
++// [CDDA-BROWSER] (change #52 experiment) mimalloc aggregate counters,
++// written straight into the shell result object. On the dlmalloc pair
++// mimalloc does not exist, so this file only compiles the dump under
++// the pthreads guard below (the JSPI pair is mimalloc-based).
 +#if defined(__EMSCRIPTEN_PTHREADS__)
-+// Weak reference: release mimalloc builds may omit mi_stats_get
-+// (undefined symbol at link, measured in change #52). A weak
-+// declaration resolves to null instead of failing the link, and the
-+// dump degrades to a no-op in that case.
++// emsdk 3.1.51 vendors mimalloc 2.0.x, which has no snapshot API
++// (mi_stats_get / mi_stats_get_json arrived in mimalloc 2.1; the weak
++// references therefore never resolved - measured in change #52). The
++// process stats live in the global _mi_stats_main (init.c), so declare
++// it and mirror the field layout from include/mimalloc/types.h of that
++// emsdk. Only fields before the MI_STAT>1 normal_bins tail are
++// declared, so these offsets hold whatever MI_STAT the library was
++// compiled with.
 +extern "C" {
-+__attribute__( ( weak ) ) bool mi_stats_get( void *stats );
-+__attribute__( ( weak ) ) char *mi_stats_get_json( unsigned long buf_size, char *buf );
-+__attribute__( ( weak ) ) void mi_free( void *ptr );
++struct mi_stat52 {
++    int64_t allocated;
++    int64_t freed;
++    int64_t peak;
++    int64_t current;
++};
++struct mi_counter52 {
++    int64_t total;
++    int64_t count;
++};
++struct mi_stats52 {
++    mi_stat52 segments;
++    mi_stat52 pages;
++    mi_stat52 reserved;
++    mi_stat52 committed;
++    mi_stat52 reset;
++    mi_stat52 purged;
++    mi_stat52 page_committed;
++    mi_stat52 segments_abandoned;
++    mi_stat52 pages_abandoned;
++    mi_stat52 threads;
++    mi_stat52 normal;
++    mi_stat52 huge;
++    mi_stat52 large;
++    mi_stat52 malloc;
++    mi_stat52 segments_cache;
++    mi_counter52 pages_extended;
++    mi_counter52 mmap_calls;
++    mi_counter52 commit_calls;
++    mi_counter52 reset_calls;
++    mi_counter52 purge_calls;
++    mi_counter52 page_no_retire;
++    mi_counter52 searches;
++    mi_counter52 normal_count;
++    mi_counter52 huge_count;
++    mi_counter52 large_count;
++};
++extern mi_stats52 _mi_stats_main;
 +}
 +
 +// Shared counter slot read back by the JS side below (no $-arguments
@@ -63,67 +100,43 @@ index edd9bdc..775d88d 100644
 +
 +void dump_mi_stats()
 +{
-+    // mi_stats_t is large (bins); allocate on the heap via malloc so
-+    // the Asyncify stack cannot overflow, mirroring save-chunk's
-+    // slice discipline. Read only the process-level counters we
-+    // report; the struct layout is mimalloc-stats.h v6.
-+    struct mi_count {
-+        int64_t total;
-+        int64_t peak;
-+        int64_t current;
-+    };
-+    struct mi_stats_snapshot {
-+        unsigned long size;
-+        unsigned long version;
-+        mi_count pages;
-+        mi_count reserved;
-+        mi_count committed;
-+        int64_t reset_total;
-+        int64_t purged_total;
-+        mi_count page_committed;
-+        mi_count pages_abandoned;
-+        mi_count threads;
-+        mi_count allocated;
-+    };
-+    void *raw = malloc( sizeof( mi_stats_snapshot ) );
-+    if( raw == nullptr ) {
-+        return;
-+    }
-+    if( mi_stats_get != nullptr && mi_stats_get( raw ) ) {
-+        const auto *st = static_cast<const mi_stats_snapshot *>(
-+                             raw );
-+        // NOTE: this TU rejects $-arguments under
-+        // -Wdollar-in-identifier-extension, so the counters go through
-+        // the static slot above and the JS side reads it with no
-+        // arguments at all (via the exported accessor).
-+        double *slot = mi_stats_slot_addr();
-+        // Publish the slot base for the JS reader (the harness sampler
-+        // caches it on window.__cddaMiSlotBase; C++ writes it here via a
-+        // plain global so no EM_ASM argument is needed).
-+        window_mi_slot_base = static_cast<int>(
-+            reinterpret_cast<uintptr_t>( slot ) / sizeof( double ) );
-+        slot[0] = static_cast<double>( st->reserved.current );
-+        slot[1] = static_cast<double>( st->reserved.peak );
-+        slot[2] = static_cast<double>( st->committed.current );
-+        slot[3] = static_cast<double>( st->committed.peak );
-+        slot[4] = static_cast<double>( st->allocated.current );
-+        slot[5] = static_cast<double>( st->allocated.peak );
-+        slot[6] = static_cast<double>( st->purged_total );
-+        EM_ASM_INT( { const s = window.__cddaMeasure || ( window.__cddaMeasure = {} );
-+                      const m = s.miStats || ( s.miStats = {} );
-+                      const base = ( window.__cddaMiSlotBase | 0 ) || -1;
-+                      if( base >= 0 ) {
-+                          m.reservedCurrent = HEAPF64[base + 0];
-+                          m.reservedPeak = HEAPF64[base + 1];
-+                          m.committedCurrent = HEAPF64[base + 2];
-+                          m.committedPeak = HEAPF64[base + 3];
-+                          m.allocatedCurrent = HEAPF64[base + 4];
-+                          m.allocatedPeak = HEAPF64[base + 5];
-+                          m.purgedTotal = HEAPF64[base + 6];
-+                      }
-+                      return 0; } );
-+    }
-+    free( raw );
++    // Read the process-level counters in place (mimalloc updates them
++    // with relaxed atomics from worker threads; mirror that discipline
++    // so the sampler never sees a torn value). The slot publishes:
++    //   reserved current/peak, committed current/peak,
++    //   malloc-current/peak (outstanding bytes through malloc), and
++    //   purged total (cumulative bytes reclaimed by purges).
++    const mi_stats52 &st = _mi_stats_main;
++    // NOTE: this TU rejects $-arguments under
++    // -Wdollar-in-identifier-extension, so the counters go through
++    // the static slot above and the JS side reads it with no
++    // arguments at all (via the exported accessor).
++    double *slot = mi_stats_slot_addr();
++    // Publish the slot base for the JS reader (the harness sampler
++    // caches it on window.__cddaMiSlotBase; C++ writes it here via a
++    // plain global so no EM_ASM argument is needed).
++    window_mi_slot_base = static_cast<int>(
++        reinterpret_cast<uintptr_t>( slot ) / sizeof( double ) );
++    slot[0] = static_cast<double>( __atomic_load_n( &st.reserved.current, __ATOMIC_RELAXED ) );
++    slot[1] = static_cast<double>( __atomic_load_n( &st.reserved.peak, __ATOMIC_RELAXED ) );
++    slot[2] = static_cast<double>( __atomic_load_n( &st.committed.current, __ATOMIC_RELAXED ) );
++    slot[3] = static_cast<double>( __atomic_load_n( &st.committed.peak, __ATOMIC_RELAXED ) );
++    slot[4] = static_cast<double>( __atomic_load_n( &st.malloc.current, __ATOMIC_RELAXED ) );
++    slot[5] = static_cast<double>( __atomic_load_n( &st.malloc.peak, __ATOMIC_RELAXED ) );
++    slot[6] = static_cast<double>( __atomic_load_n( &st.purged.allocated, __ATOMIC_RELAXED ) );
++    EM_ASM_INT( { const s = window.__cddaMeasure || ( window.__cddaMeasure = {} );
++                  const m = s.miStats || ( s.miStats = {} );
++                  const base = ( window.__cddaMiSlotBase | 0 ) || -1;
++                  if( base >= 0 ) {
++                      m.reservedCurrent = HEAPF64[base + 0];
++                      m.reservedPeak = HEAPF64[base + 1];
++                      m.committedCurrent = HEAPF64[base + 2];
++                      m.committedPeak = HEAPF64[base + 3];
++                      m.allocatedCurrent = HEAPF64[base + 4];
++                      m.allocatedPeak = HEAPF64[base + 5];
++                      m.purgedTotal = HEAPF64[base + 6];
++                  }
++                  return 0; } );
 +}
 +#else
 +void dump_mi_stats()

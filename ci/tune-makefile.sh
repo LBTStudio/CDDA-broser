@@ -403,14 +403,12 @@ if [ "$CDDA_RUNTIME_BACKEND" = "jspi" ]; then
         sed -i '/LDFLAGS += -sPTHREAD_POOL_SIZE=4/a\  LDFLAGS += -sMALLOC=mimalloc' Makefile
     fi
     grep -q -- '-sMALLOC=mimalloc' Makefile
-    # change #52: compile mimalloc with full statistics so
-    # mi_stats_get resolves (release builds otherwise omit the stats
-    # TU; the weak reference in cata_web_yield.cpp then stays null).
-    # -DMI_STAT=2 is a compile define (there is no -sMI_STATS setting;
-    # measured link error in change #52).
-    if ! grep -q -- 'MI_STAT=2' Makefile; then
-        sed -i '/LDFLAGS += -sMALLOC=mimalloc/a\  EMCC_COMMON_FLAGS += -DMI_STAT=2' Makefile
-    fi
+    # change #52: there is NO flag that enables mimalloc stats here.
+    # emsdk 3.1.51 vendors mimalloc 2.0.x (no mi_stats_get snapshot API;
+    # that arrived in 2.1), and Emscripten builds system libraries with
+    # fixed flags - user -D defines never propagate to them. The dump in
+    # cata_web_yield.cpp therefore reads the global _mi_stats_main
+    # directly (strong reference pulls stats.o/init.o from the archive).
 fi
 
 # ------------------------------------------------------------------

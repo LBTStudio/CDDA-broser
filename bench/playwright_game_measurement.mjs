@@ -360,10 +360,9 @@ async function main() {
         const mod = window.Module;
         if (mod && typeof mod._cata_mi_stats_slot_base === 'function') {
           const base = mod._cata_mi_stats_slot_base() | 0;
-          console.log('SLOTBASE52 base=' + base + ' typeof=' + typeof mod._cata_mi_stats_slot_base);
           if (base > 0) { window.__cddaMiSlotBase = base; return true; }
         }
-      } catch (e) { console.log('SLOTBASE52 err=' + String(e)); }
+      } catch (_) {}
       return false;
     };
     if (!captureSlotBase()) {
