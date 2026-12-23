@@ -18,10 +18,10 @@ numbers.
 
 ---
 diff --git a/src/cata_web_yield.cpp b/src/cata_web_yield.cpp
-index edd9bdc..ce04a2e 100644
+index edd9bdc..d435e8c 100644
 --- a/src/cata_web_yield.cpp
 +++ b/src/cata_web_yield.cpp
-@@ -171,6 +171,127 @@ void ensure_lazy_mods()
+@@ -171,6 +171,130 @@ void ensure_lazy_mods()
      yield_in_progress = false;
  }
  
@@ -103,9 +103,12 @@ index edd9bdc..ce04a2e 100644
 +    // Read the process-level counters in place (mimalloc updates them
 +    // with relaxed atomics from worker threads; mirror that discipline
 +    // so the sampler never sees a torn value). The slot publishes:
-+    //   reserved current/peak, committed current/peak,
-+    //   malloc-current/peak (outstanding bytes through malloc), and
-+    //   purged total (cumulative bytes reclaimed by purges).
++    //   reserved current/peak, committed current/peak (OS-level,
++    //   updated unconditionally by os.c), reset total, purge calls,
++    //   and purged total (all unconditional too). The malloc-level
++    //   stats (normal/large/huge/malloc) are MI_STAT-gated and this
++    //   emsdk builds libmimalloc with MI_STAT=0, so they would read
++    //   zero - the OS-level counters are the decision-grade numbers.
 +    const mi_stats52 &st = _mi_stats_main;
 +    // NOTE: this TU rejects $-arguments under
 +    // -Wdollar-in-identifier-extension, so the counters go through
@@ -121,8 +124,8 @@ index edd9bdc..ce04a2e 100644
 +    slot[1] = static_cast<double>( __atomic_load_n( &st.reserved.peak, __ATOMIC_RELAXED ) );
 +    slot[2] = static_cast<double>( __atomic_load_n( &st.committed.current, __ATOMIC_RELAXED ) );
 +    slot[3] = static_cast<double>( __atomic_load_n( &st.committed.peak, __ATOMIC_RELAXED ) );
-+    slot[4] = static_cast<double>( __atomic_load_n( &st.malloc.current, __ATOMIC_RELAXED ) );
-+    slot[5] = static_cast<double>( __atomic_load_n( &st.malloc.peak, __ATOMIC_RELAXED ) );
++    slot[4] = static_cast<double>( __atomic_load_n( &st.reset.allocated, __ATOMIC_RELAXED ) );
++    slot[5] = static_cast<double>( __atomic_load_n( &st.purge_calls.count, __ATOMIC_RELAXED ) );
 +    slot[6] = static_cast<double>( __atomic_load_n( &st.purged.allocated, __ATOMIC_RELAXED ) );
 +    EM_ASM_INT( { const s = window.__cddaMeasure || ( window.__cddaMeasure = {} );
 +                  const m = s.miStats || ( s.miStats = {} );
@@ -132,8 +135,8 @@ index edd9bdc..ce04a2e 100644
 +                      m.reservedPeak = HEAPF64[base + 1];
 +                      m.committedCurrent = HEAPF64[base + 2];
 +                      m.committedPeak = HEAPF64[base + 3];
-+                      m.allocatedCurrent = HEAPF64[base + 4];
-+                      m.allocatedPeak = HEAPF64[base + 5];
++                      m.resetTotal = HEAPF64[base + 4];
++                      m.purgeCalls = HEAPF64[base + 5];
 +                      m.purgedTotal = HEAPF64[base + 6];
 +                  }
 +                  return 0; } );
