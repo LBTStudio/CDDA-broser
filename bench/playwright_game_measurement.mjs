@@ -372,11 +372,14 @@ async function main() {
     const nativeRaf = window.requestAnimationFrame.bind(window);
     let frameMonitorActive = false;
     state.startMemorySampler = () => {
-      // change #40: sample wasm memory size + JS heap every 200ms during the
-      // measured window so memory.grow events and peak usage are measured,
-      // not guessed. Samples land on state.memSamples.
+      // change #40: sample wasm memory size + JS heap during the measured
+      // window so memory.grow events and peak usage are measured, not
+      // guessed. Samples land on state.memSamples. Change #53: the sampler
+      // auto-starts at init (below) at 100ms so boot/worldgen phases carry
+      // samples too - the movement-window aggregate still filters by marks.
       if (state.memSampler) { return; }
       state.memSamples = [];
+      state.phaseMarks = { samplerStartAt: performance.now() };
       state.memSampler = setInterval(() => {
         try {
           const mem = performance.memory;
@@ -400,11 +403,15 @@ async function main() {
             })(),
           });
         } catch (error) { /* sampler must never break the window */ }
-      }, 200);
+      }, 100);
     };
     state.stopMemorySampler = () => {
       if (state.memSampler) { clearInterval(state.memSampler); state.memSampler = null; }
     };
+    // change #53: auto-start at init so boot/worldgen samples exist for
+    // phase attribution (previously the sampler only ran in the movement
+    // window, ~22 samples - boot reserved growth was invisible).
+    state.startMemorySampler();
     state.startFrameMonitor = () => {
       if (frameMonitorActive) return state.frameMonitorStartAt;
       state.frameTimes.length = 0;
@@ -456,6 +463,12 @@ async function main() {
   const port = server.address().port, fixture = 'fixture-' + profile + '.html', bootStarted = now();
   await page.goto('http://127.0.0.1:' + port + '/' + fixture, { waitUntil: 'domcontentloaded', timeout: 180000 });
   const newGameMessage = await newGameSeen;
+  // change #53: page-clock stamp of the newgame moment so sampler samples
+  // (same clock) split cleanly into boot/worldgen vs movement phases.
+  await page.evaluate(() => {
+    const s = window.__cddaMeasure;
+    if (s?.phaseMarks) s.phaseMarks.newgameAt = performance.now();
+  }).catch(() => {});
   const bootMs = Number((now() - bootStarted).toFixed(2));
   clearTimeout(newGameTimer);
   // change #41 probe: measure MEMFS residency (total bytes under the game
@@ -673,6 +686,7 @@ async function main() {
     return { at, task: state.tasks.length, key: state.keys.length,
       frameMonitorTickCount: state.frameMonitorTickCount, frameTimes: [...state.frameTimes, at],
       memSamples: state.memSamples || [],
+      phaseMarks: state.phaseMarks || null,
       freedDataBytes: state.freedDataBytes ?? window.CDDA_BOOT?.freedDataBytes ?? null,
       freedDataFiles: state.freedDataFiles ?? window.CDDA_BOOT?.freedDataFiles ?? null,
       fsReadsAfterBoot: window.__cddaMemProbe ? { ...window.__cddaMemProbe.readCounts } : null };
@@ -777,7 +791,11 @@ async function main() {
         jsHeapMaxBytes: jsUsedSizes.length ? Math.max(...jsUsedSizes) : null,
         // change #52: last mimalloc snapshot in the window (null on the
         // dlmalloc pair, where dump_mi_stats is a no-op by design).
-        miStats: memSamples.length ? (memSamples[memSamples.length - 1].miStats || null) : null },
+        miStats: memSamples.length ? (memSamples[memSamples.length - 1].miStats || null) : null,
+        // change #53: full init-started trajectory + phase boundaries
+        // (page clock) for boot/worldgen/movement attribution post-hoc.
+        phaseMarks: marks.end.phaseMarks || null,
+        memSamplesFull: marks.end.memSamples || [] },
       fsReadsAfterBoot: marks.end.fsReadsAfterBoot || null,
       freedDataBytes: marks.end.freedDataBytes ?? null,
       freedDataFiles: marks.end.freedDataFiles ?? null };

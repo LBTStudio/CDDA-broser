@@ -2381,3 +2381,41 @@ baseline runs; the clone was restored from upstream 0.I and all patches
 re-applied cleanly (sync_tree.sh), and bundles are reproducible from CI
 artifacts. Never recursively delete a tree that may contain junctions
 without checking reparse points first.
+
+### Change #53: sampler phase attribution + worldgen-arena gate (2026-12-27)
+
+Harness-only change (bench/playwright_game_measurement.mjs): the memory
+sampler now auto-starts at page init at 100 ms (was movement-window-only
+at 200 ms, ~22 samples), stamps phaseMarks {samplerStartAt, newgameAt}
+in page-clock time, and exports the full trajectory
+(runtime.memoryTrajectory.memSamplesFull + phaseMarks). Same bundle
+(bundle-change52f), standard protocol ?lazymods=1: turnDelta **21**,
+elapsed 4368 ms, wasm 1,320,157,184 B steady, and all 8 PNGs
+byte-identical to cand52f - the denser sampler perturbs nothing.
+
+Phase attribution (435 full samples; page-clock ms):
+
+| phase | span | wasm linear max | mimalloc snapshots |
+|---|---|---|---|
+| boot + worldgen (init..newgame marker) | 108..8467 | 381,681,664 B | none (no do_turn yet) |
+| post-newgame pre-turn (fixture saves/screenshots) | 8467..38829 | 1,320,157,184 B (final) | first at 38829 already reserved 1,020,264,448 B |
+| movement window | ~46123..50615 | 1,320,157,184 B (flat) | reserved flat 1,020,264,448 B, peak 1,069,547,520 B |
+
+Linear-memory growth steps: +108 MiB at 4297 ms (boot), then post-newgame
++106 MiB at 11745 ms, +104 MiB at 14833 ms, +136 MiB at 15740 ms and the
+largest single step **+549 MiB at 21298 ms** (12.8 s after the newgame
+marker, ~25 s before the movement window, before the first do_turn
+dump) reaching the final 1,320,157,184 B by 23 s. The reservedPeak
+1,069,547,520 B is therefore set in the post-newgame pre-turn interval
+(the fixture's before-save quicksave snapshot is the prime suspect for
+the +549 MiB step; a phase mark for it is the cheap follow-up), not by
+worldgen: at the newgame marker linear memory is only 381,681,664 B.
+
+Verdict: sampler change **kept** (measurement-only, zero gameplay
+effect). Worldgen arena **closed as framed** - worldgen/boot never
+exceeds ~382 MB of linear memory, so an arena there cannot move the
+1.32 GB steady state or the 1.07 GB reserved peak. The peak driver is
+the post-newgame save/screenshot transient retained by mimalloc
+(committed ~624-655 MB of the 1,020 MB reserved); attributing the
++549 MiB step exactly is the next cheap instrumentation step before
+any allocator-side work.
