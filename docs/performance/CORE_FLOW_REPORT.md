@@ -2443,3 +2443,46 @@ retained by mimalloc thereafter. Worldgen arena stays closed.
 Attributing the step to a specific game subsystem would need game-side
 save marks; the next proposal in queue order is the WASMFS fetch
 backend feasibility spike (#47).
+
+### Change #55: WASMFS fetch-backend feasibility spike (2026-12-27, closed without build)
+
+Question: can the emsdk 3.1.51 WASMFS fetch backend serve the data
+tree on demand (opened paths only) and cut MEMFS residency, as the
+remaining lever named by change #47? Evidence gathered without burning
+a 45-minute build cycle:
+
+1. **Backend semantics (source-verified, system/lib/wasmfs/backends/
+   fetch_backend.cpp + src/library_wasmfs_fetch.js at emsdk 3.1.51):**
+   read-only (`write` aborts); on first access (read *or* getSize) the
+   JS side `fetch()`es the **whole file** into a JS-heap Uint8Array
+   cache (wasmFS$JSMemoryFiles) with **no eviction and no range
+   requests**; directories are in-memory and must be pre-populated -
+   there is no server directory listing, so the full file tree would
+   need a generated manifest inserted at startup. Backend creation
+   asserts it is **not on the main browser thread** (ProxyWorker).
+2. **Persistence coupling (code-verified):** saves persist through
+   `FS.syncfs` on an IDBFS mount (shell/boot.js:454; the harness even
+   instruments F5->IDBFS sync timing). WASMFS in 3.1.51 has no IDBFS
+   backend and no syncfs; switching filesystems means migrating save
+   persistence to the OPFS backend - a subsystem rewrite with save-
+   integrity risk, not a one-flag spike. The Asyncify pair's behavior
+   under proxied async reads is additionally unverified.
+3. **Ceiling (measured):** census probe on bundle-change52f confirms
+   resident 90,641,444 B / 3,229 files (unchanged since #51). Its
+   JS-side read wrapper caught only 46 paths / 35,249,271 B this run
+   (native stdio reads bypass FS.readFile), so the true unread set -
+   the only bytes a fetch backend could actually save, since read
+   files re-materialize in the JS heap - is bounded by the #46
+   methodology at roughly 25-35 MB. The exclusion variants (#48
+   tilesets, #51 mods) already harvested the large unread blocks.
+
+Verdict: **closed without implementation.** The fetch backend's
+whole-file no-eviction JS cache caps the gain at the unread remainder,
+and the WASMFS migration cost (persistence rewrite, manifest tree,
+threading constraints, Asyncify unknown) is disproportionate and
+risk-bearing for save integrity. OPFS staging (queue item 2) inherits
+the same migration blockers and is closed with it; #51 already moved
+mod delivery to fetch+unpack in the shell. Next in queue: binary
+catalog / JsonValue attribution, now gateable against the change #53
+trajectory (the reserved peak is set by the post-newgame save-class
+transient, where JsonValue serialization is the prime suspect).
