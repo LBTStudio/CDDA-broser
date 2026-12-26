@@ -549,9 +549,13 @@ async function main() {
   // Wait until the fixture's save/persistence work is stable; don't inject
   // movement keys while an earlier F5 operation still owns the game loop.
   await page.waitForSelector('#fixture-finished', { state: 'attached', timeout: 260000 * throttleFactor });
+  // change #54: attribute the post-newgame +549MiB linear-memory step
+  // (change #53) to fixture-finish vs before-save snapshot vs movement.
+  await page.evaluate(() => { const s = window.__cddaMeasure; if (s?.phaseMarks) s.phaseMarks.fixtureFinishedAt = performance.now(); }).catch(() => {});
   await page.waitForTimeout(300);
   const stableBefore = await waitForStableSave(30000);
   const before = await snapshotSave();
+  await page.evaluate(() => { const s = window.__cddaMeasure; if (s?.phaseMarks) s.phaseMarks.beforeSnapshotAt = performance.now(); }).catch(() => {});
   before.saveTiming = { preMovementSaveSettled: stableBefore.settled, preMovementSaveWaitMs: stableBefore.elapsedMs,
     persistenceFlags: stableBefore.flags };
   fs.writeFileSync(path.join(out, 'before-movement-save-snapshot.json'), JSON.stringify(before, null, 2));
@@ -795,6 +799,7 @@ async function main() {
         // change #53: full init-started trajectory + phase boundaries
         // (page clock) for boot/worldgen/movement attribution post-hoc.
         phaseMarks: marks.end.phaseMarks || null,
+        windowStartAt: marks.start.at, windowEndAt: marks.end.at,
         memSamplesFull: marks.end.memSamples || [] },
       fsReadsAfterBoot: marks.end.fsReadsAfterBoot || null,
       freedDataBytes: marks.end.freedDataBytes ?? null,

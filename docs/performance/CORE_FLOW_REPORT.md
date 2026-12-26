@@ -2419,3 +2419,27 @@ the post-newgame save/screenshot transient retained by mimalloc
 (committed ~624-655 MB of the 1,020 MB reserved); attributing the
 +549 MiB step exactly is the next cheap instrumentation step before
 any allocator-side work.
+
+### Change #54: +549 MiB step attribution (2026-12-27)
+
+Harness-only: phaseMarks now also stamp fixtureFinishedAt and
+beforeSnapshotAt, and memoryTrajectory exports windowStartAt /
+windowEndAt (page clock). Same bundle (bundle-change52f), standard
+protocol: turnDelta **21**, elapsed 4733 ms, all 8 PNGs byte-identical
+to cand52g.
+
+Page-clock timeline: newgameAt 8467 ms, the +549 MiB linear-memory step
+at 21458 ms, fixtureFinishedAt 43431 ms, beforeSnapshotAt 44852 ms,
+movement window 46609..51471 ms (flat at 1,320,157,184 B), first
+mimalloc dump at 39052 ms already at the steady reserved
+1,020,264,448 B. The step therefore sits **inside the fixture's own
+scripted sequence** (character setup, spawn and its internal saves,
+before #fixture-finished) - not in the harness before-save snapshot
+and not in movement. Combined with change #53: boot+worldgen proper
+never exceed 381,681,664 B; the 1.32 GB linear peak and the
+1,069,547,520 B reserved peak are set by that fixture-sequence
+transient (in real play: the first autosave/quicksave-class burst) and
+retained by mimalloc thereafter. Worldgen arena stays closed.
+Attributing the step to a specific game subsystem would need game-side
+save marks; the next proposal in queue order is the WASMFS fetch
+backend feasibility spike (#47).
