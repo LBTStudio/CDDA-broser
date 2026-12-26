@@ -2671,3 +2671,29 @@ Verdict: **closed as already implemented upstream.** The proposal's
 mechanism (lazy materialization + write-triggered fill) is present;
 the remaining sparse-sharing variant has no measured mass to reclaim.
 Next in queue: glyph LRU cap.
+
+### Change #62: glyph LRU cap - closed without implementation (2026-12-27)
+
+Gate findings (src/sdl_font.h:119, src/sdl_font.cpp:368-372):
+CachedTTFFont::glyph_cache_map is an unbounded
+unordered_map<(codepoints, color&0xf), {SDL_Texture_Ptr, width}> -
+insert on miss, never erased except at font destruction. That is the
+shape the proposal targeted. Sizing it:
+
+- Keys are (glyph string, color). Colors collapse to 16 (color & 0xf).
+  The distinct glyph set in a session is bounded by the font's coverage
+  actually rendered - ASCII + Japanese kana/kanji seen on screen -
+  realistically low thousands, not the full CJK range.
+- Each entry is one small SDL texture (one glyph at font size,
+  ~16x24 px RGBA = ~1.5 KiB) plus map overhead. Even a pessimistic
+  16,384 entries is ~24 MB - about 2% of the 1,069,547,520 B reserved
+  peak, and the steady-state trajectory (changes #53/#54) is flat, so
+  the cache is not growing in the measured window.
+- An LRU cap would trade a bounded ~10-25 MB for re-render churn on
+  eviction (TTF_RenderUTF8 per miss) in a text-heavy UI, risking the
+  frame budget for a saving that does not move the peak.
+
+Verdict: **closed without implementation.** The cache is real but
+immaterial to every measured peak; revisit only with a long-session
+trajectory showing unbounded growth (the sampler window shows none).
+Next in queue: Memory64 feasibility (feature-detect + Safari gate).
