@@ -2720,3 +2720,81 @@ It still does not buy anything here:
 Verdict: **closed without implementation.** Revisit only if a future
 workload approaches the 4 GiB ceiling (e.g. much larger resident
 worlds); the feature-detect can be added then for ~zero cost.
+
+## Memory queue final before/after report (2026-12-27)
+
+Scope: changes #52-#63 on perf/core-flow-baseline (29 commits ahead of
+origin/main, not merged - see disposition below). Protocol throughout:
+standard move scenario, ?lazymods=1, turnDelta 21 required, screenshots
+byte-compared.
+
+### Before (deployed main baseline, i.e. through change #51)
+
+| metric | value |
+|---|---|
+| MEMFS resident (census) | 90,641,444 B / 3,229 files |
+| `.data` package | 50,826,746 B |
+| wasm linear steady | 1,320,157,184 B (32-bit ceiling 4,294,967,296 B) |
+| JS heap max (movement window) | 148,000,000-167,000,000 B |
+| mimalloc reserved / committed | unmeasured (no instrumentation) |
+
+### After (perf branch, changes #52-#63)
+
+Gameplay-affecting changes: **none**. All kept changes are measurement
+instrumentation (mi-stats sampler + milestone dumps); every other
+proposal was closed with a measured or code-verified reason. Numbers
+below are therefore identical-by-construction and were verified each
+round (turnDelta 21; PNGs 8/8 in the final runs).
+
+| metric | value | source |
+|---|---|---|
+| MEMFS resident | 90,641,444 B / 3,229 files | census on bundle-change52f (#55) |
+| wasm linear steady | 1,320,157,184 B | sampler, all runs |
+| mimalloc reserved current / peak | 1,020,264,448 B / 1,069,547,520 B | #52 slot reader |
+| mimalloc committed current / peak | ~600-655 MB / 657,686,528 B | #52-#58 |
+| mimalloc resets / purges | 0 / 0 | #52 |
+| boot+worldgen linear max | 381,681,664 B | #53 trajectory |
+| peak burst location | first tileset sheets (t=20.3-23.1 s) | #56-#58 |
+
+### Per-proposal disposition
+
+| # | proposal | outcome |
+|---|---|---|
+| #52 | mimalloc phase attribution | kept (instrumentation); purge tuning gated by it |
+| #53 | purge tuning | closed - zero purge/reset activity exists to tune |
+| #53b | sampler densification | kept (435 samples/run, phaseMarks) |
+| #54 | +549 MiB step attribution | kept - inside fixture sequence, not harness save/movement |
+| #55 | WASMFS fetch backend (+OPFS staging) | closed - whole-file JS cache/no eviction/read-only; IDBFS+syncfs persistence has no WASMFS equivalent; ceiling = unread remainder only |
+| #56 | milestone dumps (tileset/save) | kept - peak reached by tileset-load completion; save irrelevant |
+| #57 | per-sheet dumps | kept - burst in first ~300 ms of close-context sheets |
+| #58 | per-phase dumps | kept - reserved churn (+885 MB) exceeds live bytes |
+| #59 | tileset CPU-surface release | closed - variant copies are scoped temporaries; retained = GPU textures |
+| #60 | binary catalog / JsonValue reduction | closed - peak is tileset transient; JSON phase <=382 MB; no steady-state retention |
+| #61 | sparse submap COW | closed - already upstream (uniform submap + write-time fill) |
+| #62 | glyph LRU cap | closed - cache bounded ~24 MB pessimistic, flat trajectory |
+| #63 | Memory64 | closed - Baseline since 2026-12-14 but peak is 31% of the 4 GiB ceiling; 64-bit pointers would raise live bytes |
+
+Queue status: **exhausted**. Every item is either kept-as-instrumentation
+or closed with measured/code-verified evidence; none was left
+unimplemented pending a build.
+
+### Merge/deploy disposition
+
+The 29 commits on perf/core-flow-baseline are instrumentation, docs,
+and a test stub - deliberately **not merged to main and not deployed**:
+shipping measurement-only code would add the slot reader and milestone
+dumps to production builds for zero player benefit. If the team wants
+the sampler in CI only, cherry-pick the bench/ changes (playwright
+harness + sleep_save_test stub) without the four patches. The deployed
+site therefore remains the post-#51 state measured above.
+
+### Unmet targets / open items
+
+- The 50% queue-drain throughput target was not met by this segment
+  (no gameplay-speed changes were in scope; drain remains bounded by
+  the visibility/lightmap/AI simulation body per STRUCTURAL_PLAN).
+- User real-device hold/mash retest and remaining-tile count: still
+  pending (no numbers received).
+- The +549 MiB step's exact subsystem split (sheet 1 vs 2, decode vs
+  upload) is bracketed but not isolated to a single call; closing it
+  needs either finer in-loader marks or a Memory Inspector capture.
