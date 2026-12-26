@@ -70,6 +70,7 @@ defer-bound-5
 free-boot-data
 lazy-mods
 mi-stats
+milestone-dumps
 save-chunk
 "
 

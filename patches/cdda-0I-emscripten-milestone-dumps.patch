@@ -1,0 +1,61 @@
+CDDA 0.I browser: mimalloc milestone dumps at tileset load and save
+entry (change #56 experiment, measurement instrumentation).
+
+Change #53/#54 attributed the reserved peak (1,069,547,520 B) to a
++549 MiB linear-memory step inside the post-newgame fixture
+sequence, between the newgame marker and the first do_turn dump -
+but could not split it between tileset loading and save
+serialization (the character save itself is only 98,351 B, and the
+active tileset's decoded pixels total ~82 MiB RGBA, so neither
+obvious suspect explains the burst size). This adds two
+measurement-only dump_mi_stats() calls (the change #52 slot reader):
+one at tileset-load completion (do_tile_loading_report) and one at
+game::save() entry. The 100 ms harness sampler copies the latest
+snapshot per sample, so reserved/reservedPeak progression across
+the milestones attributes the burst interval. No allocation or
+gameplay behavior changes; no-ops off the web/mimalloc pair.
+
+Apply after mi-stats, before save-chunk. A/B pending: milestone
+snapshots must appear in the trajectory with turnDelta 21 and
+identical screenshots; the tileset-pixel-release / save-streaming
+decision gates on which milestone interval carries the peak jump.
+
+---
+diff --git a/src/cata_tiles.cpp b/src/cata_tiles.cpp
+index 8fb96a1..76f768a 100644
+--- a/src/cata_tiles.cpp
++++ b/src/cata_tiles.cpp
+@@ -27,6 +27,7 @@
+ #include "calendar.h"
+ #include "cata_assert.h"
+ #include "cata_path.h"
++#include "cata_web_yield.h"
+ #include "cata_utility.h"
+ #include "catacharset.h"
+ #include "character.h"
+@@ -5425,6 +5426,9 @@ void cata_tiles::get_tile_values_with_ter(
+ 
+ void cata_tiles::do_tile_loading_report()
+ {
++    // [CDDA-BROWSER] (change #56 experiment) milestone dump at tileset
++    // load completion (see game::save) - measurement-only.
++    cata_web::dump_mi_stats();
+     DebugLog( D_INFO, DC_ALL ) << "Loaded tileset: " << tileset_ptr->get_tileset_id();
+ 
+     if( !g->is_core_data_loaded() ) {
+diff --git a/src/game.cpp b/src/game.cpp
+index 5f4316d..93190f3 100644
+--- a/src/game.cpp
++++ b/src/game.cpp
+@@ -3654,6 +3654,11 @@ spell_events &game::spell_events_subscriber()
+ 
+ bool game::save()
+ {
++    // [CDDA-BROWSER] (change #56 experiment) milestone dump: reserved/
++    // peak counters at save entry, so the sampler can attribute the
++    // post-newgame growth burst (change #53/#54) to save serialization
++    // vs tileset load. Measurement-only; no-op off the web/mimalloc pair.
++    cata_web::dump_mi_stats();
+ #if defined(EMSCRIPTEN)
+     // Balance on every return and exception, including save-event handlers.
+     // Dirty notifications remain enabled; only starting IDBFS sync is delayed.
