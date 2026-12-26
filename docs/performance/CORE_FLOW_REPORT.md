@@ -2284,7 +2284,7 @@ body is the plateau, and the structural options (worker, renderer
 batching, AI incrementalization) require the design decision recorded
 in STRUCTURAL_PLAN.md section 7.
 
-### Change #52: mimalloc phase-attribution instrumentation (2026-12-23, verdict pending final slot check)
+### Change #52: mimalloc phase-attribution instrumentation (2026-12-23, verdict: keep as instrumentation, 2026-12-27)
 
 Purpose: attribute wasm memory (reserved / committed) to boot / move /
 save phases so purge tuning and the worldgen-arena proposal can be
@@ -2340,3 +2340,44 @@ they are decision-grade despite MI_STAT=0. Slots 4-6 now publish reset
 total, purge-call count and purged total (also unconditional); the
 malloc-derived allocated slots were dropped as permanently zero under
 MI_STAT=0.
+
+Final slot check (bundle-change52f from CI run 51326977891, standard
+protocol, ?lazymods=1): turnDelta **21**, elapsed 4404 ms, wasm
+1,320,157,184 B steady (0 grow events), JS heap max 157,000,000 B. All
+eight PNGs byte-size-identical to the cand52e run (game-start
+529,482 B, fixture-2-2 354,201 B, after-long-press 1,423,481 B) - the
+instrumentation changes no rendering or gameplay. Final miStats:
+
+| counter | bytes |
+|---|---|
+| reservedCurrent | 1,020,264,448 |
+| reservedPeak | 1,069,547,520 |
+| committedCurrent | 564,625,408 |
+| committedPeak | 615,055,360 |
+| resetTotal | 0 |
+| purgeCalls | 0 |
+| purgedTotal | 0 |
+
+Verdict: **keep on the perf branch as measurement instrumentation**
+(commits 4767d9b, 3c958fb, ba9b75b). Not merged to main and not
+deployed: it claims no memory or speed improvement, only visibility.
+Gate consequence - purge tuning (next proposal) is **closed without
+implementation**: mimalloc performed zero resets and zero purges across
+boot + 21 turns, and wasm linear memory cannot shrink in any case, so
+there is no purge activity to tune and no browser-RAM effect available.
+The reserved/committed gap (~455 MB) is segments mimalloc deliberately
+retains. Phase attribution for the worldgen-arena proposal still needs
+denser sampling (the sampler yields ~22 samples per standard run);
+reservedPeak 1,069,547,520 B is the process-wide ceiling to attribute.
+
+Housekeeping (2026-12-26): bench/out had grown to 15.3 GiB of composed
+bundle copies and tmp/ to 4.9 GiB of downloaded artifacts. Consolidated
+to the single arch checkout: old bundles/runs deleted (metrics of all
+222 runs preserved in bench/out/browser-measurement-index.json), tmp
+artifact copies deleted, the main worktree's dirty lazy-data experiment
+preserved under bench/out/preserved-main-dirty/. A junction-following
+recursive delete also removed the tmp CDDA source clone and the kept
+baseline runs; the clone was restored from upstream 0.I and all patches
+re-applied cleanly (sync_tree.sh), and bundles are reproducible from CI
+artifacts. Never recursively delete a tree that may contain junctions
+without checking reparse points first.
