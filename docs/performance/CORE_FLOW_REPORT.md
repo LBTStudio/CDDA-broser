@@ -2811,3 +2811,29 @@ site therefore remains the post-#51 state measured above.
 - The +549 MiB step's exact subsystem split (sheet 1 vs 2, decode vs
   upload) is bracketed but not isolated to a single call; closing it
   needs either finer in-loader marks or a Memory Inspector capture.
+
+### Change #65: glyph cache cap - built, measured, reverted (2026-12-27)
+
+Implementation (patch cdda-0I-emscripten-glyph-cap, since removed from
+the manifest): CachedTTFFont::OutputChar clears glyph_cache_map
+wholesale when it reaches 8192 entries (coarse reset; evicted glyphs
+re-render on next use). CI run 51991523738 (JSPI), standard protocol:
+turnDelta **21**, elapsed 4116 ms, **8/8 PNGs byte-identical** to
+cand58.
+
+Measured effect: **zero**. reserved / reservedPeak /
+committedPeak are identical to the uncapped baseline
+(1,020,264,448 B / 1,069,547,520 B / 631,767,040 B vs 644,874,240 B -
+within run-to-run committed spread), the +549 MiB linear step lands
+at the same point, and elapsed is unchanged within noise. The cap
+never even engages in this workload: the distinct-glyph working set
+in a boot+21-turn fixture stays well under 8192 entries, so the
+~24 MB pessimistic bound from change #62 was theoretical. wasm grew
+by 285 B (the check itself).
+
+Verdict: **reverted** (patch removed from ci/apply-patches.sh;
+kept-as-reverted record only). A cap that never engages buys nothing
+and adds a re-render cliff if a long session ever hits it; if a
+long-session trajectory later shows the cache growing past the cap,
+revisit with the sampler evidence. This closes #62's inspection-only
+verdict with a measured one, in the direction of no-op.
