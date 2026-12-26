@@ -44,18 +44,17 @@ index 8fb96a1..76f768a 100644
  
      if( !g->is_core_data_loaded() ) {
 diff --git a/src/game.cpp b/src/game.cpp
-index 5f4316d..93190f3 100644
+index 5f4316d..826b747 100644
 --- a/src/game.cpp
 +++ b/src/game.cpp
-@@ -3654,6 +3654,11 @@ spell_events &game::spell_events_subscriber()
- 
+@@ -3655,6 +3655,10 @@ spell_events &game::spell_events_subscriber()
  bool game::save()
  {
-+    // [CDDA-BROWSER] (change #56 experiment) milestone dump: reserved/
-+    // peak counters at save entry, so the sampler can attribute the
-+    // post-newgame growth burst (change #53/#54) to save serialization
-+    // vs tileset load. Measurement-only; no-op off the web/mimalloc pair.
-+    cata_web::dump_mi_stats();
  #if defined(EMSCRIPTEN)
++    // [CDDA-BROWSER] (change #56 experiment) milestone dump at save
++    // entry (inside the guard so the save-body invariant test still
++    // strips it): reserved/peak counters for burst attribution.
++    cata_web::dump_mi_stats();
      // Balance on every return and exception, including save-event handlers.
      // Dirty notifications remain enabled; only starting IDBFS sync is delayed.
+     on_out_of_scope fs_sync_batch_guard{ [] {
