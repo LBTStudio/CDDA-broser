@@ -2643,3 +2643,31 @@ Verdict: **closed without implementation**, gated on the change #58
 attribution. Revisit only if a future trajectory shows JsonValue
 retention in steady state (it currently does not). Next in queue:
 sparse submap COW (write-entry enumeration gate).
+
+### Change #61: sparse submap COW - closed (already implemented upstream) (2026-12-27)
+
+Gate (write-entry enumeration) findings in the 0.I sources:
+
+- submap (src/submap.h:291-295) already has the sparse form: when
+  `m` (the maptile_soa) is null the submap is uniform - a single
+  `uniform_ter` id, no per-tile arrays - and uniform submaps are not
+  even serialized (regeneration is faster). The non-const access path
+  (submap.h:84-99) materializes the SoA on first write with
+  uninitialized_fill of uniform_ter / NULL_ID() furniture / zeros,
+  i.e. copy-on-write already exists and is the upstream default path.
+- mapbuffer (src/mapbuffer.h:70,91) retains submaps in a
+  std::map<tripoint_abs_sm, unique_ptr<submap>> - enumerable, but the
+  retained set is the reality bubble plus visited stores; at steady
+  state the trajectory is flat (changes #53/#54) and the reserved peak
+  is the tileset transient (#56-#58), not submap storage.
+- A full submap SoA is 144 tiles (SEEX*SEEY); even at a generous
+  ~64 B/tile that is ~9 KiB per materialized submap, and the fixture's
+  bubble-scale resident set is orders below the 1,069,547,520 B peak.
+  COW beyond uniform-fill would need genuinely shared *partial*
+  submaps (identical non-uniform content), which mapgen does not
+  produce at scale.
+
+Verdict: **closed as already implemented upstream.** The proposal's
+mechanism (lazy materialization + write-triggered fill) is present;
+the remaining sparse-sharing variant has no measured mass to reclaim.
+Next in queue: glyph LRU cap.
