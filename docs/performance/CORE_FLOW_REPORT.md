@@ -2717,9 +2717,22 @@ It still does not buy anything here:
   *raise* live bytes while slowing addressing (WebKit notes the
   performance cost vs 32-bit memories).
 
-Verdict: **closed without implementation.** Revisit only if a future
-workload approaches the 4 GiB ceiling (e.g. much larger resident
-worlds); the feature-detect can be added then for ~zero cost.
+Verdict (superseded by the build-and-measure run below, change #64):
+**closed after measurement.** Revisit only if a future workload
+approaches the 4 GiB ceiling (e.g. much larger resident worlds).
+
+Change #64 (build-and-measure, 2026-12-27): built the JSPI pair with
+-sMEMORY64=1 (workflow input memory64, default off; commit 88b2240,
+plus per-shard EM_CACHE and wasm64 sysroot priming fixes, runs
+51985546274/51986744937 failed on emsdk cache locks, 51987933274
+succeeded). The standard protocol then failed deterministically:
+glue throws `TypeError: Cannot mix BigInt and other types` in
+findStringEnd (memory64 returns BigInt addresses; the 32-bit glue
+paths assume Number pointers). So Memory64 under this glue/emsdk
+combination cannot even boot - stronger than the size argument:
+adoption would require a glue-level 64-bit migration, for a
+ceiling (4 GiB) the workload never approaches (peak 31%).
+Switch left default-off; no deploy.
 
 ## Memory queue final before/after report (2026-12-27)
 
