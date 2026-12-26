@@ -2697,3 +2697,26 @@ Verdict: **closed without implementation.** The cache is real but
 immaterial to every measured peak; revisit only with a long-session
 trajectory showing unbounded growth (the sampler window shows none).
 Next in queue: Memory64 feasibility (feature-detect + Safari gate).
+
+### Change #63: Memory64 - closed without implementation (2026-12-27)
+
+Gate: browser support (can I use / WebKit, Dec 2026) - Memory64 is
+Baseline Newly Available since 2026-12-14 (Chrome 133+, Firefox 134+,
+Safari 27.3+; iOS Safari stable 27.2 not yet, ~4% share). The feature
+gate itself is now satisfiable on current engines, so availability is
+no longer the blocker it was when this queue item was written.
+
+It still does not buy anything here:
+
+- Memory64 raises the addressable ceiling above 4 GiB; it does not
+  reduce memory. The measured steady state is 1,320,157,184 B linear
+  (~31% of the 32-bit ceiling) with a 1,069,547,520 B reserved peak -
+  the 4 GiB limit is not approached anywhere in the trajectory.
+- 64-bit pointers increase structure sizes (every pointer-typed field
+  in the game state doubles), so on this workload Memory64 would
+  *raise* live bytes while slowing addressing (WebKit notes the
+  performance cost vs 32-bit memories).
+
+Verdict: **closed without implementation.** Revisit only if a future
+workload approaches the 4 GiB ceiling (e.g. much larger resident
+worlds); the feature-detect can be added then for ~zero cost.
