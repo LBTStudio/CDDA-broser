@@ -2577,3 +2577,37 @@ the live-data footprint is small (~82 MiB surfaces + GPU textures),
 so #59 releases retained CPU surfaces after upload where the loader
 holds them, measured on this same trajectory (reserved/reservedPeak
 must fall with turnDelta 21 and identical screenshots).
+
+### Change #59: tileset surface-release - closed without implementation (2026-12-27)
+
+Question (from change #58): does the loader retain CPU surfaces after
+texture upload that a release pass could free? Code inspection of
+tileset_cache::loader (cata_tiles.cpp, lines 434-641) answers no:
+
+- The five color variants are created in create_textures_from_tile_atlas
+  (line 492): the base variant uploads the atlas directly; each filtered
+  variant goes through apply_color_filter (line 434), which allocates a
+  same-size temporary surface, blits, converts in place, and returns it
+  as an SDL_Surface_Ptr temporary to copy_surface_to_texture - freed at
+  the end of the full expression. nothing is retained.
+- Sub-rectangle splits (line 608) use a scoped smaller_surf released per
+  iteration. The atlas itself (load_tileset, line 535) is a scoped
+  SDL_Surface_Ptr released on return.
+- Retained state is only the texture objects: five vectors of
+  shared_ptr<SDL_Texture> over sub-rectangle uploads (line 600-606) -
+  GPU-side where the renderer is accelerated (measured opengles2).
+
+The reserved growth (+885 MB against +549 MiB linear growth, change
+#58) is therefore mimalloc segment reservation during the first
+loader churn (decode + up to 5x surface copies of the largest sheets
+flowing through the allocator in ~1 s), not live retained bytes:
+committed falls as copies are freed (535->451 MB) while reserved
+stays - mimalloc retains the segments, and wasm linear memory cannot
+shrink regardless (purge tuning closed in #53 for the same reason).
+
+Verdict: **closed without implementation.** There is no retained CPU
+surface to release; the only allocator-side lever (mimalloc segment/
+purge options) was already measured inert (zero purge activity,
+#52/#53). The remaining tileset-adjacent item is glyph/sprite LRU
+(queue item 9), which bounds the font/sprite cache rather than the
+loader transient; it is addressed after the binary-catalog item.
