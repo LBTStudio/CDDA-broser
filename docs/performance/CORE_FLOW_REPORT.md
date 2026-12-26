@@ -2611,3 +2611,35 @@ purge options) was already measured inert (zero purge activity,
 #52/#53). The remaining tileset-adjacent item is glyph/sprite LRU
 (queue item 9), which bounds the font/sprite cache rather than the
 loader transient; it is addressed after the binary-catalog item.
+
+### Change #60: binary catalog / JsonValue reduction - closed without implementation (2026-12-27)
+
+Question (queue item 5): does runtime JsonValue materialization
+contribute measurably to the 1.32 GB steady state or the
+1,069,547,520 B reserved peak, such that a binary catalog (pre-generated
+static hash maps replacing JSON parse) or interning would pay?
+
+Evidence against implementing:
+
+1. **Peak attribution already excludes it.** Changes #56-#58 placed the
+   reserved peak inside the first tileset-load intervals
+   (t=20.3-23.1 s, after JSON load completes during boot); committed
+   falls during the load as surface copies free. JSON parsing happens
+   in boot (linear memory 381,681,664 B max at the newgame marker,
+   change #53) - an order below the peak, and JsonValue trees are
+   consumed incrementally by load_all_from_json (init.cpp:607) rather
+   than retained as a whole-game catalog.
+2. **Steady-state retention is not JsonValue.** After boot the
+   trajectory is flat (changes #53/#54); the retained ~1.02 GB reserved
+   is mimalloc segments kept after the tileset/save-class transients
+   (committed ~600-655 MB), not parse trees.
+3. **Cost/risk asymmetry.** A binary catalog means a build-time
+   generator for the entire data namespace (types, ids, refs) plus a
+   second loader path that must stay byte-identical in resolution
+   order - the largest correctness surface of any remaining queue
+   item - for a saving the attribution says is not in the peak.
+
+Verdict: **closed without implementation**, gated on the change #58
+attribution. Revisit only if a future trajectory shows JsonValue
+retention in steady state (it currently does not). Next in queue:
+sparse submap COW (write-entry enumeration gate).
