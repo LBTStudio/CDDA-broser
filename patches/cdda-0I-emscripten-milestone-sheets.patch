@@ -1,0 +1,37 @@
+CDDA 0.I browser: per-sheet mimalloc milestone dump in tileset
+loader (change #57 experiment, measurement instrumentation).
+
+Change #56 showed the reserved peak (1,069,547,520 B) is already
+reached by the first tile-context load completion, with a +549 MiB
+linear-memory step inside the load interval - but the active
+tileset's decoded pixels total only ~82 MiB RGBA, so the burst's
+internal split (which sheet/context phase, surface copies vs
+texture objects vs loader data structures) is still unknown. This
+adds one measurement-only dump_mi_stats() at
+tileset_cache::loader::load_tileset entry (per sheet). The 100 ms
+harness sampler copies the latest snapshot per sample, so
+reserved/reservedPeak transitions timestamp each sheet interval.
+No allocation or gameplay behavior changes; no-op off the
+web/mimalloc pair.
+
+Apply after milestone-dumps, before save-chunk. A/B pending: sheet
+transitions must bracket the +549 MiB step with turnDelta 21 and
+identical screenshots; the pixel-release fix gates on which
+interval carries it.
+
+---
+diff --git a/src/cata_tiles.cpp b/src/cata_tiles.cpp
+index 76f768a..42a7b30 100644
+--- a/src/cata_tiles.cpp
++++ b/src/cata_tiles.cpp
+@@ -526,6 +526,10 @@ static void extend_vector_by( std::vector<T> &vec, const size_t additional_size
+ 
+ void tileset_cache::loader::load_tileset( const cata_path &img_path, const bool pump_events )
+ {
++    // [CDDA-BROWSER] (change #57 experiment) per-sheet milestone dump:
++    // the sampler's reserved transitions then pinpoint which sheet
++    // interval carries the tileset-load growth burst (change #56).
++    cata_web::dump_mi_stats();
+     cata_assert( sprite_width > 0 );
+     cata_assert( sprite_height > 0 );
+     const SDL_Surface_Ptr tile_atlas = load_image( img_path.get_unrelative_path().u8string().c_str() );

@@ -65,6 +65,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 |---|---|
 | `data/raw/keybindings.json` | `gear-guide` → `target-view-controls` |
 | `src/activity_actor.cpp` | `activity-perf` → `runtime-efficiency` |
+| `src/cata_tiles.cpp` | `milestone-dumps` → `milestone-sheets` |
 | `src/cata_web_yield.cpp` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime`  →`free-boot-data`  →`lazy-mods`  →`mi-stats` |
 | `src/cata_web_yield.h` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime`   →`free-boot-data`  →`lazy-mods`  →`mi-stats` |
 | `src/character.cpp` | `runtime-efficiency` → `visible-creature-position-cache` |

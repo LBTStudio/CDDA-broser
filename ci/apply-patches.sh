@@ -71,6 +71,7 @@ free-boot-data
 lazy-mods
 mi-stats
 milestone-dumps
+milestone-sheets
 save-chunk
 "
 
