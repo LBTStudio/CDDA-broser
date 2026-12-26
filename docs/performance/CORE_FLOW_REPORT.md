@@ -2486,3 +2486,37 @@ mod delivery to fetch+unpack in the shell. Next in queue: binary
 catalog / JsonValue attribution, now gateable against the change #53
 trajectory (the reserved peak is set by the post-newgame save-class
 transient, where JsonValue serialization is the prime suspect).
+
+### Change #56: milestone attribution of the peak burst (2026-12-27)
+
+Patch cdda-0I-emscripten-milestone-dumps (after mi-stats): two
+measurement-only cata_web::dump_mi_stats() calls - tileset-load
+completion (cata_tiles::do_tile_loading_report entry) and game::save()
+entry (inside the existing EMSCRIPTEN guard so the save-body invariant
+in bench/sleep_save_test.py still strips it; the test's synthetic
+scope program gained a matching dump_mi_stats stub, commit c7aa858).
+CI run 51973778164 (JSPI), standard protocol ?lazymods=1: turnDelta
+**21**, elapsed 4155 ms, 7/8 PNGs byte-identical to cand52h
+(fixture-3-3 is the known timing-sensitive error-overlay slot).
+
+Attribution (page-clock): the first mimalloc snapshot now lands at
+t=21029 ms - the tileset milestone dump - and already reads
+reserved 1,020,264,448 B / reservedPeak 1,069,547,520 B, the final
+values. The +549 MiB linear step (t=19907 ms) precedes it by ~1 s, so
+the entire peak is reached **by tileset-load completion**. Save-entry
+dumps (fixture quicksave ~41 s) show reserved unchanged; the 98,351 B
+character save is irrelevant to the peak, confirming change #54's
+elimination. Committed still grows after the tileset dump
+(468,287,488 B at 21.0 s -> 634,945,536 B at 25.2 s) while reserved is
+flat - mimalloc had already reserved the segments during the load
+interval [newgameAt 8396 ms .. tileset dump 21029 ms] (steps at
+11253/14317/15118/19907 ms).
+
+Verdict: milestone instrumentation **kept** (measurement-only, perf
+branch). The peak driver is the tileset-load subsystem transient -
+pixel decode across the near/far/overmap tile contexts (the active
+UltimateCataclysm sheets total ~82 MiB RGBA per context, so the
+549 MiB step implies retained CPU surfaces and/or per-context
+duplication). Next change (#57) targets tileset CPU-pixel release
+(queue item 9): inspect what the loader retains after texture
+upload and release it, gated on this same trajectory.
