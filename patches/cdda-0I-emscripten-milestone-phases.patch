@@ -1,0 +1,41 @@
+CDDA 0.I browser: per-phase mimalloc dumps in tileset sheet loader
+(change #58 experiment, measurement instrumentation).
+
+Change #57 localized the +549 MiB burst to the first sheet-entry
+intervals of the close tile context (reserved 617,611,264 B at the
+first captured entry dump, full 1,020,264,448 B at the next, ~200 ms
+apart), but per-sheet entry dumps cannot split PNG decode
+(load_image) from texture creation (create_textures_from_tile_atlas:
+5 variants, 4 via apply_color_filter copies). This adds two
+measurement-only dump_mi_stats() calls per sheet: after load_image
+and after the texture loop. The 100 ms sampler's reserved
+transitions then bracket the burst phase. No allocation or gameplay
+behavior changes; no-op off the web/mimalloc pair.
+
+Apply after milestone-sheets, before save-chunk. A/B pending: phase
+transitions must bracket the burst with turnDelta 21 and identical
+screenshots; the pixel-release fix gates on the phase.
+
+---
+diff --git a/src/cata_tiles.cpp b/src/cata_tiles.cpp
+index 42a7b30..3fa37c4 100644
+--- a/src/cata_tiles.cpp
++++ b/src/cata_tiles.cpp
+@@ -533,6 +533,8 @@ void tileset_cache::loader::load_tileset( const cata_path &img_path, const bool
+     cata_assert( sprite_width > 0 );
+     cata_assert( sprite_height > 0 );
+     const SDL_Surface_Ptr tile_atlas = load_image( img_path.get_unrelative_path().u8string().c_str() );
++    // [CDDA-BROWSER] (change #58 experiment) phase dump: after PNG decode.
++    cata_web::dump_mi_stats();
+     cata_assert( tile_atlas );
+     tile_atlas_width = tile_atlas->w;
+ 
+@@ -633,6 +635,8 @@ void tileset_cache::loader::load_tileset( const cata_path &img_path, const bool
+         }
+     }
+ 
++    // [CDDA-BROWSER] (change #58 experiment) phase dump: textures done.
++    cata_web::dump_mi_stats();
+     size = expected_tilecount;
+ }
+ 

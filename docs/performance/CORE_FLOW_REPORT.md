@@ -2520,3 +2520,28 @@ UltimateCataclysm sheets total ~82 MiB RGBA per context, so the
 duplication). Next change (#57) targets tileset CPU-pixel release
 (queue item 9): inspect what the loader retains after texture
 upload and release it, gated on this same trajectory.
+
+### Change #57: per-sheet milestone attribution (2026-12-27)
+
+Patch cdda-0I-emscripten-milestone-sheets (after milestone-dumps):
+dump_mi_stats() at tileset_cache::loader::load_tileset entry, per
+sheet. CI run 51977348592 (JSPI), standard protocol: turnDelta **21**,
+elapsed 4237 ms, 7/8 PNGs byte-identical to cand52h (fixture-3-3
+timing slot only).
+
+Sheet transitions (page-clock): first captured entry dump at
+t=20320 ms already reads reserved 617,611,264 B with the +549 MiB
+linear step landing in the same sample interval; by the next captured
+entry (t=20487 ms) reserved is at the final 1,020,264,448 B / peak
+1,069,547,520 B. Later entries (20584..21011 ms) are flat in
+reserved while committed falls (535->462 MB) as filtered copies are
+freed. So the burst is compressed into the first ~300 ms of close-
+context sheet loading - two discrete arena jumps, not gradual
+per-sheet accumulation - even though the active tileset's sheets
+total only ~82 MiB RGBA (UltimateCataclysm, 21 sheets) and the
+renderer is the accelerated opengles2 path (no per-tile software
+texture explosion). Entry dumps cannot split PNG decode from texture
+creation; change #58 adds phase dumps (after load_image, after the
+texture loop) to bracket the burst phase.
+
+Verdict: per-sheet instrumentation **kept** (measurement-only).

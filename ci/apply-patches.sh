@@ -72,6 +72,7 @@ lazy-mods
 mi-stats
 milestone-dumps
 milestone-sheets
+milestone-phases
 save-chunk
 "
 
