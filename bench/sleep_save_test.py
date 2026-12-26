@@ -150,6 +150,7 @@ struct Window {
     void endFsSyncBatch() { --depth; assert(depth >= 0); }
 } window;
 #define EM_ASM(...) __VA_ARGS__
+namespace cata_web { inline void dump_mi_stats() {} }  // change #56 milestone stub
 bool scope_test(int mode) {
 ''' + guard + r'''
     assert(window.depth == 1);
