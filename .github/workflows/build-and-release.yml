@@ -277,6 +277,14 @@ jobs:
         working-directory: cdda
         run: |
           set -euo pipefail
+          # change #64: memory64 needs a fresh wasm64 sysroot build; the
+          # default shared EM_CACHE then races across parallel shards
+          # (measured: 'attempt to lock the cache' in run 51985546274).
+          # Scope the cache per shard when memory64 is on.
+          if [ -n "${CDDA_MEMORY64:-}" ]; then
+            export EM_CACHE="$RUNNER_TEMP/emcache-${{ matrix.backend }}-${{ matrix.shard }}"
+            rm -rf "$EM_CACHE"; mkdir -p "$EM_CACHE"
+          fi
           source "$EMSDK/emsdk_env.sh"
           bash ../ci/build-shard.sh \
             "${{ matrix.shard }}" \
