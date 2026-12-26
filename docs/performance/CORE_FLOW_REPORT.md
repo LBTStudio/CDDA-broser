@@ -2545,3 +2545,35 @@ creation; change #58 adds phase dumps (after load_image, after the
 texture loop) to bracket the burst phase.
 
 Verdict: per-sheet instrumentation **kept** (measurement-only).
+
+### Change #58: per-phase attribution (decode vs textures) (2026-12-27)
+
+Patch cdda-0I-emscripten-milestone-phases (after milestone-sheets):
+dump_mi_stats() after load_image (PNG decode) and after the texture
+loop, per sheet. CI run 51981741264 (JSPI), standard protocol:
+turnDelta **21**, elapsed 4293 ms, **8/8 PNGs byte-identical** to
+cand52h.
+
+Phase transitions (page-clock): entry-of-sheet-1 dump captured at
+t=21869 ms reads reserved 617,611,264 B; the next dump at t=22772 ms
+(decode-complete of sheet 2) reads 715,128,832 B **simultaneously**
+with the +549 MiB linear-memory step to its 1,259 MiB plateau; the
+following dump (t=23089 ms) reads the final 1,020,264,448 B / peak
+1,069,547,520 B. Committed falls through the loading phase
+(535->451 MB) as filtered surface copies are freed, then grows again
+afterwards (620 MB at 28.7 s). The reserved increments
+(+97.5 MB, +305.3 MB) do not match any single surface copy (largest
+sheet RGBA 27.8 MiB; five variants ~139 MiB for normal.png), and the
+total reserved delta (+885 MB) exceeds the linear-memory growth
+(+549 MiB) - segment reservation for the texture/surface churn, not
+live bytes. Either phase could carry the jumps at 100 ms sampling,
+but the decode-complete coincidence with the linear step and the
+falling committed afterwards points at texture creation/upload as
+the churn source, with decode as the trigger interval.
+
+Verdict: phase instrumentation **kept** (measurement-only). The
+attribution chain #56->#57->#58 is complete enough to gate the fix:
+the live-data footprint is small (~82 MiB surfaces + GPU textures),
+so #59 releases retained CPU surfaces after upload where the loader
+holds them, measured on this same trajectory (reserved/reservedPeak
+must fall with turnDelta 21 and identical screenshots).
