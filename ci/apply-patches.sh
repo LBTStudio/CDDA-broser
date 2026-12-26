@@ -73,6 +73,7 @@ mi-stats
 milestone-dumps
 milestone-sheets
 milestone-phases
+glyph-cap
 save-chunk
 "
 
