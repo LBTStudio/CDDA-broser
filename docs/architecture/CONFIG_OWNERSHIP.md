@@ -22,6 +22,7 @@ owner — the map cannot silently rot.
 | `CDDA_LINK_OPT` | `.github/workflows/build-and-release.yml` | workflow input | `ci/tune-makefile.sh`, `ci/link.sh`, `ci/link-fingerprint.sh`, `scripts/build-local.sh` |
 | `CDDA_LAZY_DATA_EXCLUDE` | `ci/prepare-data.sh` | env flag (default 0) | `ci/prepare-data.sh` (change #48 experiment) |
 | `CDDA_LAZY_MODS` | `ci/prepare-data.sh` | env flag (default 0) | `ci/prepare-data.sh` (change #51 experiment) |
+| `CDDA_MEMORY64` | `.github/workflows/build-and-release.yml` | workflow env (experiment, default off) | `ci/tune-makefile.sh` (change #64) |
 | `CDDA_MAKE_ARGS` | `ci/make-args.sh` | make argument array | `ci/build-shard.sh`, `ci/link.sh`, `ci/shard-plan.sh`, `ci/link-fingerprint.sh`, `ci/prepare-bundle.sh`, `scripts/build-local.sh` |
 | `CDDA_MAKE_JOBS` | `ci/make-args.sh` | make parallelism | `ci/build-shard.sh`, `ci/link.sh` |
 | `CDDA_TARGET_JS` | `ci/make-args.sh` | artifact name | `ci/link.sh`, `ci/prepare-bundle.sh`, `ci/stage-site.sh`, `scripts/build-local.sh` |

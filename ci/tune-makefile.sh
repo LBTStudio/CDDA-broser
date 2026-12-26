@@ -403,6 +403,16 @@ if [ "$CDDA_RUNTIME_BACKEND" = "jspi" ]; then
         sed -i '/LDFLAGS += -sPTHREAD_POOL_SIZE=4/a\  LDFLAGS += -sMALLOC=mimalloc' Makefile
     fi
     grep -q -- '-sMALLOC=mimalloc' Makefile
+    # change #64 (experiment, default off via CDDA_MEMORY64): 64-bit
+    # linear memory. Requires recompiling every TU (compile flags), so
+    # it lands in EMCC_COMMON_FLAGS, not LDFLAGS; emsdk 4.0.x only.
+    if [ -n "${CDDA_MEMORY64:-}" ]; then
+        if ! grep -q -- '-sMEMORY64=1' Makefile; then
+            sed -i '/EMCC_COMMON_FLAGS += -sMALLOC=mimalloc/d' Makefile
+            sed -i '/LDFLAGS += -sMALLOC=mimalloc/a\  EMCC_COMMON_FLAGS += -sMEMORY64=1' Makefile
+        fi
+        grep -q -- '-sMEMORY64=1' Makefile
+    fi
     # change #52: there is NO flag that enables mimalloc stats here.
     # emsdk 3.1.51 vendors mimalloc 2.0.x (no mi_stats_get snapshot API;
     # that arrived in 2.1), and Emscripten builds system libraries with
