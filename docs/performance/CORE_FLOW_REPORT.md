@@ -2898,3 +2898,30 @@ levers visible in the names: `cast_*_zlight_segment` takes a
 ~70 KiB each) and `map::apparent_light_helper` / `ambient_light_at`
 walk per-tile fields; any improvement must preserve identical light
 values and no turn delay.
+
+### Change #67: apparent_light_helper invariant hoist - built, measured, reverted (2026-12-29)
+
+Patch cdda-0I-emscripten-light-hoist (since removed): hoisted
+u.pos_bub()/u.unimpaired_range() out of the 8-neighbour loop in
+map::apparent_light_helper (the top CDP self-time function, 4.9%) and
+cached the per-neighbour camera/seen cache reads. CI run 52619119274
+(JSPI); measured across three protocols:
+
+| condition | turnDelta | elapsed ms (base -> cand) | longTask total | 39094 ms | 39085 ms |
+|---|---|---|---|---|---|
+| standard move | 21 -> 21 | 4293 -> 4462 | 11797 -> 11269 | - | - |
+| 200 creatures + move | 10 -> 10 | 4111 -> 4920 | 10704 -> 10621 | 137.9 -> 116.8 | 99.9 -> 146.1 |
+| 200 creatures + sleep | 0 -> 0 | 4435 -> 4089 | 11288 -> 11943 | - | 165.7 -> 126.6 |
+
+reserved/reservedPeak identical (1,020,264,448 / 1,069,547,520 B);
+standard-move PNGs 8/8 identical. Only 39094 improved in the
+populated-move run while ambient_light_at (39085) and
+is_transparent_wo_fields (39093) rose more; longTask totals stayed
+within session noise and populated-move elapsed worsened ~20%. The
+compiler already hoists the invariants under -O1, so the extra locals
+only perturb register allocation in a hot function.
+
+Verdict: **reverted** (manifest + patch removed). This is the second
+measured attempt on the lightmap cluster (#45 visibility-scan fusion
+was also reverted); the cluster is upstream-optimal for this build's
+call pattern without changing visibility semantics.

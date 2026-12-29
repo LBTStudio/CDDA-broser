@@ -73,7 +73,6 @@ mi-stats
 milestone-dumps
 milestone-sheets
 milestone-phases
-light-hoist
 save-chunk
 "
 
