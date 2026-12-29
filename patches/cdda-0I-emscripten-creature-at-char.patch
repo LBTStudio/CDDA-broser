@@ -1,0 +1,88 @@
+CDDA 0.I browser: specialize creature_at<Character> to skip the monster
+map probe (change #70 experiment).
+
+The populated (200 monsters + continuous movement) CDP profile shows
+creature_tracker::creature_at<Character> at ~0.9-1.4% self time. The
+generic template always calls find(p) on the monster map first, then
+dynamic_cast<Character*>(mon_ptr.get()) - which is always null because
+monsters are not Characters on 0.I (ridden monsters return nullptr for
+T=Character by the std::is_same guard). This explicit specialization
+checks only the avatar and active_npc in the same order as the generic
+template, returning the identical pointer (or nullptr) with no monster-
+map lookup and no dynamic_cast on populated maps. No gameplay change,
+no turn delay.
+
+Apply after milestone-phases, before save-chunk. A/B pending: standard
+protocol (turnDelta 21, PNGs identical) + 200-creature move/sleep
+profiles must show lower creature_at self time and longTaskMs, else
+revert.
+
+---
+diff --git a/src/creature_tracker.cpp b/src/creature_tracker.cpp
+index 22de88c..d52aea7 100644
+--- a/src/creature_tracker.cpp
++++ b/src/creature_tracker.cpp
+@@ -472,6 +472,50 @@ void creature_tracker::flood_fill_zone( const Creature &origin )
+     }
+ }
+ 
++// [CDDA-BROWSER] (change #70 experiment) explicit specialization for
++// Character: the generic template first probes the monster map (find(p)),
++// which is O(1) hash but useless when only an avatar/NPC can satisfy T,
++// and every monster hit pays a dynamic_cast<Character*> that always
++// returns null on 0.I (monsters are not ridden by Characters here).
++// This specialization checks the avatar and active_npc only - identical
++// result, no monster-map lookup on populated maps.
++template<>
++Character *creature_tracker::creature_at<Character>( const tripoint_abs_ms &p,
++        bool /*allow_hallucination*/ )
++{
++    avatar &you = get_avatar();
++    if( p == you.pos_abs() ) {
++        return &you;
++    }
++    for( auto &cur_npc : active_npc ) {
++        if( cur_npc->pos_abs() == p && !cur_npc->is_dead() ) {
++            return cur_npc.get();
++        }
++    }
++    return nullptr;
++}
++
++template<>
++Character *creature_tracker::creature_at<Character>( const tripoint_bub_ms &p,
++        bool allow_hallucination )
++{
++    return creature_at<Character>( get_map().get_abs( p ), allow_hallucination );
++}
++
++template<>
++const Character *creature_tracker::creature_at<Character>( const tripoint_abs_ms &p,
++        bool allow_hallucination ) const
++{
++    return const_cast<creature_tracker *>( this )->creature_at<Character>( p, allow_hallucination );
++}
++
++template<>
++const Character *creature_tracker::creature_at<Character>( const tripoint_bub_ms &p,
++        bool allow_hallucination ) const
++{
++    return creature_at<Character>( get_map().get_abs( p ), allow_hallucination );
++}
++
+ template<typename T>
+ const T *creature_tracker::creature_at( const tripoint_bub_ms &p, bool allow_hallucination ) const
+ {
+@@ -498,12 +542,6 @@ template const avatar *creature_tracker::creature_at<avatar>( const tripoint_bub
+ template const avatar *creature_tracker::creature_at<avatar>( const tripoint_abs_ms &, bool ) const;
+ template avatar *creature_tracker::creature_at<avatar>( const tripoint_bub_ms &, bool );
+ template avatar *creature_tracker::creature_at<avatar>( const tripoint_abs_ms &, bool );
+-template const Character *creature_tracker::creature_at<Character>( const tripoint_bub_ms &,
+-        bool ) const;
+-template const Character *creature_tracker::creature_at<Character>( const tripoint_abs_ms &,
+-        bool ) const;
+-template Character *creature_tracker::creature_at<Character>( const tripoint_bub_ms &, bool );
+-template Character *creature_tracker::creature_at<Character>( const tripoint_abs_ms &, bool );
+ template const Creature *creature_tracker::creature_at<Creature>( const tripoint_bub_ms &,
+         bool ) const;
+ template const Creature *creature_tracker::creature_at<Creature>( const tripoint_abs_ms &,

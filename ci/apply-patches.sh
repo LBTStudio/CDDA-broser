@@ -69,6 +69,8 @@ input-queue-cap
 defer-bound-5
 free-boot-data
 lazy-mods
+creature-at-char
+sees-light-hoist
 save-chunk
 "
 
