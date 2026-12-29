@@ -1,0 +1,51 @@
+CDDA 0.I browser: reuse scratch surface for tileset color filters
+(change #66 experiment).
+
+apply_color_filter allocated a fresh full-size 32-bit surface for
+every filtered variant of every sheet (4 variants x 21 sheets x
+contexts) and freed it immediately after upload. Changes #56-#58
+attributed the load burst (+549 MiB linear step, +885 MB mimalloc
+reserved delta against ~82 MiB of live pixels) to exactly this
+create/free churn. This returns a reference to a thread-local
+reused scratch surface instead; the sole caller
+(create_textures_from_tile_atlas) uploads synchronously via
+CreateTextureFromSurface, which copies pixels, so results are
+pixel-identical and only allocation churn is removed.
+
+Apply after milestone-phases, before save-chunk. A/B pending:
+standard protocol (turnDelta 21, PNGs identical) must show
+reserved/reservedPeak and the linear step falling, else revert.
+
+---
+diff --git a/src/cata_tiles.cpp b/src/cata_tiles.cpp
+index 3fa37c4..15791d8 100644
+--- a/src/cata_tiles.cpp
++++ b/src/cata_tiles.cpp
+@@ -431,12 +431,24 @@ static void get_tile_information( const cata_path &config_path, std::string &jso
+ }
+ 
+ template<typename PixelConverter>
+-static SDL_Surface_Ptr apply_color_filter( const SDL_Surface_Ptr &original,
++static const SDL_Surface_Ptr &apply_color_filter( const SDL_Surface_Ptr &original,
+         PixelConverter pixel_converter )
+ {
+     cata_assert( original );
+-    SDL_Surface_Ptr surf = create_surface_32( original->w, original->h );
+-    cata_assert( surf );
++    // [CDDA-BROWSER] (change #66 experiment) reuse a thread-local scratch
++    // surface across filter calls instead of allocating a fresh full-size
++    // surface per variant: the load burst measured in changes #56-#58 is
++    // exactly this repeated create/free churn (4 filtered variants x
++    // every sheet), which inflates mimalloc segment reservation without
++    // any live bytes. The sole caller uploads synchronously
++    // (CreateTextureFromSurface copies pixels), so returning a reference
++    // to the reused scratch is safe and pixel-identical.
++    thread_local SDL_Surface_Ptr scratch;
++    if( !scratch || scratch->w != original->w || scratch->h != original->h ) {
++        scratch = create_surface_32( original->w, original->h );
++        cata_assert( scratch );
++    }
++    const SDL_Surface_Ptr &surf = scratch;
+     throwErrorIf( SDL_BlitSurface( original.get(), nullptr, surf.get(), nullptr ) != 0,
+                   "SDL_BlitSurface failed" );
+ 
