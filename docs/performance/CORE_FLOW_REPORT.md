@@ -2862,3 +2862,39 @@ and mimalloc segment reservation dominate.
 Verdict: **reverted** (manifest entry and patch file removed). This
 closes the "temporary surface churn" hypothesis with a measured no-op
 in the direction of retaining less memory, not more.
+
+### Real-play heaviest workload: CDP profile with name section (2026-12-29)
+
+Harness fixes (commit 757b5f7): CDP Profiler.timeDeltas is in
+microseconds, not milliseconds (the earlier aggregation inflated totals
+1000x). High-load measurement environment added:
+- `sleep_z200` fixture (200 cloaked zombies) + CDP `profile`: total
+  4374 ms, idle 47.1%, longTask 11,011 ms / 30 over-100 ms;
+  reserved 1,020,264,448 B / peak 1,069,547,520 B unchanged.
+- `move` burst + CDP `profile`: total 4262 ms, idle 50.6%, longTask
+  10,976 ms / 32 over-100 ms; turnDelta 21, PNGs identical.
+
+Name-section build (CI run 52612914067, emit_name_section=true;
+84,535 wasm function names) resolves the hot indices from the burst
+profile:
+
+| wasm index | function | self share |
+|---|---|---|
+| 39094 | map::apparent_light_helper(level_cache, p) | 4.9% (207 ms) |
+| 39093 | map::is_transparent_wo_fields(p) | 4.3% (185 ms) |
+| 39085 | map::ambient_light_at(p) | 3.2% (135 ms) |
+| 39086 | map::build_sunlight_cache(int) | 1.7% (74 ms) |
+| 8384 | vector<string>::__emplace_back_slow_path<JsonValue&> | 1.2% (52 ms) |
+| 8327 | tileset::tile_ids_by_season hash find<string> | 0.9% (37 ms) |
+| 8403 | cata_tiles::apply_vision_effects | 0.5% (23 ms) |
+| 65192/65195/65196 | cast_vertical/horizontal_zlight_segment<..., mdarray<...,132,132>[21]> | 0.5%+0.7%+0.6% |
+
+The heaviest real-play workload is therefore the visibility/lightmap
+cluster (~18% self time across the named functions), consistent with
+the earlier named movement-window profile (update_visibility_cache
+17.9% + build_seen_cache 5.3% + generate_lightmap 5.1%). Low-level
+levers visible in the names: `cast_*_zlight_segment` takes a
+`std::array<mdarray<float,132,132>*,21>` (21 z-level planes of
+~70 KiB each) and `map::apparent_light_helper` / `ambient_light_at`
+walk per-tile fields; any improvement must preserve identical light
+values and no turn delay.
