@@ -663,7 +663,8 @@ async function main() {
       const deltas = prof.profile.timeDeltas || [];
       let total = 0;
       prof.profile.samples.forEach((id, i) => {
-        const dt = deltas[i] ?? 0;
+        // CDP Profiler.timeDeltas is in microseconds; report milliseconds.
+        const dt = ( deltas[i] ?? 0 ) / 1000;
         total += dt;
         const node = nodes.get(id);
         const key = (node?.callFrame.functionName || '(unknown)') + ' @ ' +
@@ -717,7 +718,8 @@ async function main() {
       const deltas = prof.profile.timeDeltas || [];
       let total = 0;
       prof.profile.samples.forEach((id, i) => {
-        const dt = deltas[i] ?? 0;
+        // CDP Profiler.timeDeltas is in microseconds; report milliseconds.
+        const dt = ( deltas[i] ?? 0 ) / 1000;
         total += dt;
         const node = nodes.get(id);
         const key = (node?.callFrame.functionName || '(unknown)') + ' @ ' +
