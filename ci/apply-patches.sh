@@ -74,6 +74,7 @@ milestone-dumps
 milestone-sheets
 milestone-phases
 creature-at-char
+sees-light-hoist
 save-chunk
 "
 
