@@ -78,7 +78,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/main.cpp` | `idbfs-debounce` → `runtime-efficiency` → `browser-runtime` |
 | `src/map.cpp` | `browser-runtime` → `large-entity-churn` → `visibility-zlevel-slice` → `lightmap-input-latch` → `input-burst-defer` → `held-repeat-defer` →`lm-pos-latch` →`defer-bound-5` →`save-chunk` |
 | `src/mapbuffer.cpp` | `browser-runtime` → `mapbuffer-fixed-arrays` |
-| `src/lightmap.cpp` | `turn-slice-yield` → `clairvoyance-field-gate`    |
+| `src/lightmap.cpp` | `turn-slice-yield` → `clairvoyance-field-gate` → `light-hoist` |
 | `src/mapgen.cpp` | `world-yield` → `activity-and-ime` → `mapgen-phase-counting-sort` |
 | `src/savegame.cpp` | `snapshot-sharing` → `save-chunk` |
 | `src/overmap.cpp` | `world-yield` → `activity-and-ime` → `overmap-safe-zone-scan` |
