@@ -69,7 +69,7 @@ reason to keep patch responsibilities narrow rather than adding a new patch that
 | `src/cata_web_yield.cpp` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime`  →`free-boot-data`  →`lazy-mods`  →`mi-stats` |
 | `src/cata_web_yield.h` | `activity-and-ime` → `runtime-efficiency` → `browser-runtime`   →`free-boot-data`  →`lazy-mods`  →`mi-stats` |
 | `src/character.cpp` | `runtime-efficiency` → `visible-creature-position-cache` |
-| `src/creature_tracker.cpp` | `snapshot-sharing` → `large-entity-churn`  |
+| `src/creature_tracker.cpp` | `snapshot-sharing` → `large-entity-churn` → `creature-at-char` |
 | `src/do_turn.cpp` | `activity-and-ime` → `activity-perf` → `runtime-efficiency` → `browser-runtime` → `autosave-input-defer`  →`free-boot-data`   →`mi-stats` |
 | `src/game.cpp` | `world-yield` → `activity-and-ime` → `runtime-efficiency` → `snapshot-sharing` → `milestone-dumps` |
 | `src/init.cpp` | `init-yield` → `activity-and-ime` |
