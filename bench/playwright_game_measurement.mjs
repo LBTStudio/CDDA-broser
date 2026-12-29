@@ -17,7 +17,10 @@ if (!fs.existsSync(path.join(bundle, 'index.html'))) throw new Error('Missing bu
 if (!['read4', 'read', 'sleep', 'move'].includes(scenario)) throw new Error('Unsupported scenario: ' + scenario);
 if (!['game', 'software', 'opengles2'].includes(renderer)) throw new Error('Unsupported renderer: ' + renderer);
 if (!Number.isInteger(population) || population < 0 || population > 200) throw new Error('Population must be an integer between 0 and 200');
-if (population !== 0 && scenario !== 'sleep') throw new Error('Monster population stress is only valid for the sleep scenario');
+// change #68: allow populated movement stress (many creatures + continuous
+// movement) as well as multi-turn sleep observation, preserving the same
+// fixture/profile path for both.
+if (population !== 0 && scenario !== 'sleep' && scenario !== 'move') throw new Error('Monster population stress is only valid for the sleep and move scenarios');
 
 const outputRoot = path.resolve('bench/out/browser-measurement');
 const cpuThrottleArg = Number(process.argv[7] ?? '0');
