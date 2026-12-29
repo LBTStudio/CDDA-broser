@@ -19,7 +19,7 @@ revert.
 
 ---
 diff --git a/src/creature_tracker.cpp b/src/creature_tracker.cpp
-index 22de88c..1d94b34 100644
+index 22de88c..d52aea7 100644
 --- a/src/creature_tracker.cpp
 +++ b/src/creature_tracker.cpp
 @@ -472,6 +472,50 @@ void creature_tracker::flood_fill_zone( const Creature &origin )
@@ -58,14 +58,14 @@ index 22de88c..1d94b34 100644
 +
 +template<>
 +const Character *creature_tracker::creature_at<Character>( const tripoint_abs_ms &p,
-+        bool allow_hallucination )
++        bool allow_hallucination ) const
 +{
 +    return const_cast<creature_tracker *>( this )->creature_at<Character>( p, allow_hallucination );
 +}
 +
 +template<>
 +const Character *creature_tracker::creature_at<Character>( const tripoint_bub_ms &p,
-+        bool allow_hallucination )
++        bool allow_hallucination ) const
 +{
 +    return creature_at<Character>( get_map().get_abs( p ), allow_hallucination );
 +}
