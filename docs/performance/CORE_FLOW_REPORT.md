@@ -2837,3 +2837,28 @@ and adds a re-render cliff if a long session ever hits it; if a
 long-session trajectory later shows the cache growing past the cap,
 revisit with the sampler evidence. This closes #62's inspection-only
 verdict with a measured one, in the direction of no-op.
+
+### Change #66: scratch-surface reuse in color filters - built, measured, reverted (2026-12-29)
+
+Patch cdda-0I-emscripten-filter-scratch (since removed from the
+manifest): apply_color_filter returned a const reference to a
+thread-local reused 32-bit SDL_Surface instead of allocating a fresh
+surface per filtered variant; the sole caller uploads synchronously.
+CI run 52609659008 (JSPI), standard protocol: turnDelta **21**,
+elapsed 4765 ms, 7/8 PNGs byte-identical to cand52h (fixture-3-3
+timing slot).
+
+Measured effect: **none**. reservedCurrent
+(1,020,264,448 B), the +549 MiB linear step and its timing relative to
+newgameAt are identical to baseline; reservedPeak actually rose from
+1,069,547,520 B to 1,083,179,008 B and committedPeak from ~645 MB to
+680,853,504 B (within/marginally above session spread), and elapsed
+did not improve. Retaining one large scratch surface across all
+sheets adds a persistent buffer, which is why the peak did not shrink.
+The load burst is therefore not driven by the per-variant temporary
+surface allocation alone - the underlying SDL_Texture/GPU-side upload
+and mimalloc segment reservation dominate.
+
+Verdict: **reverted** (manifest entry and patch file removed). This
+closes the "temporary surface churn" hypothesis with a measured no-op
+in the direction of retaining less memory, not more.

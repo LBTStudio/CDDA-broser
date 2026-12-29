@@ -73,7 +73,6 @@ mi-stats
 milestone-dumps
 milestone-sheets
 milestone-phases
-filter-scratch
 save-chunk
 "
 
