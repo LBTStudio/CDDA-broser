@@ -2283,3 +2283,74 @@ Every remaining component is 4-18% with no safe skip: the simulation
 body is the plateau, and the structural options (worker, renderer
 batching, AI incrementalization) require the design decision recorded
 in STRUCTURAL_PLAN.md section 7.
+
+## Deployed before/after report (2026-12-30, PR #107 / main d68980c)
+
+This supersedes the 2026-12-27 instrumentation-only disposition. After
+the compatibility-preserving queue (#65-#71) was built and measured
+under the identical standard protocol plus the new 200-creature
+load scenarios, two changes showed reproducible wins and were merged
+to main (PR #107, commit d68980c) and deployed to GitHub Pages
+(workflow run 52637293916, dual backend, Deploy to GitHub Pages
+success; public cataclysm-tiles-jspi.js HTTP 200).
+
+### Deployed changes (only measured wins)
+
+| # | patch | mechanism | compatibility |
+|---|---|---|---|
+| #70 | cdda-0I-emscripten-creature-at-char.patch | explicit `creature_at<Character>` specialization (const + non-const) skips the monster-map `find(p)` and the always-null `dynamic_cast<Character*>` on populated maps | result-identical |
+| #71 | cdda-0I-emscripten-sees-light-hoist.patch | `Creature::sees` computes `ambient_light_at(t)` and `natural_light_level_cache` once instead of up to three times | result-identical |
+
+Instrumentation from #52-#58 stays on perf/core-flow-baseline only
+(not shipped to main). #65 (glyph cache cap), #66 (scratch-surface
+reuse), #67 (apparent_light_helper invariant hoist) and #70's
+const-specialization compile fix are recorded in previous sections;
+#65-#67 were measured no-op/worse and reverted.
+
+### Before (deployed main 7dd1a6a, i.e. through change #51) vs After (deployed main d68980c)
+
+All numbers measured on the JSPI pair with the identical harness
+(CDP timeDeltas fixed in commit 757b5f7; name section run
+52612914067; populated scenarios enabled in commit 11a9c90).
+
+| condition | turnDelta | longTask total (before → after) | over100 | elapsed ms (before → after) |
+|---|---|---|---|---|
+| standard move (21 turns) | 21 → 21 | 11,797 → **9,719 ms (-17.6%)** | 32 → 31 | 4,293 → 4,296 |
+| standard move, #70 alone | 21 → 21 | 11,797 → **9,657 ms (-18.1%)** | 32 → 29 | 4,293 → 4,164 |
+| 200 creatures + continuous move | 10 → 10 | 10,704 → **8,870 ms (-17.1%)** | 29 → 27 | 4,111 → **3,884 (-5.5%)** |
+| 200 creatures + multi-turn sleep | 0 → 0 | 11,288 → **9,337 ms (-17.3%)** | 34 → 28 | 4,435 → **4,147 (-6.5%)** |
+
+Screenshots: standard move 8/8 PNGs byte-identical in both #70 and
+#70+#71; populated runs vary only in the known timing-sensitive
+overlay slots. Gameplay results (turnDelta, save snapshots) unchanged.
+
+Memory telemetry (instrumented perf branch, unchanged by #70/#71):
+MEMFS resident 90,641,444 B / 3,229 files (census on bundle-change52f),
+`.data` 50,826,746 B, wasm linear steady 1,320,157,184 B,
+mimalloc reserved current/peak 1,020,264,448 / 1,069,547,520 B,
+committed ~600-655 MB, resets/purges 0. No memory-number regression
+was introduced by the deployed changes; the gain is CPU/long-task
+throughput on populated maps and on the standard 21-turn drain.
+
+### Heaviest real-play workload (measured, named)
+
+With the name-section wasm (CI run 52612914067), the burst CDP
+profile resolves the top self-time functions to the visibility /
+lightmap cluster: `map::apparent_light_helper` 3.2-4.9%,
+`map::ambient_light_at` 2.3-3.6%, `map::is_transparent_wo_fields`
+1.2-4.3%, `map::build_sunlight_cache` 1.2-1.7%,
+`cast_*_zlight_segment` ~1.8%. The populated runs additionally show
+`creature_at<Character>` (~0.9-1.4%) and `parrot_common(monster*)`
+(1.2%), which is why #70/#71 targeted the creature/light boundary
+and delivered the measured longTask reductions above.
+
+### Remaining items
+
+- The 50% queue-drain throughput target is still unmet (measured
+  -17.6% longTask on the standard protocol; the remaining body is
+  the visibility/lightmap cluster, where #45 and #67 were reverted
+  with measured no-ops).
+- User real-device hold/mash retest and remaining-tile count remain
+  pending (no numbers received).
+- Full compatibility-preserving rewrite options (Rust/TS/OPFS/
+  server-authoritative) were explicitly excluded by the user.
