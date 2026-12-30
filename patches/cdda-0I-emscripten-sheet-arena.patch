@@ -19,55 +19,42 @@ revert.
 
 ---
 diff --git a/src/cata_tiles.cpp b/src/cata_tiles.cpp
-index 3fa37c4..899ac92 100644
+index 3fa37c4..b943b78 100644
 --- a/src/cata_tiles.cpp
 +++ b/src/cata_tiles.cpp
-@@ -430,12 +430,42 @@ static void get_tile_information( const cata_path &config_path, std::string &jso
+@@ -430,13 +430,27 @@ static void get_tile_information( const cata_path &config_path, std::string &jso
      }
  }
  
-+// [CDDA-BROWSER] (change #72 experiment) sheet-scoped pixel buffer for
-+// temporary color-filter surfaces. SDL_Surface owns its pixel allocation
-+// via SDL_malloc; repeated full-sheet alloc/free across 4 variants x every
-+// sheet caused the mimalloc segment reservation burst measured in #56-#58.
-+// One caller-owned buffer per sheet, reused by all variants and freed when
-+// the sheet finishes (no persistent scratch - unlike the reverted #66).
++// [CDDA-BROWSER] (change #72 experiment) one sheet-scoped SDL surface
++// reused by all four filtered variants of a sheet, released when
++// load_tileset returns (no persistent scratch - unlike reverted #66).
 +struct sheet_scratch {
-+    std::vector<uint8_t> pixels;
-+    static SDL_Surface_Ptr make_surface( int w, int h, uint8_t *buf )
++    SDL_Surface_Ptr surf;
++    void ensure( int w, int h )
 +    {
-+#if SDL_BYTEORDER == SDL_BIG_ENDIAN
-+        return SDL_Surface_Ptr( SDL_CreateRGBSurfaceFrom( buf, w, h, 32, w * 4,
-+                                0xFF000000, 0x00FF0000, 0x0000FF00, 0x000000FF ),
-+                                []( SDL_Surface *s ) { SDL_FreeSurface( s ); } );
-+#else
-+        return SDL_Surface_Ptr( SDL_CreateRGBSurfaceFrom( buf, w, h, 32, w * 4,
-+                                0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000 ),
-+                                []( SDL_Surface *s ) { SDL_FreeSurface( s ); } );
-+#endif
-+    }
-+    SDL_Surface_Ptr surface( int w, int h )
-+    {
-+        const size_t need = static_cast<size_t>( w ) * static_cast<size_t>( h ) * 4;
-+        if( pixels.size() < need ) {
-+            pixels.resize( need );
++        if( !surf || surf->w != w || surf->h != h ) {
++            surf = create_surface_32( w, h );
++            cata_assert( surf );
 +        }
-+        return make_surface( w, h, pixels.data() );
 +    }
 +};
 +
  template<typename PixelConverter>
- static SDL_Surface_Ptr apply_color_filter( const SDL_Surface_Ptr &original,
+-static SDL_Surface_Ptr apply_color_filter( const SDL_Surface_Ptr &original,
 -        PixelConverter pixel_converter )
++static const SDL_Surface_Ptr &apply_color_filter( const SDL_Surface_Ptr &original,
 +        PixelConverter pixel_converter, sheet_scratch &scratch )
  {
      cata_assert( original );
 -    SDL_Surface_Ptr surf = create_surface_32( original->w, original->h );
-+    SDL_Surface_Ptr surf = scratch.surface( original->w, original->h );
-     cata_assert( surf );
+-    cata_assert( surf );
++    scratch.ensure( original->w, original->h );
++    const SDL_Surface_Ptr &surf = scratch.surf;
      throwErrorIf( SDL_BlitSurface( original.get(), nullptr, surf.get(), nullptr ) != 0,
                    "SDL_BlitSurface failed" );
-@@ -490,7 +520,7 @@ void tileset_cache::loader::copy_surface_to_texture( const SDL_Surface_Ptr &surf
+ 
+@@ -490,7 +504,7 @@ void tileset_cache::loader::copy_surface_to_texture( const SDL_Surface_Ptr &surf
  }
  
  void tileset_cache::loader::create_textures_from_tile_atlas( const SDL_Surface_Ptr &tile_atlas,
@@ -76,7 +63,7 @@ index 3fa37c4..899ac92 100644
  {
      cata_assert( tile_atlas );
  
-@@ -512,8 +542,8 @@ void tileset_cache::loader::create_textures_from_tile_atlas( const SDL_Surface_P
+@@ -512,8 +526,8 @@ void tileset_cache::loader::create_textures_from_tile_atlas( const SDL_Surface_P
              // TODO: Move it inside apply_color_filter.
              copy_surface_to_texture( tile_atlas, offset, *tile_values );
          } else {
@@ -87,17 +74,16 @@ index 3fa37c4..899ac92 100644
          }
      }
  }
-@@ -535,6 +565,9 @@ void tileset_cache::loader::load_tileset( const cata_path &img_path, const bool
+@@ -535,6 +549,8 @@ void tileset_cache::loader::load_tileset( const cata_path &img_path, const bool
      const SDL_Surface_Ptr tile_atlas = load_image( img_path.get_unrelative_path().u8string().c_str() );
      // [CDDA-BROWSER] (change #58 experiment) phase dump: after PNG decode.
      cata_web::dump_mi_stats();
-+    // [CDDA-BROWSER] (change #72 experiment) sheet-scoped pixel buffer:
-+    // lives until this sheet's textures are uploaded, then is released.
++    // [CDDA-BROWSER] (change #72 experiment) sheet-scoped scratch surface.
 +    sheet_scratch scratch;
      cata_assert( tile_atlas );
      tile_atlas_width = tile_atlas->w;
  
-@@ -628,7 +661,7 @@ void tileset_cache::loader::load_tileset( const cata_path &img_path, const bool
+@@ -628,7 +644,7 @@ void tileset_cache::loader::load_tileset( const cata_path &img_path, const bool
          const SDL_Surface_Ptr &surf_to_use = smaller_surf ? smaller_surf : tile_atlas;
          cata_assert( surf_to_use );
  
