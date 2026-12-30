@@ -1,0 +1,76 @@
+CDDA 0.I browser: integer-only WASM SIMD transparency gate in
+apply_color_filter (change #74 experiment).
+
+apply_color_filter scans 32-bit SDL_Color pixels (RGBA bytes); the
+majority of tileset pixels are fully transparent (alpha == 0) and are
+skipped before the scalar color converter. With -msimd128, load four
+consecutive pixels as one v128, extract the four alpha bytes by integer
+shuffle, compare equal to zero with integer i32x4_eq, and skip all four
+when the bitmask is 0xF. Surviving pixels go through the exact same
+scalar pixel_converter, so every output byte is bit-identical; no
+floating-point arithmetic is introduced. Scalar fallback retained for
+non-SIMD builds. Gated behind CDDA_SIMD=1 in tune-makefile.sh.
+
+Apply after milestone-phases, before save-chunk. A/B pending: standard
+protocol (turnDelta 21, PNGs identical) + 200-creature move/sleep
+profiles must show lower filter self time / longTaskMs, else revert.
+
+---
+diff --git a/src/cata_tiles.cpp b/src/cata_tiles.cpp
+index 3fa37c4..bdefe68 100644
+--- a/src/cata_tiles.cpp
++++ b/src/cata_tiles.cpp
+@@ -9,6 +9,9 @@
+ #include <cmath>
+ #include <cstdint>
+ #include <cstring>
++#if defined( __wasm_simd128__ )
++#include <wasm_simd128.h>
++#endif
+ #include <filesystem>
+ #include <fstream>
+ #include <functional>
+@@ -442,6 +445,35 @@ static SDL_Surface_Ptr apply_color_filter( const SDL_Surface_Ptr &original,
+ 
+     SDL_Color *pix = static_cast<SDL_Color *>( surf->pixels );
+ 
++#if defined( __wasm_simd128__ )
++    // [CDDA-BROWSER] (change #74 experiment) integer-only SIMD transparency
++    // gate: SDL_Color is 4 bytes (RGBA), so four consecutive pixels form one
++    // v128 of their alpha bytes. Most tileset pixels are fully transparent;
++    // skipping four at once avoids 4 scalar alpha loads/branches while the
++    // surviving pixels go through the exact same scalar pixel_converter.
++    // No floating-point or pixel-value changes.
++    const int total = surf->w * surf->h;
++    int i = 0;
++    for( ; i + 4 <= total; i += 4 ) {
++        const v128_t quad = wasm_v128_load( pix + i );
++        const v128_t alphas = wasm_i32x4_shr(
++                                  wasm_i32x4_shuffle( quad, quad, 3, 7, 11, 15 ), 24 );
++        const int mask = wasm_i32x4_bitmask( wasm_i32x4_eq( alphas, wasm_i32x4_splat( 0 ) ) );
++        if( mask == 0xF ) {
++            continue;
++        }
++        for( int k = 0; k < 4; ++k ) {
++            if( !( mask & ( 1 << k ) ) ) {
++                pix[i + k] = pixel_converter( pix[i + k] );
++            }
++        }
++    }
++    for( ; i < total; ++i ) {
++        if( pix[i].a != 0x00 ) {
++            pix[i] = pixel_converter( pix[i] );
++        }
++    }
++#else
+     for( int y = 0, ey = surf->h; y < ey; ++y ) {
+         for( int x = 0, ex = surf->w; x < ex; ++x, ++pix ) {
+             if( pix->a == 0x00 ) {
+@@ -452,6 +484,7 @@ static SDL_Surface_Ptr apply_color_filter( const SDL_Surface_Ptr &original,
+             *pix = pixel_converter( *pix );
+         }
+     }
++#endif
+ 
+     return surf;
+ }
