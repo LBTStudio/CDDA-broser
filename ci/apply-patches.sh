@@ -73,6 +73,7 @@ mi-stats
 milestone-dumps
 milestone-sheets
 milestone-phases
+sheet-arena
 creature-at-char
 sees-light-hoist
 save-chunk
