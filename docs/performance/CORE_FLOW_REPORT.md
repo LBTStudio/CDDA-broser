@@ -2944,3 +2944,28 @@ compilation) either break the bit-identical result requirement or
 degrade longTask on this codebase. The deployed confirmed wins remain
 #70/#71 (PR #107, main d68980c) with the 2026-12-30 before/after
 report (PR #108, main 6dfdfe6).
+
+### Change #75: OPFS staging for read-only data (IDBFS untouched) - closed (already implemented upstream) (2027-01-01)
+
+Gate finding (source-verified in the shipped glue
+cataclysm-tiles-jspi.js lines 2535-2691): Emscripten's LZ4
+`loadPackage` does **not** materialize the full package into MEMFS. It
+registers one lazy node per file (`LZ4.createNode`, lines 2544-2553)
+carrying only `{compressedData, start, end}`, and `stream_ops.read`
+(lines 2643-2691) decompresses exactly the 64 KiB chunk being read with
+a **2-chunk LRU cache** (`cachedIndexes`/`cachedChunks`). This corrects
+the earlier #47 hypothesis that the stock loader materializes the whole
+package - which is why removing `getPreloadedPackage` (#47) and lazy
+fetching (#49) left residency byte-identical.
+
+Consequently the measured 90,641,444 B resident set is dominated by the
+compressed package itself (50,826,746 B `.data`), two decompressed
+chunks (~128 KiB) and the file-node/metadata tree - not by unread
+expanded files. OPFS staging or a fetch backend would duplicate an
+already-lazy mechanism without shrinking the compressed package.
+IDBFS save persistence (`/home/perf_...`) is a separate mount and was
+never the blocker here.
+
+Verdict: **closed without implementation**, gated by source evidence.
+The remaining compatibility-preserving options in this queue are
+GL command-path reduction (#74b) and tile-atlas consolidation (#76).
