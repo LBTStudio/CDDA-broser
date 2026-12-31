@@ -2969,3 +2969,43 @@ never the blocker here.
 Verdict: **closed without implementation**, gated by source evidence.
 The remaining compatibility-preserving options in this queue are
 GL command-path reduction (#74b) and tile-atlas consolidation (#76).
+
+## Second queue final report: strict result-invariance gate (2027-01-01)
+
+Objective: compatibility-preserving memory/speed improvements only,
+with a bit-identical game-result gate (turnDelta, save snapshots,
+screenshots, visibility/light values, RNG order, no turn delay) and
+no full-rewrite / behavior-changing options. Each candidate was built
+and measured under the standard protocol plus the 200-creature
+continuous-movement and multi-turn sleep CDP profiles.
+
+### Verdicts
+
+| # | candidate | evidence | verdict |
+|---|---|---|---|
+| #72 | sheet-scoped temporary surface (one allocation per sheet, freed at sheet end; fixes #66's persistent scratch) | CI 52829017100; all 4 protocol runs stalled before first save | reverted (d7ee96d) |
+| #73 | `reserve()` in TextJsonObject::get_string_array | CI 52836305637; all conditions stalled while baseline bundle-change70 passed; `TextJsonArray::size()`/`finish()` advances the JSON stream and corrupts parsing | reverted (269918f) |
+| #74 | integer-only WASM SIMD128 alpha==0 gate (`CDDA_SIMD=1`) | CI 52848176136, SIMD opcodes present; boot error overlay + black canvas, PNGs 1/8, 0/8, 1/8 identical, longTask +20.5% std / +18.7% popmove; -msimd128 altered float-loop rounding | reverted (e572e71) |
+| #75 | IDBFS-untouched OPFS staging for read-only data | source-verified: shipped LZ4 `loadPackage` already uses lazy per-file nodes with 2-chunk LRU decompression (glue lines 2535-2691); 90.6 MB resident is mostly the 50.8 MB compressed package, not expanded unread files | closed (already upstream, 4b5e342) |
+| #76 | GL direct command issue (bypass `GLES2_RunCommandQueue`/`QueueCmdFillRects`) | `RENDER_BATCHING` is enabled by default (options.cpp:2711), so those functions ARE SDL's batched execution path; replacing them requires modifying SDL2's GLES2 driver while preserving batch order/blend/texture state bit-for-bit | closed (not feasible under result-invariance gate) |
+| #77 | tile-atlas consolidation | `copy_surface_to_texture` already creates one SDL_Texture per sub-rect and all tiles share it via `texture(texture_ptr, rect)` (cata_tiles.cpp:500-501); packing 21 sheets into one giant texture would change texture coordinates/sampling and cannot guarantee pixel identity | closed (already upstream) |
+
+### Deployed before/after (unchanged from the first goal's confirmed wins)
+
+No candidate in this second queue passed the result-invariance gate,
+so nothing from this queue was merged to main or deployed. The
+deployed main state remains d68980c (PR #107, #70/#71), with the
+before/after report committed in 6dfdfe6 (PR #108):
+
+- standard move 21 turns: longTask 11,797 -> 9,719 ms (-17.6%), turnDelta 21, 8/8 PNGs identical
+- 200 creatures + continuous move: 10,704 -> 8,870 ms (-17.1%), elapsed 4,111 -> 3,884 ms
+- 200 creatures + multi-turn sleep: 11,288 -> 9,337 ms (-17.3%)
+- memory telemetry: MEMFS resident 90,641,444 B / 3,229 files, `.data` 50,826,746 B, wasm steady 1,320,157,184 B, mimalloc reserved 1,020,264,448 B / peak 1,069,547,520 B, resets/purges 0
+
+Conclusion: within the compatibility-preserving and bit-identical
+result constraints, all remaining large levers are either already
+implemented upstream (LZ4 lazy nodes, SDL render batching, atlas-subrect
+textures, uniform submap COW) or provably break parse/draw/FP-rotation
+invariance (#72/#73/#74, plus #45/#65/#66/#67). Further dramatic gains
+require relaxing either game-result invariance or the no-rewrite
+boundary - both explicitly disallowed.
