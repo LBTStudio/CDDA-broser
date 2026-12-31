@@ -413,13 +413,6 @@ if [ "$CDDA_RUNTIME_BACKEND" = "jspi" ]; then
         fi
         grep -q -- '-sMEMORY64=1' Makefile
     fi
-    # change #74 (experiment, default off via CDDA_SIMD): integer-only
-    # WASM SIMD128. Applied to compile flags (all TUs must agree), and
-    # guarded in cata_tiles.cpp by __wasm_simd128__.
-    if [ -n "${CDDA_SIMD:-}" ]; then
-        sed -i 's/^\(  EMCC_COMMON_FLAGS = .*\)$/\1 -msimd128/' Makefile
-        grep -q -- '-msimd128' Makefile
-    fi
     # change #52: there is NO flag that enables mimalloc stats here.
     # emsdk 3.1.51 vendors mimalloc 2.0.x (no mi_stats_get snapshot API;
     # that arrived in 2.1), and Emscripten builds system libraries with

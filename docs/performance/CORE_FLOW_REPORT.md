@@ -2925,3 +2925,22 @@ Verdict: **reverted** (manifest + patch removed). This is the second
 measured attempt on the lightmap cluster (#45 visibility-scan fusion
 was also reverted); the cluster is upstream-optimal for this build's
 call pattern without changing visibility semantics.
+
+### Changes #72-#74: three result-invariance gated attempts, all reverted (2026-12-30 / 2027-01-01)
+
+Every change in this queue was held to a strict game-invariance gate
+(turnDelta, save snapshots, screenshots, visibility/light values,
+no turn delay). All three failed it and were reverted:
+
+| # | attempt | measured outcome | verdict |
+|---|---|---|---|
+| #72 | sheet-scoped SDL_Surface scratch reused across 4 color-filter variants (one allocation per sheet, freed at sheet end; unlike reverted #66's persistent thread_local) | built (CI 52829017100 after two compile fixes), but all 4 protocol runs stalled before the first save | reverted (d7ee96d) |
+| #73 | `ret.reserve(arr.size())` in TextJsonObject::get_string_array / get_as_string_array | built (CI 52836305637), all conditions stalled before first save while baseline bundle-change70 passed rc=0; cause: `TextJsonArray::size()`/`finish()` advances the JSON stream, so reserving up front corrupts parsing | reverted (269918f) |
+| #74 | integer-only WASM SIMD128 alpha==0 gate in apply_color_filter (`CDDA_SIMD=1`, -msimd128 on all TUs) | built (CI 52848176136, SIMD opcodes present in wasm), boot showed `An error occurred` with black canvas, longTask worsened +20.5% std / +18.7% popmove, PNGs 1/8, 0/8, 1/8 identical; -msimd128 also let the compiler auto-vectorize float loops with different rounding | reverted (this commit; switch and patch removed) |
+
+Conclusion for compatibility-preserving memory/speed work: the
+remaining large levers (allocator arena, JSON parse path, SIMD
+compilation) either break the bit-identical result requirement or
+degrade longTask on this codebase. The deployed confirmed wins remain
+#70/#71 (PR #107, main d68980c) with the 2026-12-30 before/after
+report (PR #108, main 6dfdfe6).
